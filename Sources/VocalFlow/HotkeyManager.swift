@@ -72,6 +72,8 @@ class HotkeyManager {
             // to nothing meaningful; the mute still waits so the chime isn't
             // cut off mid-play.
             self.playFeedbackSound()
+            // Never mute system audio during a meeting — that's the other people on the call.
+            guard !self.appState.isMeetingActive else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                 self?.appState.audioMuter.mute()
             }

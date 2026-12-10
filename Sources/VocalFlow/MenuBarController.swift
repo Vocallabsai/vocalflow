@@ -7,10 +7,15 @@ class MenuBarController {
     private var cancellables = Set<AnyCancellable>()
     private let appState: AppState
     private let updater: UpdaterManager
-    private var settingsWindow: NSWindow?
     private var overlayController: RecordingOverlayController?
 
+    /// Wired by AppDelegate to the notes window.
+    var onOpenMainWindow: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
+    var onToggleMeeting: (() -> Void)?
+
     private var menu: NSMenu!
+    private var meetingMenuItem: NSMenuItem!
     private var errorMenuItem: NSMenuItem!
     private var historyMenuItem: NSMenuItem!
     private var historySeparator: NSMenuItem!
@@ -57,6 +62,16 @@ class MenuBarController {
         historySeparator = NSMenuItem.separator()
         historySeparator.isHidden = true
         menu.addItem(historySeparator)
+
+        let openItem = NSMenuItem(title: "Open VocalFlow", action: #selector(openMainWindow), keyEquivalent: "")
+        openItem.target = self
+        menu.addItem(openItem)
+
+        meetingMenuItem = NSMenuItem(title: "Start Meeting Notes", action: #selector(toggleMeeting), keyEquivalent: "")
+        meetingMenuItem.target = self
+        menu.addItem(meetingMenuItem)
+
+        menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(
             title: "Settings...",
@@ -121,7 +136,18 @@ class MenuBarController {
                 self?.rebuildHistorySubmenu(history)
             }
             .store(in: &cancellables)
+
+        appState.$isMeetingActive
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] active in
+                self?.meetingMenuItem.title = active ? "Stop Meeting Notes" : "Start Meeting Notes"
+                self?.updateIcon()
+            }
+            .store(in: &cancellables)
     }
+
+    @objc private func openMainWindow() { onOpenMainWindow?() }
+    @objc private func toggleMeeting() { onToggleMeeting?() }
 
     private func updateIcon() {
         // Active error trumps recording state for visibility.
@@ -131,6 +157,7 @@ class MenuBarController {
         }
         let symbolName: String
         switch appState.recordingState {
+        case .idle where appState.isMeetingActive: symbolName = "record.circle"
         case .idle:          symbolName = "mic"
         case .recording:     symbolName = "mic.fill"
         case .transcribing:  symbolName = "ellipsis.circle"
@@ -265,30 +292,8 @@ class MenuBarController {
         NSApp.terminate(nil)
     }
 
+    /// Settings live inside the notes window (AppDelegate wires this up).
     @objc private func openSettings() {
-        if settingsWindow == nil {
-            let contentView = SettingsView(appState: appState, updater: updater)
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 760, height: 580),
-                styleMask: [.titled, .closable, .fullSizeContentView],
-                backing: .buffered,
-                defer: false
-            )
-            window.contentView = NSHostingView(rootView: contentView)
-            window.title = "VocalFlow Settings"
-            window.isReleasedWhenClosed = false
-            // Chromeless look: dark appearance for the traffic lights, transparent
-            // full-size titlebar so the sidebar runs the full window height, and
-            // the title text hidden (the sidebar carries the branding).
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.backgroundColor = NSColor(Color.vlWindowBg)
-            window.isMovableByWindowBackground = true
-            self.settingsWindow = window
-        }
-        settingsWindow?.center()
-        settingsWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        onOpenSettings?()
     }
 }

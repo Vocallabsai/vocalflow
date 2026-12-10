@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import AppKit
+import Security
 
 private enum DefaultsKey: String {
     case selectedModel           = "selected_model"
@@ -20,6 +21,24 @@ private enum DefaultsKey: String {
     case selectedAudioDeviceUID  = "selected_audio_device_uid"
     case customSystemPrompt      = "custom_system_prompt"
     case focusWords              = "focus_words"
+    // Preferences
+    case openNotesAtLaunch       = "open_notes_at_launch"
+    case liveMeetingIndicator    = "live_meeting_indicator"
+    case autoGenerateNotes       = "auto_generate_notes"
+    case captureSystemAudio      = "capture_system_audio"
+    // Profile (context for AI notes + chat)
+    case profileName             = "profile_name"
+    case profileJobTitle         = "profile_job_title"
+    case profileCompany          = "profile_company"
+    case profileCompanyAbout     = "profile_company_about"
+    // Calendar
+    case showUpcomingMeetings    = "show_upcoming_meetings"
+    case showEventsWithoutPeople = "show_events_without_participants"
+    case hiddenCalendarIDs       = "hidden_calendar_ids"
+    // Notifications
+    case notifyScheduledMeetings = "notify_scheduled_meetings"
+    case notifyDetectedMeetings  = "notify_detected_meetings"
+    case detectionMutedApps      = "detection_muted_bundle_ids"
 }
 
 private extension UserDefaults {
@@ -228,6 +247,78 @@ class AppState: ObservableObject {
     /// Populated from `refreshAudioDevices()`. Not persisted — devices come and go.
     @Published var availableAudioDevices: [AudioInputDevice] = []
 
+    // MARK: - Meeting notes
+
+    /// True while a meeting is being recorded. Dictation checks this so it doesn't
+    /// mute system audio (the other people on the call) mid-meeting.
+    @Published var isMeetingActive = false
+
+    var isLLMConfigured: Bool { !currentLLMAPIKey.isEmpty && !currentLLMModel.isEmpty }
+
+    // MARK: - Preferences (meeting notes)
+
+    @Published var openNotesAtLaunch: Bool {
+        didSet { UserDefaults.standard.set(openNotesAtLaunch, forKey: .openNotesAtLaunch) }
+    }
+    /// Floating recording pill on the right edge of the screen during meetings.
+    @Published var liveMeetingIndicator: Bool {
+        didSet { UserDefaults.standard.set(liveMeetingIndicator, forKey: .liveMeetingIndicator) }
+    }
+    /// Write AI notes automatically when a meeting stops.
+    @Published var autoGenerateNotes: Bool {
+        didSet { UserDefaults.standard.set(autoGenerateNotes, forKey: .autoGenerateNotes) }
+    }
+    /// Transcribe the other participants (system audio). Off = mic only.
+    @Published var captureSystemAudio: Bool {
+        didSet { UserDefaults.standard.set(captureSystemAudio, forKey: .captureSystemAudio) }
+    }
+
+    // MARK: - Profile
+
+    @Published var profileName: String {
+        didSet { UserDefaults.standard.set(profileName, forKey: .profileName) }
+    }
+    @Published var profileJobTitle: String {
+        didSet { UserDefaults.standard.set(profileJobTitle, forKey: .profileJobTitle) }
+    }
+    @Published var profileCompany: String {
+        didSet { UserDefaults.standard.set(profileCompany, forKey: .profileCompany) }
+    }
+    @Published var profileCompanyAbout: String {
+        didSet { UserDefaults.standard.set(profileCompanyAbout, forKey: .profileCompanyAbout) }
+    }
+
+    var userProfile: UserProfile {
+        UserProfile(name: profileName, jobTitle: profileJobTitle,
+                    company: profileCompany, companyAbout: profileCompanyAbout)
+    }
+
+    // MARK: - Calendar
+
+    @Published var showUpcomingMeetings: Bool {
+        didSet { UserDefaults.standard.set(showUpcomingMeetings, forKey: .showUpcomingMeetings) }
+    }
+    /// Include events with no attendees and no video link in "Coming up".
+    @Published var showEventsWithoutParticipants: Bool {
+        didSet { UserDefaults.standard.set(showEventsWithoutParticipants, forKey: .showEventsWithoutPeople) }
+    }
+    @Published var hiddenCalendarIDs: Set<String> {
+        didSet { UserDefaults.standard.set(Array(hiddenCalendarIDs), forKey: .hiddenCalendarIDs) }
+    }
+
+    // MARK: - Notifications
+
+    @Published var notifyScheduledMeetings: Bool {
+        didSet { UserDefaults.standard.set(notifyScheduledMeetings, forKey: .notifyScheduledMeetings) }
+    }
+    @Published var notifyDetectedMeetings: Bool {
+        didSet { UserDefaults.standard.set(notifyDetectedMeetings, forKey: .notifyDetectedMeetings) }
+    }
+    /// Bundle IDs of apps whose calls shouldn't trigger "meeting detected".
+    @Published var detectionMutedApps: Set<String> {
+        didSet { UserDefaults.standard.set(Array(detectionMutedApps), forKey: .detectionMutedApps) }
+    }
+
     func refreshAudioDevices() {
         let devices = AudioEngine.availableInputDevices()
         DispatchQueue.main.async { [weak self] in
@@ -290,6 +381,25 @@ class AppState: ObservableObject {
             UserDefaults.standard.stringArray(forKey: DefaultsKey.favoriteFocusWords.rawValue) ?? []
         )
         self.selectedAudioDeviceUID = UserDefaults.standard.string(forKey: .selectedAudioDeviceUID) ?? ""
+
+        let defaults = UserDefaults.standard
+        func flag(_ key: DefaultsKey, default value: Bool) -> Bool {
+            defaults.object(forKey: key.rawValue) as? Bool ?? value
+        }
+        self.openNotesAtLaunch = flag(.openNotesAtLaunch, default: true)
+        self.liveMeetingIndicator = flag(.liveMeetingIndicator, default: true)
+        self.autoGenerateNotes = flag(.autoGenerateNotes, default: true)
+        self.captureSystemAudio = flag(.captureSystemAudio, default: true)
+        self.profileName = defaults.string(forKey: .profileName) ?? ""
+        self.profileJobTitle = defaults.string(forKey: .profileJobTitle) ?? ""
+        self.profileCompany = defaults.string(forKey: .profileCompany) ?? ""
+        self.profileCompanyAbout = defaults.string(forKey: .profileCompanyAbout) ?? ""
+        self.showUpcomingMeetings = flag(.showUpcomingMeetings, default: true)
+        self.showEventsWithoutParticipants = flag(.showEventsWithoutPeople, default: false)
+        self.hiddenCalendarIDs = Set(defaults.stringArray(forKey: DefaultsKey.hiddenCalendarIDs.rawValue) ?? [])
+        self.notifyScheduledMeetings = flag(.notifyScheduledMeetings, default: true)
+        self.notifyDetectedMeetings = flag(.notifyDetectedMeetings, default: true)
+        self.detectionMutedApps = Set(defaults.stringArray(forKey: DefaultsKey.detectionMutedApps.rawValue) ?? [])
 
         self.deepgramService.onPartialTranscript = { [weak self] text in
             // Service already hops to the main queue.

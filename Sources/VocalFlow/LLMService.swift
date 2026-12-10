@@ -137,6 +137,43 @@ class LLMService {
         return try await sendChatCompletion(request: request, provider: provider, allowRetry: true)
     }
 
+    /// General-purpose chat completion (meeting notes, chat-with-notes). Unlike
+    /// `processText`, the caller owns the whole prompt. `messages` are
+    /// `["role": ..., "content": ...]` pairs.
+    func chat(
+        messages: [[String: String]],
+        provider: LLMProvider,
+        apiKey: String,
+        model: String,
+        temperature: Double = 0.2,
+        timeout: TimeInterval = 180
+    ) async throws -> String {
+        guard !apiKey.isEmpty else { throw APIError.missingKey }
+        guard !model.isEmpty else { throw APIError.missingModel }
+
+        var request = URLRequest(url: provider.chatCompletionsURL)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = timeout
+        if provider == .openRouter {
+            request.setValue("https://github.com/Vocallabsai/vocalflow", forHTTPHeaderField: "HTTP-Referer")
+            request.setValue("VocalFlow", forHTTPHeaderField: "X-Title")
+        }
+
+        let body: [String: Any] = [
+            "model": model,
+            "messages": messages,
+            "temperature": temperature
+        ]
+        guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
+            llmLogger.error("Failed to encode chat request body")
+            throw APIError.encoding
+        }
+        request.httpBody = httpBody
+        return try await sendChatCompletion(request: request, provider: provider, allowRetry: true)
+    }
+
     /// Pure prompt assembly. Extracted as `static` so it's deterministic given options
     /// and unit-testable without spinning up a real network. Returns `nil` when no
     /// processing steps are enabled (caller short-circuits to passthrough).

@@ -29,16 +29,35 @@ if [[ -d "${SPARKLE_FW}" ]]; then
     ditto "${SPARKLE_FW}" "${CONTENTS}/Frameworks/Sparkle.framework"
 fi
 
-echo "Code signing (ad-hoc)..."
-codesign --force --deep --sign - \
-    --entitlements "Resources/VocalFlow.entitlements" \
-    "${APP_BUNDLE}"
+# Prefer a stable local code-signing identity (a self-signed certificate named
+# "VocalFlow Local Dev" in the login keychain, or set SIGN_IDENTITY): macOS keys
+# Accessibility / Microphone / System Audio grants to the signature, so a stable
+# one means grants survive rebuilds. Without it, fall back to ad-hoc signing,
+# whose signature changes every build (so grants must be redone each time).
+SIGN_IDENTITY="${SIGN_IDENTITY:-VocalFlow Local Dev}"
+if security find-identity -p codesigning 2>/dev/null | grep -q "\"${SIGN_IDENTITY}\""; then
+    STABLE_SIGNATURE=1
+    echo "Code signing with local identity \"${SIGN_IDENTITY}\"..."
+    codesign --force --deep --timestamp=none --sign "${SIGN_IDENTITY}" \
+        --entitlements "Resources/VocalFlow.entitlements" \
+        "${APP_BUNDLE}"
+else
+    STABLE_SIGNATURE=0
+    echo "Code signing (ad-hoc)... tip: create a \"${SIGN_IDENTITY}\" code-signing certificate to keep permissions across rebuilds"
+    codesign --force --deep --sign - \
+        --entitlements "Resources/VocalFlow.entitlements" \
+        "${APP_BUNDLE}"
+fi
 
 echo "Stripping quarantine..."
 xattr -dr com.apple.quarantine "${APP_BUNDLE}" 2>/dev/null || true
 
-echo "Resetting Accessibility permission (re-add after launch)..."
-tccutil reset Accessibility "com.vocalflow.app" 2>/dev/null || true
+if [[ "${STABLE_SIGNATURE}" == 0 ]]; then
+    # The old grant can't match the new ad-hoc signature; clear it so the
+    # System Settings toggle doesn't look "on" while silently not working.
+    echo "Resetting Accessibility permission (re-add after launch)..."
+    tccutil reset Accessibility "com.vocalflow.app" 2>/dev/null || true
+fi
 
 echo ""
 echo "Done! Built: ${APP_BUNDLE}"
@@ -46,6 +65,10 @@ echo ""
 echo "To run:    open ${APP_BUNDLE}"
 echo "To install: cp -r ${APP_BUNDLE} /Applications/ && xattr -dr com.apple.quarantine /Applications/${APP_BUNDLE}"
 echo ""
-echo "NOTE: After each rebuild you must re-grant Accessibility permission:"
-echo "  System Settings → Privacy & Security → Accessibility"
-echo "  Remove VocalFlow if present, then re-add it after launching."
+if [[ "${STABLE_SIGNATURE}" == 0 ]]; then
+    echo "NOTE: After each rebuild you must re-grant Accessibility permission:"
+    echo "  System Settings → Privacy & Security → Accessibility"
+    echo "  Remove VocalFlow if present, then re-add it after launching."
+else
+    echo "Signed with a stable identity — permissions granted earlier stay valid."
+fi

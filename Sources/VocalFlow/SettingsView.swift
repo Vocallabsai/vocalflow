@@ -8,6 +8,15 @@ private struct LeftAlignedTextField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextField {
         let field = isSecure ? NSSecureTextField() : NSTextField()
+        // A bare NSTextField() wraps by default (wraps=true, not scrollable). These
+        // fields are one line tall, so a long API key wrapped onto an invisible second
+        // line and looked like it had only been half pasted. Make it a standard
+        // single-line field that scrolls horizontally instead.
+        field.usesSingleLineMode = true
+        field.maximumNumberOfLines = 1
+        field.lineBreakMode = .byClipping
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
         field.alignment = .left
         field.isBordered = false
         field.drawsBackground = false
@@ -124,14 +133,30 @@ struct SettingsView: View {
 
     @State private var section: SettingsSection = .dictation
     @Namespace private var pillNamespace
+    /// When set, render just this section's page (no own sidebar or fixed size) —
+    /// used by the in-window settings (`AppSettingsView`).
+    private let embeddedSection: SettingsSection?
+
+    init(appState: AppState, updater: UpdaterManager, embeddedSection: SettingsSection? = nil) {
+        _appState = ObservedObject(wrappedValue: appState)
+        _updater = ObservedObject(wrappedValue: updater)
+        self.embeddedSection = embeddedSection
+        _section = State(initialValue: embeddedSection ?? .dictation)
+    }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            content
+        Group {
+            if embeddedSection != nil {
+                content
+            } else {
+                HStack(spacing: 0) {
+                    sidebar
+                    content
+                }
+                .frame(width: 760, height: 580)
+                .background(Color.vlWindowBg)
+            }
         }
-        .frame(width: 760, height: 580)
-        .background(Color.vlWindowBg)
         .tint(.vlAccent)
         .toggleStyle(.switch)
         .preferredColorScheme(.dark)
@@ -288,6 +313,8 @@ struct SettingsView: View {
 
             HStack(spacing: 10) {
                 Button("Save & Verify") {
+                    // Copied keys often carry a stray space/newline that makes them "invalid".
+                    apiKeyInput = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
                     appState.keychainService.store(key: "deepgram_api_key", value: apiKeyInput)
                     appState.deepgramAPIKey = apiKeyInput
                     saveStatus = "Verifying…"
@@ -388,6 +415,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 Button("Save & Verify") {
                     let provider = appState.selectedLLMProvider
+                    llmKeyInput = llmKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
                     appState.keychainService.store(key: provider.keychainKey, value: llmKeyInput)
                     switch provider {
                     case .groq:       appState.groqAPIKey = llmKeyInput
@@ -825,7 +853,7 @@ struct SettingsView: View {
 }
 
 // Sidebar navigation model: each case is one page in the settings window.
-private enum SettingsSection: String, CaseIterable, Identifiable {
+enum SettingsSection: String, CaseIterable, Identifiable {
     case dictation, transcription, aiPolish, corrections, focusWords, permissions, about
     var id: String { rawValue }
 
