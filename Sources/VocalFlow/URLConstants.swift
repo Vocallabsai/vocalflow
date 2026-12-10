@@ -17,4 +17,6 @@ extension URL {
 enum SystemPrefsURL {
     static let microphone    = URL(staticString: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
     static let accessibility = URL(staticString: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    static let calendars     = URL(staticString: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+    static let notifications = URL(staticString: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")
 }
