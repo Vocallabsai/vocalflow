@@ -11,18 +11,25 @@ struct MainView: View {
     @ObservedObject var calendar: CalendarService
     let updater: UpdaterManager
     let notifier: MeetingNotifier?
+    @ObservedObject var account: AccountManager
+    /// Accessibility was granted during setup: start the hotkey.
+    let onPermissionsReady: () -> Void
     /// Take notes for a calendar meeting ("Coming up").
     let startEventNotes: (UpcomingMeeting) -> Void
 
     var body: some View {
         Group {
-            if case .settings(let page) = router.route {
+            if showsOnboarding {
+                // Welcome → sign in → (first run: key, permissions, practice) → the dashboard below.
+                OnboardingFlow(appState: appState, account: account, onPermissionsReady: onPermissionsReady)
+                    .transition(.opacity)
+            } else if case .settings(let page) = router.route {
                 // Settings replace the whole window content, sidebar included.
                 AppSettingsView(appState: appState, updater: updater, store: store, calendar: calendar,
-                                notifier: notifier, router: router, page: page)
+                                notifier: notifier, router: router, account: account, page: page)
             } else {
                 HStack(spacing: 0) {
-                    MainSidebar(store: store, recorder: recorder, router: router,
+                    MainSidebar(appState: appState, account: account, store: store, recorder: recorder, router: router,
                                 openSettings: { router.route = .settings(.preferences) })
                     Group {
                         if let noteID = router.openNoteID, store.note(id: noteID) != nil {
@@ -51,11 +58,21 @@ struct MainView: View {
         .background(Color.vlWindowBg)
         .tint(.vlAccent)
         .preferredColorScheme(.dark)
+        .animation(.easeInOut(duration: 0.45), value: showsOnboarding)
+        .onChange(of: showsOnboarding) { onboarding in
+            // Arriving at the dashboard lands on its home, whatever was open before signing out.
+            guard !onboarding else { return }
+            router.openNoteID = nil
+            router.route = .home
+        }
         .task {
             // AppDelegate already connects at launch; only retry if that never ran.
             if !store.hasLoadedOnce && !store.isLoading { await store.refresh() }
         }
     }
+
+    /// The dashboard needs a signed-in, set-up account.
+    private var showsOnboarding: Bool { !account.isSignedIn || !appState.onboardingCompleted }
 
     /// Label for the note editor's back button: where "back" goes.
     private var backTitle: String {
@@ -72,6 +89,8 @@ struct MainView: View {
 // MARK: - Sidebar
 
 private struct MainSidebar: View {
+    @ObservedObject var appState: AppState
+    @ObservedObject var account: AccountManager
     @ObservedObject var store: NotesStore
     @ObservedObject var recorder: MeetingRecorder
     @ObservedObject var router: MainWindowRouter
@@ -81,15 +100,59 @@ private struct MainSidebar: View {
     @State private var newFolderName = ""
     @State private var folderPendingDelete: Folder?
 
+    /// Bottom of the sidebar: who's signed in, and Settings.
+    private var profileRow: some View {
+        HStack(spacing: 10) {
+            Button { router.route = .settings(.profile) } label: {
+                HStack(spacing: 9) {
+                    ZStack {
+                        Circle().fill(LinearGradient.vlAccent)
+                        Text(initials).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.vlOnAccent)
+                    }
+                    .frame(width: 30, height: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(displayName).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.vlTextPrimary)
+                            .lineLimit(1)
+                        if let phone = account.session?.phone {
+                            Text(PhoneCountries.displayE164(phone)).font(.system(size: 10.5))
+                                .foregroundStyle(Color.vlTextSecondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(action: openSettings) {
+                Image(systemName: "gearshape").font(.system(size: 13))
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Color.vlControlBg))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.vlTextSecondary)
+            .help("Settings")
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 10)
+        .overlay(alignment: .top) { Rectangle().fill(Color.vlCardBorder).frame(height: 1) }
+    }
+
+    private var displayName: String {
+        let name = appState.profileName.trimmingCharacters(in: .whitespaces)
+        if !name.isEmpty { return name }
+        return account.session?.name ?? "Your account"
+    }
+
+    private var initials: String {
+        let letters = displayName.split(separator: " ").prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
+        return letters.isEmpty || displayName == "Your account" ? "Z" : letters
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 9) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7).fill(LinearGradient.vlAccent)
-                    Image(systemName: "waveform").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                }
-                .frame(width: 25, height: 25)
-                Text("VocalFlow").font(.system(size: 14, weight: .bold)).foregroundStyle(Color.vlTextPrimary)
+                BeeMark(size: 28)
+                Text("Zibi").font(.system(size: 20, weight: .regular, design: .serif)).foregroundStyle(Color.vlTextPrimary)
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 14)
@@ -103,6 +166,19 @@ private struct MainSidebar: View {
                           isSelected: router.route == .chat && router.openNoteID == nil) {
                 router.route = .chat
                 router.openNoteID = nil
+            }
+
+            Text("Your space").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.vlTextSecondary)
+                .padding(.horizontal, 10)
+                .padding(.top, 18)
+                .padding(.bottom, 4)
+            SidebarButton(title: "Dictionary", icon: "character.book.closed", isSelected: false) {
+                router.openNoteID = nil
+                router.route = .settings(.voice(.focusWords))
+            }
+            SidebarButton(title: "AI Polish", icon: "sparkles", isSelected: false) {
+                router.openNoteID = nil
+                router.route = .settings(.voice(.aiPolish))
             }
 
             HStack {
@@ -146,12 +222,6 @@ private struct MainSidebar: View {
                             .onSubmit(commitFolder)
                             .onExitCommand { isAddingFolder = false; newFolderName = "" }
                     }
-                    if store.folders.isEmpty && !isAddingFolder {
-                        Text("Group notes into folders with +")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.vlTextSecondary.opacity(0.7))
-                            .padding(.horizontal, 10)
-                    }
                 }
             }
 
@@ -162,7 +232,7 @@ private struct MainSidebar: View {
                     .padding(.bottom, 8)
             }
 
-            SidebarButton(title: "Settings", icon: "gearshape", isSelected: false, action: openSettings)
+            profileRow
         }
         .padding(.horizontal, 10)
         .padding(.top, 46)
@@ -317,16 +387,21 @@ private struct NotesListPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 banners
 
+                if folder == nil {
+                    Text("Home")
+                        .font(.system(size: 34, weight: .regular, design: .serif))
+                        .foregroundStyle(Color.vlTextPrimary)
+                    HomeBanner(appState: appState)
+                    QuickAccessRow(appState: appState, router: router)
+                        .padding(.top, 10)
+                        .padding(.bottom, 14)
+                }
+
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(folder?.name ?? "Your meetings")
-                            .font(.system(size: 26, weight: .semibold))
+                            .font(.system(size: folder == nil ? 26 : 32, weight: .regular, design: .serif))
                             .foregroundStyle(Color.vlTextPrimary)
-                        if folder == nil {
-                            Text("Start a meeting and VocalFlow writes the notes. Hold \(appState.selectedHotkey.displayName) to dictate anywhere.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.vlTextSecondary)
-                        }
                     }
                     Spacer()
                     Button {
@@ -434,7 +509,7 @@ private struct NotesListPage: View {
             Text(folder == nil ? "No notes yet" : "This folder is empty")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Color.vlTextPrimary)
-            Text("Click “Start meeting” when your call begins. VocalFlow transcribes you and everyone else, then writes the notes.")
+            Text("Click “Start meeting” when your call begins. Zibi transcribes you and everyone else, then writes the notes.")
                 .font(.system(size: 13))
                 .foregroundStyle(Color.vlTextSecondary)
                 .multilineTextAlignment(.center)
@@ -500,7 +575,7 @@ private struct ComingUpCard: View {
                 if !calendar.isAuthorized {
                     HStack(spacing: 12) {
                         Image(systemName: "calendar").foregroundStyle(Color.vlAccentHover)
-                        Text("Connect your calendar to see upcoming meetings and name notes automatically.")
+                        Text("Connect your calendar")
                             .font(.system(size: 13))
                             .foregroundStyle(Color.vlTextSecondary)
                         Spacer()
@@ -645,7 +720,7 @@ private struct TimelineRow: View {
                     Text(summary)
                         .font(.system(size: 13))
                         .foregroundStyle(Color.vlTextPrimary.opacity(0.82))
-                        .lineLimit(3)
+                        .lineLimit(1)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 metaLine

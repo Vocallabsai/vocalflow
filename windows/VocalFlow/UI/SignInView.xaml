@@ -1,0 +1,80 @@
+<UserControl x:Class="VocalFlow.UI.SignInView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:VocalFlow.UI"
+             Width="380">
+    <!-- Phone sign-in, step for step the JetMail / Mac sign-in: phone with a calling-code picker →
+         the 6-digit code (resend after 30 seconds) → signed in. -->
+    <Grid>
+        <!-- The captcha's 1x1 web view lives here: in the window, never collapsed. -->
+        <Border x:Name="CaptchaHost" Width="1" Height="1" HorizontalAlignment="Left" VerticalAlignment="Top"
+                IsHitTestVisible="False" />
+
+        <StackPanel>
+            <ui:BeeMark x:Name="Mascot" Width="44" Height="44" Animated="True" HorizontalAlignment="Left"
+                        Margin="0,0,0,12" Visibility="Collapsed" />
+            <TextBlock x:Name="StepLabel" Text="SIGN IN" Style="{StaticResource SmallCaps}" />
+            <TextBlock x:Name="TitleText" Text="Sign in to Zibi." FontFamily="{StaticResource TitleFont}"
+                       FontSize="30" Margin="0,10,0,0" />
+            <TextBlock x:Name="SubtitleText" Text="Sign in with your phone number." FontSize="13"
+                       Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
+            <TextBlock x:Name="NoticeText" FontSize="12" FontWeight="Medium" Foreground="{StaticResource ErrorBrush}"
+                       Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+            <TextBlock x:Name="StatusText" FontSize="12" FontWeight="Medium" Foreground="{StaticResource TextSecondaryBrush}"
+                       Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+
+            <!-- ============ Phone ============ -->
+            <StackPanel x:Name="PhonePanel" Margin="0,22,0,0">
+                <TextBlock Text="PHONE NUMBER" Style="{StaticResource SmallCaps}" Margin="0,0,0,8" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="CountryCombo" Width="118" Height="42" Margin="0,0,8,0"
+                              SelectionChanged="OnCountryChanged"
+                              ToolTip="Country calling code" />
+                    <Grid Grid.Column="1">
+                        <TextBox x:Name="PhoneBox" Height="42" FontSize="15" VerticalContentAlignment="Center"
+                                 TextChanged="OnPhoneChanged" KeyDown="OnPhoneKeyDown" />
+                        <TextBlock x:Name="PhonePlaceholder" Style="{StaticResource Placeholder}" FontSize="15" />
+                    </Grid>
+                </Grid>
+                <TextBlock x:Name="PhoneError" FontSize="12" Foreground="{StaticResource ErrorBrush}"
+                           TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+                <Button x:Name="ContinueButton" Style="{StaticResource AccentButton}" Height="42" FontSize="14"
+                        Margin="0,16,0,0" Click="OnContinue" IsEnabled="False">
+                    <TextBlock x:Name="ContinueText" Text="Continue  →" Foreground="{StaticResource OnAccentBrush}" />
+                </Button>
+            </StackPanel>
+
+            <!-- ============ Code ============ -->
+            <StackPanel x:Name="CodePanel" Margin="0,22,0,0" Visibility="Collapsed">
+                <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="ChangeNumberButton" DockPanel.Dock="Right" Content="Change number"
+                            Style="{StaticResource LinkButton}" Foreground="{StaticResource TextSecondaryBrush}"
+                            Click="OnBack" />
+                    <TextBlock Text="VERIFICATION CODE" Style="{StaticResource SmallCaps}" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBox x:Name="CodeBox" Height="52" FontSize="24" FontWeight="SemiBold" FontFamily="Consolas"
+                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                         TextChanged="OnCodeChanged" KeyDown="OnCodeKeyDown" MaxLength="12" />
+                <TextBlock x:Name="CodeError" FontSize="12" Foreground="{StaticResource ErrorBrush}"
+                           TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+                <Button x:Name="VerifyButton" Style="{StaticResource AccentButton}" Height="42" FontSize="14"
+                        Margin="0,16,0,0" Click="OnVerify" IsEnabled="False">
+                    <TextBlock x:Name="VerifyText" Text="Verify and continue  →" Foreground="{StaticResource OnAccentBrush}" />
+                </Button>
+                <DockPanel Margin="0,12,0,0">
+                    <Button x:Name="BackButton" Content="←  Back" Style="{StaticResource LinkButton}"
+                            Foreground="{StaticResource TextSecondaryBrush}" Click="OnBack" />
+                    <Button x:Name="ResendButton" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                            Content="Resend code" Style="{StaticResource LinkButton}"
+                            Foreground="{StaticResource TextPrimaryBrush}" Click="OnResend" />
+                    <TextBlock x:Name="ResendCountdown" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="12"
+                               Foreground="{StaticResource TextSecondaryBrush}" Visibility="Collapsed" />
+                </DockPanel>
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

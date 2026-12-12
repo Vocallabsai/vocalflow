@@ -7,9 +7,10 @@ using WinForms = System.Windows.Forms;
 namespace VocalFlow.UI;
 
 /// <summary>
-/// The system-tray presence: icon that reflects recording state, context menu with recent
-/// transcripts / settings / quit, and ownership of the recording overlay. Port of the macOS
-/// MenuBarController (NSStatusItem -> WinForms NotifyIcon).
+/// The system-tray presence: the bee icon (with a badge for recording / transcribing / errors), a
+/// context menu with recent transcripts, the notes window, meeting notes, settings and quit, and
+/// ownership of the recording overlay. Port of the macOS MenuBarController (NSStatusItem -> WinForms
+/// NotifyIcon).
 /// </summary>
 public sealed class TrayController : IDisposable
 {
@@ -17,7 +18,11 @@ public sealed class TrayController : IDisposable
 
     private readonly AppState _appState;
     private readonly UpdaterManager _updater;
+    private readonly Shell _shell;
+    private readonly AccountManager _account;
     private readonly WinForms.NotifyIcon _notifyIcon;
+    private readonly WinForms.ToolStripMenuItem _meetingItem;
+    private readonly WinForms.ToolStripMenuItem _signInItem;
     private readonly WinForms.ContextMenuStrip _menu;
     private readonly WinForms.ToolStripMenuItem _errorItem;
     private readonly WinForms.ToolStripSeparator _errorSeparator;
@@ -25,12 +30,14 @@ public sealed class TrayController : IDisposable
     private readonly WinForms.ToolStripSeparator _historySeparator;
 
     private OverlayWindow? _overlay;
-    private SettingsWindow? _settingsWindow;
+    private bool _quitting;
 
-    public TrayController(AppState appState, UpdaterManager updater)
+    public TrayController(AppState appState, UpdaterManager updater, Shell shell, AccountManager account)
     {
         _appState = appState;
         _updater = updater;
+        _shell = shell;
+        _account = account;
 
         _menu = new WinForms.ContextMenuStrip();
 
@@ -39,17 +46,24 @@ public sealed class TrayController : IDisposable
         _historyItem = new WinForms.ToolStripMenuItem("Recent Transcripts") { Visible = false };
         _historySeparator = new WinForms.ToolStripSeparator { Visible = false };
 
+        var openItem = new WinForms.ToolStripMenuItem("Open Zibi", null, (_, _) => OpenMain());
+        _meetingItem = new WinForms.ToolStripMenuItem("Start Meeting Notes", null, (_, _) => _shell.ToggleMeeting());
+        _signInItem = new WinForms.ToolStripMenuItem("Sign in...", null, (_, _) => _shell.ShowSignIn());
         var settingsItem = new WinForms.ToolStripMenuItem("Settings...", null, (_, _) => ShowSettings());
         var updateItem = new WinForms.ToolStripMenuItem("Check for Updates...", null,
             (_, _) => _ = _updater.CheckForUpdatesAsync(userInitiated: true));
         var micPrivacyItem = new WinForms.ToolStripMenuItem("Microphone Privacy...", null,
             (_, _) => OpenUrl("ms-settings:privacy-microphone"));
-        var quitItem = new WinForms.ToolStripMenuItem("Quit VocalFlow", null, (_, _) => Application.Current.Shutdown());
+        var quitItem = new WinForms.ToolStripMenuItem("Quit Zibi", null, (_, _) => Quit());
 
         _menu.Items.Add(_errorItem);
         _menu.Items.Add(_errorSeparator);
         _menu.Items.Add(_historyItem);
         _menu.Items.Add(_historySeparator);
+        _menu.Items.Add(openItem);
+        _menu.Items.Add(_meetingItem);
+        _menu.Items.Add(new WinForms.ToolStripSeparator());
+        _menu.Items.Add(_signInItem);
         _menu.Items.Add(settingsItem);
         _menu.Items.Add(updateItem);
         _menu.Items.Add(new WinForms.ToolStripSeparator());
@@ -59,14 +73,56 @@ public sealed class TrayController : IDisposable
         _notifyIcon = new WinForms.NotifyIcon
         {
             Icon = IconFactory.ForState(RecordingStateKind.Idle, hasError: false),
-            Text = "VocalFlow",
+            Text = "Zibi",
             Visible = true,
             ContextMenuStrip = _menu,
         };
-        _notifyIcon.DoubleClick += (_, _) => ShowSettings();
-        _notifyIcon.BalloonTipClicked += (_, _) => ShowSettings();
+        _notifyIcon.DoubleClick += (_, _) => OpenMain();
+        _notifyIcon.BalloonTipClicked += (_, _) => OpenMain();
+        _menu.Opening += (_, _) => RefreshMenu();
 
         _appState.PropertyChanged += OnAppStateChanged;
+        _appState.NotificationRequested += message => Notify("Zibi", message);
+        _shell.Recorder.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Services.MeetingRecorder.State)) AppState.OnUi(UpdateIcon);
+        };
+        _shell.Notify = Notify;
+    }
+
+    /// <summary>Notes when set up, else the setup / sign-in window.</summary>
+    private void OpenMain()
+    {
+        if (_shell.IsSetUp) _shell.ShowNotes();
+        else _shell.ShowOnboarding();
+    }
+
+    private void RefreshMenu()
+    {
+        var recorder = _shell.Recorder;
+        _meetingItem.Text = recorder.IsRecording ? "Stop Meeting Notes" : "Start Meeting Notes";
+        _meetingItem.Enabled = recorder.State != Services.MeetingRecorder.RecorderState.Stopping;
+        _signInItem.Visible = !_account.IsSignedIn;
+    }
+
+    /// <summary>A tray notification (balloon / toast). Clicking it opens Zibi.</summary>
+    public void Notify(string title, string message)
+    {
+        try { _notifyIcon.ShowBalloonTip(5000, title, message, WinForms.ToolTipIcon.Info); }
+        catch { /* balloons can be suppressed by Focus Assist / policy */ }
+    }
+
+    /// <summary>Don't lose the tail of a meeting transcript on Quit.</summary>
+    private async void Quit()
+    {
+        if (_quitting) return;
+        _quitting = true;
+        if (_shell.Recorder.IsRecording)
+        {
+            var stop = _shell.Recorder.StopAsync();
+            await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(10)));
+        }
+        Application.Current.Shutdown();
     }
 
     /// <summary>
@@ -79,8 +135,8 @@ public sealed class TrayController : IDisposable
         {
             _notifyIcon.ShowBalloonTip(
                 5000,
-                "VocalFlow is running",
-                "It lives in the system tray. Click here (or the mic icon) to open Settings and add your API keys.",
+                "Zibi is running",
+                "It lives in the system tray. Click here (or the bee) to open it.",
                 WinForms.ToolTipIcon.Info);
         }
         catch { /* balloons can be suppressed by Focus Assist / policy */ }
@@ -108,8 +164,8 @@ public sealed class TrayController : IDisposable
     private void UpdateIcon()
     {
         bool hasError = _appState.TransientError != null;
-        _notifyIcon.Icon = IconFactory.ForState(_appState.RecordingState.Kind, hasError);
-        var tip = _appState.TransientError ?? "VocalFlow";
+        _notifyIcon.Icon = IconFactory.ForState(_appState.RecordingState.Kind, hasError, _shell.Recorder.IsRecording);
+        var tip = _appState.TransientError ?? (_shell.Recorder.IsRecording ? "Zibi: recording meeting notes" : "Zibi");
         _notifyIcon.Text = tip.Length > 60 ? tip[..60] : tip;
     }
 
@@ -191,21 +247,7 @@ public sealed class TrayController : IDisposable
     private void ShowOverlay() => Overlay.ShowOverlay();
     private void HideOverlay() => _overlay?.HideOverlay();
 
-    public void ShowSettings()
-    {
-        if (_settingsWindow == null)
-        {
-            _settingsWindow = new SettingsWindow(_appState, _updater);
-            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-            _settingsWindow.Show();
-        }
-        else
-        {
-            _settingsWindow.Activate();
-        }
-        _settingsWindow.WindowState = WindowState.Normal;
-        _settingsWindow.Activate();
-    }
+    public void ShowSettings() => _shell.ShowSettings();
 
     private static void OpenUrl(string url)
     {

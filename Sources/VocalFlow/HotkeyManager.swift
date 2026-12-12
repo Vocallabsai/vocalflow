@@ -1,10 +1,20 @@
 import AppKit
+import os.log
+
+private let hotkeyLogger = Logger(subsystem: "com.vocalflow.app", category: "hotkey")
 
 class HotkeyManager {
     private var flagsMonitor: Any?
     private var escapeMonitor: Any?
+    /// Global monitors never see events while Zibi itself is frontmost (its notes, chat, the
+    /// setup's practice box): these catch the same keys there.
+    private var localFlagsMonitor: Any?
+    private var localEscapeMonitor: Any?
     private let appState: AppState
     private var triggerKeyIsDown = false
+    /// The latest press. An earlier one may still be finishing (server, AI Polish); only the
+    /// latest one sets the recording state back to idle.
+    private var activeStream: DictationStream?
 
     /// Virtual key code for Esc (layout-independent).
     private static let escapeKeyCode: UInt16 = 53
@@ -13,7 +23,10 @@ class HotkeyManager {
         self.appState = appState
     }
 
+    /// Safe to call more than once (onboarding and launch can both start it): a second set of
+    /// monitors would start and stop every recording twice.
     func startListening() {
+        guard flagsMonitor == nil else { return }
         flagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
             self?.handleFlagsChanged(event)
         }
@@ -23,6 +36,18 @@ class HotkeyManager {
             guard event.keyCode == Self.escapeKeyCode else { return }
             self?.cancelRecording()
         }
+        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+            self?.handleFlagsChanged(event)
+            return event
+        }
+        localEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            // Only swallow Esc while recording; otherwise it belongs to the window (sheets, fields).
+            guard event.keyCode == Self.escapeKeyCode, let self,
+                  case .recording = self.appState.recordingState else { return event }
+            self.cancelRecording()
+            return nil
+        }
+        hotkeyLogger.info("Listening for \(self.appState.selectedHotkey.displayName, privacy: .public) (accessibility trusted: \(AXIsProcessTrusted()))")
     }
 
     private func handleFlagsChanged(_ event: NSEvent) {
@@ -43,6 +68,14 @@ class HotkeyManager {
     private func startRecording() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            hotkeyLogger.info("Hotkey down (signed in: \(ZibiBackend.shared.isSignedIn))")
+            // Speech-to-text runs on Zibi's server, which needs the account.
+            guard ZibiBackend.shared.isSignedIn else {
+                self.triggerKeyIsDown = false
+                self.appState.reportError("Sign in to Zibi to dictate.")
+                NotificationCenter.default.post(name: ZibiBackend.signInNeeded, object: nil)
+                return
+            }
             self.appState.recordingState = .recording
 
             // Connect WebSocket and start capture immediately. DeepgramService
@@ -50,20 +83,30 @@ class HotkeyManager {
             // during the handshake isn't lost. Previously we delayed capture by
             // 150ms (to let the chime finish before muting), which dropped the
             // start of the user's speech.
-            self.appState.deepgramService.connect(
-                apiKey: self.appState.deepgramAPIKey,
-                model: self.appState.selectedModel,
-                language: self.appState.selectedLanguage,
-                keyterms: self.appState.focusWordTerms
-            )
+            // Buffer from the first word; the socket (through Zibi's server) opens as soon as the
+            // login token is in hand — instant while it's fresh.
+            let deepgram = self.appState.deepgramService
+            let stream = deepgram.beginSession()
+            self.activeStream = stream
+            let model = self.appState.selectedModel
+            let language = self.appState.selectedLanguage
+            let keyterms = self.appState.focusWordTerms
+            Task { @MainActor in
+                guard let token = await ZibiBackend.shared.token() else {
+                    deepgram.cancel(stream)
+                    self.appState.reportError("Sign in to Zibi to dictate.")
+                    return
+                }
+                deepgram.connect(stream, token: token, model: model, language: language, keyterms: keyterms)
+            }
             do {
                 try self.appState.audioEngine.startCapture(
                     deviceUID: self.appState.selectedAudioDeviceUID
-                ) { [weak self] buffer, format in
-                    self?.appState.deepgramService.sendAudioBuffer(buffer, format: format)
+                ) { buffer, _ in
+                    deepgram.sendAudio(buffer, to: stream)
                 }
             } catch {
-                self.handleCaptureFailure(error)
+                self.handleCaptureFailure(error, stream: stream)
                 return
             }
 
@@ -88,7 +131,8 @@ class HotkeyManager {
             guard case .recording = self.appState.recordingState else { return }
             self.appState.audioEngine.stopCapture()
             self.appState.audioMuter.unmute()
-            self.appState.deepgramService.cancel()
+            if let stream = self.activeStream { self.appState.deepgramService.cancel(stream) }
+            self.activeStream = nil
             // Discard the in-flight press so the imminent hotkey-up doesn't try
             // to "stop" a session we just aborted.
             self.triggerKeyIsDown = false
@@ -96,9 +140,10 @@ class HotkeyManager {
         }
     }
 
-    private func handleCaptureFailure(_ error: Error) {
+    private func handleCaptureFailure(_ error: Error, stream: DictationStream) {
         appState.audioMuter.unmute()
-        appState.deepgramService.cancel()
+        appState.deepgramService.cancel(stream)
+        if activeStream === stream { activeStream = nil }
         let message = "Microphone failed: \(error.localizedDescription)"
         appState.recordingState = .error(message)
         appState.reportError(message)
@@ -116,23 +161,28 @@ class HotkeyManager {
 
     private func stopRecordingAndTranscribe() {
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, let stream = self.activeStream,
+                  case .recording = self.appState.recordingState else { return }
             self.appState.recordingState = .transcribing
             self.appState.audioEngine.stopCapture()
             self.appState.audioMuter.unmute()
             // Play chime after unmuting so it goes through
             self.playFeedbackSound()
 
-            let finalTranscript = await self.appState.deepgramService.closeStream()
-            guard !finalTranscript.isEmpty else {
+            // Waits for the server too: if the socket was slow to open, the words still arrive.
+            let finalTranscript = await self.appState.deepgramService.closeStream(stream)
+            // A newer press may be recording by now; only the latest one owns the state.
+            let finishState = { [weak self] in
+                guard let self, self.activeStream === stream else { return }
+                self.activeStream = nil
                 self.appState.recordingState = .idle
+            }
+            guard !finalTranscript.isEmpty else {
+                finishState()
                 return
             }
 
-            let provider = self.appState.selectedLLMProvider
-            let apiKey = self.appState.currentLLMAPIKey
-            let model = self.appState.currentLLMModel
-            let hasLLMConfig = !apiKey.isEmpty && !model.isEmpty
+            let hasLLMConfig = ZibiBackend.shared.isSignedIn
 
             let options = LLMProcessingOptions(
                 codeMix: (self.appState.codeMixEnabled && !self.appState.selectedCodeMix.isEmpty)
@@ -147,18 +197,12 @@ class HotkeyManager {
             var processed: String? = nil
             if hasLLMConfig && options.hasAnyStep {
                 do {
-                    processed = try await self.appState.llmService.processText(
-                        finalTranscript,
-                        options: options,
-                        provider: provider,
-                        apiKey: apiKey,
-                        model: model
-                    )
+                    processed = try await self.appState.llmService.processText(finalTranscript, options: options)
                 } catch let error as APIError {
                     // Fall back to raw transcript so the user doesn't lose their dictation.
-                    self.appState.reportError("\(provider.displayName): \(error.userMessage)")
+                    self.appState.reportError("AI Polish: \(error.userMessage)")
                 } catch {
-                    self.appState.reportError("\(provider.displayName): \(error.localizedDescription)")
+                    self.appState.reportError("AI Polish: \(error.localizedDescription)")
                 }
             }
 
@@ -172,7 +216,7 @@ class HotkeyManager {
             self.appState.textInjector.inject(text: typed)
             // Watch the focused field: if the user fixes a word's spelling, learn it.
             self.appState.noteInjection(typed)
-            self.appState.recordingState = .idle
+            finishState()
         }
     }
 
@@ -183,10 +227,7 @@ class HotkeyManager {
     }
 
     deinit {
-        if let monitor = flagsMonitor {
-            NSEvent.removeMonitor(monitor)
-        }
-        if let monitor = escapeMonitor {
+        for monitor in [flagsMonitor, escapeMonitor, localFlagsMonitor, localEscapeMonitor].compactMap({ $0 }) {
             NSEvent.removeMonitor(monitor)
         }
     }

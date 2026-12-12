@@ -3,49 +3,6 @@ import os.log
 
 private let llmLogger = Logger(subsystem: "com.vocalflow.app", category: "llm")
 
-enum LLMProvider: String, CaseIterable, Identifiable {
-    case groq        = "groq"
-    case openRouter  = "open_router"
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .groq:       return "Groq"
-        case .openRouter: return "OpenRouter"
-        }
-    }
-
-    var baseURL: URL {
-        switch self {
-        case .groq:       return URL(staticString: "https://api.groq.com/openai/v1")
-        case .openRouter: return URL(staticString: "https://openrouter.ai/api/v1")
-        }
-    }
-
-    var modelsURL: URL          { baseURL.appendingPathComponent("models") }
-    var chatCompletionsURL: URL { baseURL.appendingPathComponent("chat/completions") }
-
-    var signupURL: URL {
-        switch self {
-        case .groq:       return URL(staticString: "https://console.groq.com/keys")
-        case .openRouter: return URL(staticString: "https://openrouter.ai/keys")
-        }
-    }
-
-    var keychainKey: String {
-        switch self {
-        case .groq:       return "groq_api_key"
-        case .openRouter: return "openrouter_api_key"
-        }
-    }
-}
-
-struct LLMModel: Identifiable, Hashable {
-    let id: String
-    let displayName: String
-}
-
 struct LLMProcessingOptions {
     var codeMix: String?        // nil = disabled; value = mixType e.g. "Hinglish"
     var fixSpelling: Bool
@@ -64,114 +21,52 @@ struct LLMProcessingOptions {
     }
 }
 
+/// AI Polish, meeting notes and chat. Every call goes to Zibi's server (`ZibiBackend.polishURL`), which
+/// answers with DeepSeek on OpenRouter; the app sends the user's login token, never an API key.
 class LLMService {
-    /// Per-request timeout for chat completions. Default URLSession is 60s, but some
-    /// OpenRouter models (Anthropic Sonnet, large Gemini) routinely take 30+ seconds —
-    /// 90s leaves headroom without hanging the UI forever.
+    /// Per-request timeout for chat completions.
     var requestTimeout: TimeInterval = 90
 
     /// Delay before the single retry on 429/5xx / network blips.
     var retryDelay: TimeInterval = 0.25
 
-    func fetchModels(provider: LLMProvider, apiKey: String) async throws -> [LLMModel] {
-        guard !apiKey.isEmpty else { throw APIError.missingKey }
+    private let backend: ZibiBackend
+    private let session: URLSession
 
-        var request = URLRequest(url: provider.modelsURL)
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-
-        let (data, response) = try await performRequest(request)
-        let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(httpStatus) else {
-            let body = String(data: data, encoding: .utf8)
-            llmLogger.error("\(provider.displayName) /models HTTP \(httpStatus): \(body ?? "<binary>")")
-            throw APIError.http(status: httpStatus, body: body)
-        }
-        guard let root = try? JSONDecoder().decode(LLMModelsResponse.self, from: data) else {
-            let body = String(data: data, encoding: .utf8)
-            llmLogger.error("\(provider.displayName) /models decode failed: \(body ?? "<binary>")")
-            throw APIError.decoding
-        }
-        let models = (root.data ?? [])
-            .map { LLMModel(id: $0.id, displayName: $0.name ?? $0.id) }
-            .sorted { $0.displayName.lowercased() < $1.displayName.lowercased() }
-        llmLogger.info("\(provider.displayName) /models returned \(models.count) entries")
-        return models
+    init(backend: ZibiBackend = .shared, session: URLSession = .shared) {
+        self.backend = backend
+        self.session = session
     }
 
-    func processText(
-        _ text: String,
-        options: LLMProcessingOptions,
-        provider: LLMProvider,
-        apiKey: String,
-        model: String
-    ) async throws -> String {
+    /// Dictation clean-up: the system prompt the options call for, then the transcript.
+    func processText(_ text: String, options: LLMProcessingOptions) async throws -> String {
         guard let systemPrompt = Self.buildSystemPrompt(for: options) else { return text }
-        guard !apiKey.isEmpty else { throw APIError.missingKey }
-        guard !model.isEmpty else { throw APIError.missingModel }
+        return try await complete(messages: [
+            ["role": "system", "content": systemPrompt],
+            ["role": "user", "content": text],
+        ], temperature: 0, timeout: requestTimeout)
+    }
 
-        var request = URLRequest(url: provider.chatCompletionsURL)
+    /// General-purpose chat completion (meeting notes, chat-with-notes). The caller owns the
+    /// whole prompt. `messages` are `["role": ..., "content": ...]` pairs.
+    func chat(messages: [[String: String]], temperature: Double = 0.2, timeout: TimeInterval = 180) async throws -> String {
+        try await complete(messages: messages, temperature: temperature, timeout: timeout)
+    }
+
+    private func complete(messages: [[String: String]], temperature: Double, timeout: TimeInterval) async throws -> String {
+        guard let token = await backend.token() else { throw APIError.signedOut }
+        var request = URLRequest(url: backend.polishURL)
         request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = requestTimeout
-        if provider == .openRouter {
-            request.setValue("https://github.com/Vocallabsai/vocalflow", forHTTPHeaderField: "HTTP-Referer")
-            request.setValue("VocalFlow", forHTTPHeaderField: "X-Title")
-        }
-
-        let body: [String: Any] = [
-            "model": model,
-            "messages": [
-                ["role": "system", "content": systemPrompt],
-                ["role": "user",   "content": text]
-            ],
-            "temperature": 0
-        ]
-
+        request.timeoutInterval = timeout
+        let body: [String: Any] = ["messages": messages, "temperature": temperature]
         guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
             llmLogger.error("Failed to encode chat completion request body")
             throw APIError.encoding
         }
         request.httpBody = httpBody
-
-        return try await sendChatCompletion(request: request, provider: provider, allowRetry: true)
-    }
-
-    /// General-purpose chat completion (meeting notes, chat-with-notes). Unlike
-    /// `processText`, the caller owns the whole prompt. `messages` are
-    /// `["role": ..., "content": ...]` pairs.
-    func chat(
-        messages: [[String: String]],
-        provider: LLMProvider,
-        apiKey: String,
-        model: String,
-        temperature: Double = 0.2,
-        timeout: TimeInterval = 180
-    ) async throws -> String {
-        guard !apiKey.isEmpty else { throw APIError.missingKey }
-        guard !model.isEmpty else { throw APIError.missingModel }
-
-        var request = URLRequest(url: provider.chatCompletionsURL)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = timeout
-        if provider == .openRouter {
-            request.setValue("https://github.com/Vocallabsai/vocalflow", forHTTPHeaderField: "HTTP-Referer")
-            request.setValue("VocalFlow", forHTTPHeaderField: "X-Title")
-        }
-
-        let body: [String: Any] = [
-            "model": model,
-            "messages": messages,
-            "temperature": temperature
-        ]
-        guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
-            llmLogger.error("Failed to encode chat request body")
-            throw APIError.encoding
-        }
-        request.httpBody = httpBody
-        return try await sendChatCompletion(request: request, provider: provider, allowRetry: true)
+        return try await sendChatCompletion(request: request, allowRetry: true)
     }
 
     /// Pure prompt assembly. Extracted as `static` so it's deterministic given options
@@ -213,20 +108,16 @@ class LLMService {
 
     // MARK: - Internal helpers
 
-    private func sendChatCompletion(
-        request: URLRequest,
-        provider: LLMProvider,
-        allowRetry: Bool
-    ) async throws -> String {
+    private func sendChatCompletion(request: URLRequest, allowRetry: Bool) async throws -> String {
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await performRequest(request)
         } catch let error as APIError {
             if allowRetry, case .network = error {
-                llmLogger.info("Retrying \(provider.displayName) /chat/completions after network error")
+                llmLogger.info("Retrying /zibi/polish after network error")
                 try? await Task.sleep(nanoseconds: UInt64(retryDelay * 1_000_000_000))
-                return try await sendChatCompletion(request: request, provider: provider, allowRetry: false)
+                return try await sendChatCompletion(request: request, allowRetry: false)
             }
             throw error
         }
@@ -234,11 +125,11 @@ class LLMService {
         let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? 0
         if !(200..<300).contains(httpStatus) {
             let bodyStr = String(data: data, encoding: .utf8)
-            llmLogger.error("\(provider.displayName) /chat/completions HTTP \(httpStatus): \(bodyStr ?? "<binary>")")
+            llmLogger.error("/zibi/polish HTTP \(httpStatus): \(bodyStr ?? "<binary>")")
             if allowRetry && (httpStatus == 429 || (500..<600).contains(httpStatus)) {
-                llmLogger.info("Retrying \(provider.displayName) /chat/completions after HTTP \(httpStatus)")
+                llmLogger.info("Retrying /zibi/polish after HTTP \(httpStatus)")
                 try? await Task.sleep(nanoseconds: UInt64(retryDelay * 1_000_000_000))
-                return try await sendChatCompletion(request: request, provider: provider, allowRetry: false)
+                return try await sendChatCompletion(request: request, allowRetry: false)
             }
             throw APIError.http(status: httpStatus, body: bodyStr)
         }
@@ -247,7 +138,7 @@ class LLMService {
               let result = root.choices?.first?.message?.content,
               !result.isEmpty else {
             let bodyStr = String(data: data, encoding: .utf8)
-            llmLogger.error("\(provider.displayName) /chat/completions decode failed: \(bodyStr ?? "<binary>")")
+            llmLogger.error("/zibi/polish decode failed: \(bodyStr ?? "<binary>")")
             throw APIError.decoding
         }
         return Self.stripReasoning(result)
@@ -281,7 +172,7 @@ class LLMService {
 
     private func performRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
-            return try await URLSession.shared.data(for: request)
+            return try await session.data(for: request)
         } catch {
             throw APIError.network(error.localizedDescription)
         }
@@ -289,15 +180,6 @@ class LLMService {
 }
 
 // MARK: - Response Models
-
-private struct LLMModelsResponse: Codable {
-    let data: [LLMModelEntry]?
-}
-
-private struct LLMModelEntry: Codable {
-    let id: String
-    let name: String?
-}
 
 private struct LLMChatResponse: Codable {
     let choices: [LLMChoice]?

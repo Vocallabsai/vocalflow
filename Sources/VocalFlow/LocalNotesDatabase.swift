@@ -159,6 +159,11 @@ final class LocalNotesDatabase {
         DELETE FROM notes WHERE deleted = 1;
         DELETE FROM folders WHERE deleted = 1;
         """)
+        // Who said each line (browser extension / diarization), added later: older files get the column.
+        let segmentColumns = try db.query("PRAGMA table_info(segments)") { $0.text(1) ?? "" }
+        if !segmentColumns.contains("speaker_name") {
+            try db.exec("ALTER TABLE segments ADD COLUMN speaker_name TEXT")
+        }
     }
 
     // MARK: - Notes
@@ -186,7 +191,7 @@ final class LocalNotesDatabase {
 
     func segments(noteID: UUID) throws -> [TranscriptSegment] {
         try db.query("""
-        SELECT id, note_id, speaker, text, start_ms, end_ms FROM segments
+        SELECT id, note_id, speaker, text, start_ms, end_ms, speaker_name FROM segments
         WHERE note_id = ? ORDER BY start_ms
         """, [.text(key(noteID))], segment(from:))
     }
@@ -196,10 +201,10 @@ final class LocalNotesDatabase {
         try db.transaction {
             for s in segments {
                 try db.run("""
-                INSERT OR IGNORE INTO segments (id, note_id, speaker, text, start_ms, end_ms)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT OR IGNORE INTO segments (id, note_id, speaker, text, start_ms, end_ms, speaker_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, [.text(key(s.id)), .text(key(s.noteID)), .text(s.speaker.rawValue), .text(s.text),
-                      .int(s.startMs), .int(s.endMs)])
+                      .int(s.startMs), .int(s.endMs), .optionalText(s.speakerName)])
             }
         }
     }
@@ -246,6 +251,6 @@ final class LocalNotesDatabase {
             throw LocalDatabaseError(message: "corrupt transcript row")
         }
         return TranscriptSegment(id: id, noteID: noteID, speaker: speaker, text: row.text(3) ?? "",
-                                 startMs: row.int(4), endMs: row.int(5))
+                                 startMs: row.int(4), endMs: row.int(5), speakerName: row.text(6))
     }
 }

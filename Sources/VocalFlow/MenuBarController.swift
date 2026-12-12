@@ -39,8 +39,7 @@ class MenuBarController {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = statusItem.button else { return }
 
-        button.image = NSImage(systemSymbolName: "mic", accessibilityDescription: "VocalFlow")
-        button.image?.isTemplate = true
+        button.image = BeeMenuBarIcon.image()
 
         let menu = NSMenu()
 
@@ -63,7 +62,7 @@ class MenuBarController {
         historySeparator.isHidden = true
         menu.addItem(historySeparator)
 
-        let openItem = NSMenuItem(title: "Open VocalFlow", action: #selector(openMainWindow), keyEquivalent: "")
+        let openItem = NSMenuItem(title: "Open Zibi", action: #selector(openMainWindow), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
 
@@ -100,7 +99,7 @@ class MenuBarController {
         menu.addItem(resetItem)
 
         let quitItem = NSMenuItem(
-            title: "Quit VocalFlow",
+            title: "Quit Zibi",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
@@ -158,7 +157,7 @@ class MenuBarController {
         let symbolName: String
         switch appState.recordingState {
         case .idle where appState.isMeetingActive: symbolName = "record.circle"
-        case .idle:          symbolName = "mic"
+        case .idle:          symbolName = BeeMenuBarIcon.name
         case .recording:     symbolName = "mic.fill"
         case .transcribing:  symbolName = "ellipsis.circle"
         case .error:         symbolName = "exclamationmark.triangle"
@@ -167,10 +166,12 @@ class MenuBarController {
     }
 
     private func applyIcon(symbol: String) {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "VocalFlow")
+        let image = symbol == BeeMenuBarIcon.name
+            ? BeeMenuBarIcon.image()
+            : NSImage(systemSymbolName: symbol, accessibilityDescription: "Zibi")
         image?.isTemplate = true
         statusItem.button?.image = image
-        statusItem.button?.toolTip = appState.transientError ?? "VocalFlow"
+        statusItem.button?.toolTip = appState.transientError ?? "Zibi"
     }
 
     private func updateErrorIndicator(message: String?) {
@@ -268,13 +269,13 @@ class MenuBarController {
 
     @objc private func resetPermissions() {
         let alert = NSAlert()
-        alert.messageText = "Reset VocalFlow Permissions?"
+        alert.messageText = "Reset Zibi Permissions?"
         alert.informativeText = """
-        This clears Microphone and Accessibility grants for VocalFlow, then quits the app.
+        This clears Microphone and Accessibility grants for Zibi, then quits the app.
 
         Use this when the hotkey or text injection stops working after reinstalling — old grants from previous builds become invalid even if the toggle in System Settings still shows on.
 
-        After quitting, re-launch VocalFlow and grant permissions again when prompted.
+        After quitting, re-launch Zibi and grant permissions again when prompted.
         """
         alert.addButton(withTitle: "Reset and Quit")
         alert.addButton(withTitle: "Cancel")

@@ -6,9 +6,6 @@ public sealed record DeepgramModel(string CanonicalName, string DisplayName, IRe
     public string Id => CanonicalName;
 }
 
-/// <summary>An LLM model id + human-readable name.</summary>
-public sealed record LlmModel(string Id, string DisplayName);
-
 /// <summary>Audio input device. Id is the WASAPI endpoint id (persisted); empty = system default.</summary>
 public sealed record AudioInputDevice(string Id, string Name);
 

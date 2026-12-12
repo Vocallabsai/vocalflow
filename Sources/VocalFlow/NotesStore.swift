@@ -15,6 +15,10 @@ final class NotesStore: ObservableObject {
     /// Problems the user should know about (e.g. the database couldn't be opened).
     @Published var lastError: String?
 
+    /// Called after a note is saved / after notes are deleted (the account sync listens).
+    var onNoteSaved: ((Note) -> Void)?
+    var onNotesDeleted: (([UUID]) -> Void)?
+
     /// nil only if the database file couldn't be opened — the store then keeps
     /// notes in memory and says so.
     private let database: LocalNotesDatabase?
@@ -25,7 +29,7 @@ final class NotesStore: ObservableObject {
         } catch {
             storeLogger.error("Couldn't open local notes database: \(error.localizedDescription, privacy: .public)")
             database = nil
-            lastError = "Couldn't open the notes database on this Mac — notes will only last until VocalFlow quits."
+            lastError = "Couldn't open the notes database on this Mac — notes will only last until Zibi quits."
         }
     }
 
@@ -61,6 +65,7 @@ final class NotesStore: ObservableObject {
         edited.updatedAt = Date()
         insertOrReplace(edited)
         persist(edited)
+        onNoteSaved?(edited)
     }
 
     /// Same as `scheduleSave`; kept for call sites that mark state transitions.
@@ -70,6 +75,7 @@ final class NotesStore: ObservableObject {
 
     func deleteNote(id: UUID) async {
         notes.removeAll { $0.id == id }
+        onNotesDeleted?([id])
         do {
             try database?.deleteNote(id: id)
         } catch {
@@ -170,7 +176,7 @@ final class NotesStore: ObservableObject {
         let mine = note.userNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         if !mine.isEmpty { parts.append("## My notes\n\n" + mine) }
         let transcript = NoteEnhancer.turns(from: segments)
-            .map { "**\($0.speaker.displayName)** [\(NoteEnhancer.timestamp(ms: $0.startMs))]: \($0.text)" }
+            .map { "**\($0.label)** [\(NoteEnhancer.timestamp(ms: $0.startMs))]: \($0.text)" }
             .joined(separator: "\n\n")
         if !transcript.isEmpty { parts.append("## Transcript\n\n" + transcript) }
         return parts.joined(separator: "\n\n") + "\n"
@@ -185,6 +191,7 @@ final class NotesStore: ObservableObject {
 
     /// Delete every note, transcript and folder on this Mac.
     func deleteEverything() async {
+        onNotesDeleted?(notes.map(\.id))
         for note in notes { try? database?.deleteNote(id: note.id) }
         for folder in folders { try? database?.deleteFolder(id: folder.id) }
         notes = []
