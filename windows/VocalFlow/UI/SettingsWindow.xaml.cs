@@ -14,31 +14,34 @@ namespace VocalFlow.UI;
 
 /// <summary>
 /// The settings window: a sidebar of section pills on the left, one page of cards on the right.
-/// Port of the macOS SettingsView (SwiftUI sidebar + paged sections -> WPF). Simple toggles and
-/// the custom-prompt field are data-bound to AppState; combos, key fields, the async model
-/// fetches, and the Dictionary entry list are driven imperatively from here.
+/// Port of the macOS SettingsView (SwiftUI sidebar + paged sections -> WPF). Simple toggles, the
+/// profile and the custom-prompt field are data-bound to AppState; combos, the account, the model
+/// list (from Zibi's server) and the Dictionary entry list are driven imperatively from here.
 /// </summary>
 public partial class SettingsWindow : Window
 {
     private readonly AppState _appState;
     private readonly UpdaterManager _updater;
+    private readonly AccountManager _account;
+    private readonly Action _showSignIn;
+    private readonly Action _openNotes;
     private bool _loading;
-    private bool _deepgramKeyVisible;
-    private bool _llmKeyVisible;
 
     // Sidebar navigation model: each section is one page. Mirrors the macOS SettingsSection.
-    private enum Section { Dictation, Transcription, AiPolish, Corrections, Dictionary, Permissions, About }
+    public enum Section { Account, Dictation, Transcription, AiPolish, Corrections, Dictionary, Meetings, Permissions, About }
 
     private sealed record SectionInfo(string Title, string Subtitle, string Glyph, string ChipBrushKey);
 
     private static readonly Dictionary<Section, SectionInfo> Sections = new()
     {
-        [Section.Dictation] = new("Dictation", "Hotkey, feedback sound & microphone", "", "ChipVioletBrush"),
-        [Section.Transcription] = new("Transcription", "Deepgram speech-to-text engine", "", "ChipBlueBrush"),
-        [Section.AiPolish] = new("AI Polish", "LLM cleanup applied after transcription", "", "ChipMagentaBrush"),
+        [Section.Account] = new("Account", "Your Zibi account, and a little about you", "", "ChipVioletBrush"),
+        [Section.Dictation] = new("Dictation", "Hotkey, feedback sound & microphone", "", "ChipHoneyBrush"),
+        [Section.Transcription] = new("Transcription", "Speech to text on Zibi's servers", "", "ChipBlueBrush"),
+        [Section.AiPolish] = new("AI Polish", "AI cleanup applied after transcription", "", "ChipMagentaBrush"),
         [Section.Corrections] = new("Corrections", "Spelling, grammar, code-mix & translation", "", "ChipEmeraldBrush"),
         [Section.Dictionary] = new("Dictionary", "Exact spellings & spoken text expansions", "", "ChipAmberBrush"),
-        [Section.Permissions] = new("Permissions", "System access VocalFlow needs to work", "", "ChipRedBrush"),
+        [Section.Meetings] = new("Meetings", "Meeting notes, system audio & sync", "", "ChipTealBrush"),
+        [Section.Permissions] = new("Permissions", "System access Zibi needs to work", "", "ChipRedBrush"),
         [Section.About] = new("About", "Version & software updates", "", "ChipSlateBrush"),
     };
 
@@ -60,14 +63,19 @@ public partial class SettingsWindow : Window
         "Tamil", "Telugu", "Kannada", "Marathi", "Punjabi", "Russian", "Chinese (Simplified)", "Italian", "Dutch", "Swahili",
     };
 
-    public SettingsWindow(AppState appState, UpdaterManager updater)
+    public SettingsWindow(AppState appState, UpdaterManager updater, AccountManager account,
+                          Action showSignIn, Action openNotes)
     {
         InitializeComponent();
-        Icon = IconFactory.AppImage(); // match the tray / taskbar mic icon
+        Icon = IconFactory.AppImage();
         _appState = appState;
         _updater = updater;
+        _account = account;
+        _showSignIn = showSignIn;
+        _openNotes = openNotes;
         DataContext = appState;
         _appState.PropertyChanged += OnAppStateChanged;
+        _account.SessionChanged += OnSessionChanged;
         _updater.StatusChanged += OnUpdaterStatus;
         _updater.BusyChanged += OnUpdaterBusy;
         Loaded += OnLoaded;
@@ -80,25 +88,11 @@ public partial class SettingsWindow : Window
         ThemeHelper.UseDarkTitleBar(this);
     }
 
-    private void SetStatus(System.Windows.Controls.TextBlock target, string text, bool? ok)
-    {
-        target.Text = text;
-        target.Foreground = ok switch
-        {
-            true => (Brush)FindResource("SuccessBrush"),
-            false => (Brush)FindResource("ErrorBrush"),
-            null => (Brush)FindResource("TextSecondaryBrush"),
-        };
-    }
-
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         _loading = true;
 
         // Static combos
-        ProviderCombo.ItemsSource = LlmProviderExtensions.All.Select(p => p.DisplayName()).ToList();
-        ProviderCombo.SelectedIndex = LlmProviderExtensions.All.ToList().IndexOf(_appState.SelectedLlmProvider);
-
         HotkeyCombo.ItemsSource = HotkeyOptionExtensions.All.Select(h => h.DisplayName()).ToList();
         HotkeyCombo.SelectedIndex = HotkeyOptionExtensions.All.ToList().IndexOf(_appState.SelectedHotkey);
 
@@ -116,13 +110,8 @@ public partial class SettingsWindow : Window
         TargetCombo.SelectedItem = TargetLanguages.Contains(_appState.SelectedTargetLanguage)
             ? _appState.SelectedTargetLanguage : "English";
 
-        // Key fields
-        SetDeepgramKey(_appState.DeepgramApiKey);
-        SyncLlmKeyField();
-
         // Models
         RebuildModelCombo();
-        RebuildLlmModelCombo();
 
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?";
         VersionText.Text = version;
@@ -135,13 +124,21 @@ public partial class SettingsWindow : Window
         ApplySection(animated: false);
         RebuildMicCombo();
         _appState.RefreshAudioDevices();
-        UpdateLlmDependentState();
+        RenderAccount();
 
-        // Kick off model fetches if keys are present but lists empty.
-        if (_appState.AvailableModels.Count == 0 && !string.IsNullOrEmpty(_appState.DeepgramApiKey))
-            _ = FetchDeepgramModelsAsync();
-        if (CurrentProviderModels().Count == 0 && !string.IsNullOrEmpty(_appState.CurrentLlmApiKey))
-            _ = FetchLlmModelsAsync();
+        // The model list comes from Zibi's server once signed in.
+        if (_appState.AvailableModels.Count == 0 && _account.IsSignedIn)
+            _ = FetchModelsAsync();
+        // Shows the truth when the window opens: a session that ended elsewhere signs out here.
+        _ = _account.EnsureFreshTokenAsync();
+    }
+
+    /// <summary>Open on a given page (e.g. Account from the tray).</summary>
+    public void ShowSection(Section section)
+    {
+        _section = section;
+        NavFor(section).IsChecked = true;
+        if (IsLoaded) ApplySection(animated: false);
     }
 
     private void OnAppStateChanged(object? sender, PropertyChangedEventArgs e)
@@ -159,11 +156,13 @@ public partial class SettingsWindow : Window
         if (!IsInitialized || _loading) return;
         var section = sender switch
         {
+            _ when ReferenceEquals(sender, NavAccount) => Section.Account,
             _ when ReferenceEquals(sender, NavDictation) => Section.Dictation,
             _ when ReferenceEquals(sender, NavTranscription) => Section.Transcription,
             _ when ReferenceEquals(sender, NavAiPolish) => Section.AiPolish,
             _ when ReferenceEquals(sender, NavCorrections) => Section.Corrections,
             _ when ReferenceEquals(sender, NavDictionary) => Section.Dictionary,
+            _ when ReferenceEquals(sender, NavMeetings) => Section.Meetings,
             _ when ReferenceEquals(sender, NavPermissions) => Section.Permissions,
             _ => Section.About,
         };
@@ -172,13 +171,28 @@ public partial class SettingsWindow : Window
         ApplySection(animated: true);
     }
 
+    private RadioButton NavFor(Section s) => s switch
+    {
+        Section.Account => NavAccount,
+        Section.Dictation => NavDictation,
+        Section.Transcription => NavTranscription,
+        Section.AiPolish => NavAiPolish,
+        Section.Corrections => NavCorrections,
+        Section.Dictionary => NavDictionary,
+        Section.Meetings => NavMeetings,
+        Section.Permissions => NavPermissions,
+        _ => NavAbout,
+    };
+
     private FrameworkElement PageFor(Section s) => s switch
     {
+        Section.Account => PageAccount,
         Section.Dictation => PageDictation,
         Section.Transcription => PageTranscription,
         Section.AiPolish => PageAiPolish,
         Section.Corrections => PageCorrections,
         Section.Dictionary => PageDictionary,
+        Section.Meetings => PageMeetings,
         Section.Permissions => PagePermissions,
         _ => PageAbout,
     };
@@ -192,6 +206,9 @@ public partial class SettingsWindow : Window
         HeaderGlyph.Text = info.Glyph;
         var chip = (Brush)FindResource(info.ChipBrushKey);
         HeaderChip.Background = chip;
+        // Text on honey chips is the dark on-accent colour, never white.
+        HeaderGlyph.Foreground = info.ChipBrushKey is "ChipHoneyBrush" or "ChipAmberBrush"
+            ? (Brush)FindResource("OnAccentBrush") : System.Windows.Media.Brushes.White;
         if (chip is System.Windows.Media.SolidColorBrush solid)
             HeaderChipGlow.Color = solid.Color;
 
@@ -204,64 +221,55 @@ public partial class SettingsWindow : Window
                 new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
     }
 
-    // MARK: - Deepgram
+    // MARK: - Account
 
-    private void OnToggleDeepgramShow(object sender, RoutedEventArgs e)
+    private void OnSessionChanged(AuthSession? session) => Dispatcher.BeginInvoke(() =>
     {
-        _deepgramKeyVisible = !_deepgramKeyVisible;
-        DeepgramShowBtn.Content = _deepgramKeyVisible ? "Hide" : "Show";
-        if (_deepgramKeyVisible)
+        RenderAccount();
+        if (session != null && _appState.AvailableModels.Count == 0) _ = FetchModelsAsync();
+    });
+
+    private void RenderAccount()
+    {
+        var session = _account.Session;
+        AccountSignedIn.Visibility = session != null ? Visibility.Visible : Visibility.Collapsed;
+        AccountSignedOut.Visibility = session == null ? Visibility.Visible : Visibility.Collapsed;
+        if (session != null)
         {
-            DeepgramKeyText.Text = DeepgramKeyBox.Password;
-            DeepgramKeyText.Visibility = Visibility.Visible;
-            DeepgramKeyBox.Visibility = Visibility.Collapsed;
+            AccountName.Text = string.IsNullOrWhiteSpace(session.Name) ? "Your account" : session.Name;
+            AccountPhone.Text = PhoneCountries.MaskedE164(session.Phone);
         }
-        else
-        {
-            DeepgramKeyBox.Password = DeepgramKeyText.Text;
-            DeepgramKeyBox.Visibility = Visibility.Visible;
-            DeepgramKeyText.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private string ReadDeepgramKey() => _deepgramKeyVisible ? DeepgramKeyText.Text : DeepgramKeyBox.Password;
-
-    private void SetDeepgramKey(string value)
-    {
-        DeepgramKeyBox.Password = value;
-        DeepgramKeyText.Text = value;
-        DeepgramSaveBtn.IsEnabled = value.Length > 0;
-    }
-
-    private void OnDeepgramKeyEdited(object sender, RoutedEventArgs e)
-        => DeepgramSaveBtn.IsEnabled = ReadDeepgramKey().Length > 0;
-
-    private async void OnSaveDeepgram(object sender, RoutedEventArgs e)
-    {
-        var key = ReadDeepgramKey();
-        _appState.Credentials.Store("deepgram_api_key", key);
-        _appState.DeepgramApiKey = key;
-        RebuildModelCombo(); // key presence toggles the model rows
-        SetStatus(DeepgramStatus, "Verifying…", null);
-        bool ok = await FetchDeepgramModelsAsync();
-        SetStatus(DeepgramStatus, ok ? "Saved & verified ✓" : "Saved (verification failed)", ok);
         UpdateLlmDependentState();
-        await Task.Delay(3000);
-        DeepgramStatus.Text = "";
     }
 
-    private async void OnFetchDeepgramModels(object sender, RoutedEventArgs e) => await FetchDeepgramModelsAsync();
-
-    private async Task<bool> FetchDeepgramModelsAsync()
+    private void OnSignOut(object sender, RoutedEventArgs e)
     {
-        DeepgramFetchBtn.IsEnabled = false;
-        DeepgramError.Visibility = Visibility.Collapsed;
+        var choice = MessageBox.Show(this,
+            "You'll need your phone number and a code to sign in again. Your notes stay on this PC.",
+            "Sign out of Zibi?", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+        if (choice != MessageBoxResult.OK) return;
+        _account.SignOut();
+        Close();
+    }
+
+    private void OnSignIn(object sender, RoutedEventArgs e) => _showSignIn();
+
+    private void OnOpenNotes(object sender, RoutedEventArgs e) => _openNotes();
+
+    // MARK: - Speech-to-text models (from Zibi's server)
+
+    private async void OnRefreshModels(object sender, RoutedEventArgs e) => await FetchModelsAsync();
+
+    private async Task<bool> FetchModelsAsync()
+    {
+        ModelsRefreshBtn.IsEnabled = false;
+        ModelsError.Visibility = Visibility.Collapsed;
         try
         {
-            var models = await _appState.DeepgramService.FetchModelsAsync(_appState.DeepgramApiKey);
+            var models = await _appState.DeepgramService.FetchModelsAsync();
             if (models.Count == 0)
             {
-                ShowError(DeepgramError, "Deepgram returned no streaming models.");
+                ShowError(ModelsError, "Zibi's server returned no streaming models.");
                 return false;
             }
             _appState.AvailableModels = models;
@@ -273,31 +281,23 @@ public partial class SettingsWindow : Window
         }
         catch (ApiException ex)
         {
-            ShowError(DeepgramError, ex.UserMessage);
+            ShowError(ModelsError, ex.UserMessage);
             return false;
         }
         catch (Exception ex)
         {
-            ShowError(DeepgramError, ex.Message);
+            ShowError(ModelsError, ex.Message);
             return false;
         }
-        finally { DeepgramFetchBtn.IsEnabled = true; }
+        finally { ModelsRefreshBtn.IsEnabled = true; }
     }
 
     private void RebuildModelCombo()
     {
         _loading = true;
         if (_appState.AvailableModels.Count > 0)
-        {
             ModelCombo.ItemsSource = _appState.AvailableModels.Select(m => m.CanonicalName).ToList();
-            DeepgramFetchBtn.Content = "Refresh";
-        }
         ModelCombo.Text = _appState.SelectedModel;
-
-        // Hide the model/language rows until there's a key (or fetched models) to pick from.
-        bool showModelArea = _appState.AvailableModels.Count > 0 || !string.IsNullOrEmpty(_appState.DeepgramApiKey);
-        DeepgramModelDivider.Visibility = showModelArea ? Visibility.Visible : Visibility.Collapsed;
-        ModelPanel.Visibility = showModelArea ? Visibility.Visible : Visibility.Collapsed;
 
         RebuildLanguageCombo();
         _loading = false;
@@ -356,165 +356,13 @@ public partial class SettingsWindow : Window
             _appState.SelectedLanguage = langs[0];
     }
 
-    // MARK: - LLM
-
-    private IReadOnlyList<LlmModel> CurrentProviderModels() => _appState.SelectedLlmProvider switch
-    {
-        LlmProvider.Groq => _appState.AvailableGroqModels,
-        LlmProvider.OpenRouter => _appState.AvailableOpenRouterModels,
-        _ => Array.Empty<LlmModel>(),
-    };
-
-    private void OnProviderChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading) return;
-        int idx = ProviderCombo.SelectedIndex;
-        if (idx < 0) return;
-        _appState.SelectedLlmProvider = LlmProviderExtensions.All[idx];
-        SyncLlmKeyField();
-        LlmError.Visibility = Visibility.Collapsed;
-        LlmStatus.Text = "";
-        RebuildLlmModelCombo();
-        UpdateLlmDependentState();
-    }
-
-    private void SyncLlmKeyField()
-    {
-        var key = _appState.SelectedLlmProvider switch
-        {
-            LlmProvider.Groq => _appState.GroqApiKey,
-            LlmProvider.OpenRouter => _appState.OpenRouterApiKey,
-            _ => "",
-        };
-        LlmKeyBox.Password = key;
-        LlmKeyText.Text = key;
-        LlmSaveBtn.IsEnabled = key.Length > 0;
-        LlmKeyHyperlink.NavigateUri = new Uri(_appState.SelectedLlmProvider.SignupUrl());
-        LlmKeyHyperlink.Inlines.Clear();
-        LlmKeyHyperlink.Inlines.Add($"Get a {_appState.SelectedLlmProvider.DisplayName()} key →");
-    }
-
-    private void OnToggleLlmShow(object sender, RoutedEventArgs e)
-    {
-        _llmKeyVisible = !_llmKeyVisible;
-        LlmShowBtn.Content = _llmKeyVisible ? "Hide" : "Show";
-        if (_llmKeyVisible)
-        {
-            LlmKeyText.Text = LlmKeyBox.Password;
-            LlmKeyText.Visibility = Visibility.Visible;
-            LlmKeyBox.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            LlmKeyBox.Password = LlmKeyText.Text;
-            LlmKeyBox.Visibility = Visibility.Visible;
-            LlmKeyText.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private string ReadLlmKey() => _llmKeyVisible ? LlmKeyText.Text : LlmKeyBox.Password;
-
-    private void OnLlmKeyEdited(object sender, RoutedEventArgs e)
-        => LlmSaveBtn.IsEnabled = ReadLlmKey().Length > 0;
-
-    private async void OnSaveLlm(object sender, RoutedEventArgs e)
-    {
-        var provider = _appState.SelectedLlmProvider;
-        var key = ReadLlmKey();
-        _appState.Credentials.Store(provider.CredentialKey(), key);
-        if (provider == LlmProvider.Groq) _appState.GroqApiKey = key;
-        else _appState.OpenRouterApiKey = key;
-
-        SetStatus(LlmStatus, "Verifying…", null);
-        bool ok = await FetchLlmModelsAsync();
-        SetStatus(LlmStatus, ok ? "Saved & verified ✓" : "Saved (verification failed)", ok);
-        UpdateLlmDependentState();
-        await Task.Delay(3000);
-        LlmStatus.Text = "";
-    }
-
-    private async void OnFetchLlmModels(object sender, RoutedEventArgs e) => await FetchLlmModelsAsync();
-
-    private async Task<bool> FetchLlmModelsAsync()
-    {
-        var provider = _appState.SelectedLlmProvider;
-        var apiKey = _appState.CurrentLlmApiKey;
-        LlmFetchBtn.IsEnabled = false;
-        LlmError.Visibility = Visibility.Collapsed;
-        try
-        {
-            var models = await _appState.LlmService.FetchModelsAsync(provider, apiKey);
-            if (provider != _appState.SelectedLlmProvider) return false; // provider changed mid-await
-            if (models.Count == 0)
-            {
-                ShowError(LlmError, $"{provider.DisplayName()} returned no models.");
-                return false;
-            }
-            if (provider == LlmProvider.Groq)
-            {
-                _appState.AvailableGroqModels = models;
-                if (!models.Any(m => m.Id == _appState.SelectedGroqModel)) _appState.SelectedGroqModel = models[0].Id;
-            }
-            else
-            {
-                _appState.AvailableOpenRouterModels = models;
-                if (!models.Any(m => m.Id == _appState.SelectedOpenRouterModel)) _appState.SelectedOpenRouterModel = models[0].Id;
-            }
-            RebuildLlmModelCombo();
-            return true;
-        }
-        catch (ApiException ex)
-        {
-            if (provider == _appState.SelectedLlmProvider) ShowError(LlmError, ex.UserMessage);
-            return false;
-        }
-        catch (Exception ex)
-        {
-            if (provider == _appState.SelectedLlmProvider) ShowError(LlmError, ex.Message);
-            return false;
-        }
-        finally { LlmFetchBtn.IsEnabled = true; }
-    }
-
-    private void RebuildLlmModelCombo()
-    {
-        _loading = true;
-        var models = CurrentProviderModels();
-        if (models.Count > 0)
-        {
-            LlmModelDivider.Visibility = Visibility.Visible;
-            LlmModelPanel.Visibility = Visibility.Visible;
-            LlmModelCombo.ItemsSource = models.Select(m => m.DisplayName).ToList();
-            var selectedId = _appState.CurrentLlmModel;
-            var idx = models.ToList().FindIndex(m => m.Id == selectedId);
-            LlmModelCombo.SelectedIndex = idx >= 0 ? idx : 0;
-            LlmFetchBtn.Content = "Refresh";
-        }
-        else
-        {
-            LlmModelDivider.Visibility = Visibility.Collapsed;
-            LlmModelPanel.Visibility = Visibility.Collapsed;
-            LlmFetchBtn.Content = "Fetch Models";
-        }
-        _loading = false;
-    }
-
-    private void OnLlmModelChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading) return;
-        var models = CurrentProviderModels();
-        int idx = LlmModelCombo.SelectedIndex;
-        if (idx < 0 || idx >= models.Count) return;
-        if (_appState.SelectedLlmProvider == LlmProvider.Groq) _appState.SelectedGroqModel = models[idx].Id;
-        else _appState.SelectedOpenRouterModel = models[idx].Id;
-        UpdateLlmDependentState();
-    }
-
     // MARK: - Corrections / custom prompt gating
 
     private void UpdateLlmDependentState()
     {
-        bool configured = !string.IsNullOrEmpty(_appState.CurrentLlmApiKey) && !string.IsNullOrEmpty(_appState.CurrentLlmModel);
+        // AI runs on Zibi's server for any signed-in user.
+        bool configured = _account.IsSignedIn;
+        AiPolishSignedOut.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
         SpellingToggle.IsEnabled = configured;
         GrammarToggle.IsEnabled = configured;
         CodeMixToggle.IsEnabled = configured;
@@ -757,6 +605,7 @@ public partial class SettingsWindow : Window
         _updater.StatusChanged -= OnUpdaterStatus;
         _updater.BusyChanged -= OnUpdaterBusy;
         _appState.PropertyChanged -= OnAppStateChanged;
+        _account.SessionChanged -= OnSessionChanged;
     }
 
     // MARK: - Misc

@@ -1,11 +1,13 @@
 import AVFoundation
 import AudioToolbox
+import Foundation
 
 /// Captures microphone audio and delivers **16 kHz mono Int16 PCM** buffers — the
 /// exact format DeepgramService streams (`encoding=linear16&sample_rate=16000&channels=1`).
 ///
-/// iOS version of the macOS `AudioEngine`, hardened for the **keyboard-extension**
-/// context, which is far more restrictive than a normal app:
+/// iOS version of the macOS `AudioEngine`. Runs in the app (dictation and meetings; iOS
+/// blocks the mic in keyboards). Written during the keyboard spike, so it is hardened for the
+/// most restrictive audio contexts:
 /// - The audio session must stay minimal: record-only category first (a keyboard
 ///   process may not get speaker/output access, which makes full-duplex configs
 ///   fail at engine start with 'what' / 2003329396).
@@ -13,7 +15,17 @@ import AudioToolbox
 ///   `AudioQueue` input (works in more restricted contexts, and yields
 ///   16 kHz Int16 directly — no converter). `activePath` reports which one won.
 final class MicCapture {
-    var onBuffer: ((AVAudioPCMBuffer, AVAudioFormat) -> Void)?
+    /// Receives each converted buffer on the audio thread. Set from the main thread while audio
+    /// may be flowing, so it's behind a lock.
+    var onBuffer: ((AVAudioPCMBuffer, AVAudioFormat) -> Void)? {
+        get { handlerLock.withLock { handler } }
+        set { handlerLock.withLock { handler = newValue } }
+    }
+    private var handler: ((AVAudioPCMBuffer, AVAudioFormat) -> Void)?
+    private let handlerLock = NSLock()
+
+    /// True while the engine or queue is capturing.
+    var isRunning: Bool { engine.isRunning || audioQueue != nil }
 
     private let engine = AVAudioEngine()
     private var converter: AVAudioConverter?
@@ -73,6 +85,8 @@ final class MicCapture {
     }
 
     func stop() {
+        // Never touch the shared audio session unless this capture had it (a meeting may).
+        guard activePath != "none" || audioQueue != nil else { return }
         if activePath == "engine" {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()

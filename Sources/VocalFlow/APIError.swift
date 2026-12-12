@@ -5,6 +5,8 @@ import Foundation
 enum APIError: Error, Equatable {
     case missingKey
     case missingModel
+    /// No Zibi account signed in: the server needs the login token.
+    case signedOut
     case network(String)
     case http(status: Int, body: String?)
     case decoding
@@ -17,12 +19,14 @@ enum APIError: Error, Equatable {
             return "API key is missing."
         case .missingModel:
             return "No model selected."
+        case .signedOut:
+            return "Sign in to Zibi first."
         case .network(let detail):
             return "Network error: \(detail)"
         case .http(let status, let body):
             switch status {
             case 401, 403:
-                return "Unauthorized (\(status)). The API key looks invalid."
+                return "Your Zibi session ended (\(status)). Please sign in again."
             case 404:
                 return "Not found (404). The endpoint or model may be wrong."
             case 429:

@@ -1,12 +1,12 @@
 namespace VocalFlow.Core;
 
 /// <summary>
-/// Domain-agnostic error for HTTP API calls. Used by DeepgramService and LlmService so the
-/// UI can render a single consistent message. Mirrors the macOS APIError enum.
+/// Domain-agnostic error for HTTP API calls (DeepgramService, LlmService), so the UI can render one
+/// consistent message. Mirrors the macOS APIError enum.
 /// </summary>
 public sealed class ApiException : Exception
 {
-    public enum Kind { MissingKey, MissingModel, Network, Http, Decoding, Encoding }
+    public enum Kind { SignedOut, Network, Http, Decoding, Encoding }
 
     public Kind ErrorKind { get; }
     public int HttpStatus { get; }
@@ -20,8 +20,8 @@ public sealed class ApiException : Exception
         Body = body;
     }
 
-    public static ApiException MissingKey() => new(Kind.MissingKey, "API key is missing.");
-    public static ApiException MissingModel() => new(Kind.MissingModel, "No model selected.");
+    /// <summary>No Zibi account signed in: the server needs the login token.</summary>
+    public static ApiException SignedOut() => new(Kind.SignedOut, "Sign in to Zibi first.");
     public static ApiException Network(string detail) => new(Kind.Network, detail);
     public static ApiException Http(int status, string? body) => new(Kind.Http, $"HTTP {status}", status, body);
     public static ApiException Decoding() => new(Kind.Decoding, "Could not parse the response.");
@@ -34,8 +34,7 @@ public sealed class ApiException : Exception
         {
             switch (ErrorKind)
             {
-                case Kind.MissingKey: return "API key is missing.";
-                case Kind.MissingModel: return "No model selected.";
+                case Kind.SignedOut: return "Sign in to Zibi first.";
                 case Kind.Network: return $"Network error: {Message}";
                 case Kind.Decoding: return "Could not parse the response.";
                 case Kind.Encoding: return "Could not build the request.";
@@ -44,7 +43,7 @@ public sealed class ApiException : Exception
                     {
                         case 401:
                         case 403:
-                            return $"Unauthorized ({HttpStatus}). The API key looks invalid.";
+                            return $"Your Zibi session ended ({HttpStatus}). Please sign in again.";
                         case 404:
                             return "Not found (404). The endpoint or model may be wrong.";
                         case 429:

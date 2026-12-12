@@ -2,16 +2,17 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using VocalFlow.Core;
 
 namespace VocalFlow.Services;
 
 /// <summary>
-/// Secure storage for API keys. Encrypts each value with Windows DPAPI (per-user) and writes the
+/// Secure storage for the sign-in session (and any API keys older versions saved, now unused). Encrypts each value with Windows DPAPI (per-user) and writes the
 /// ciphertext to %APPDATA%\VocalFlow\credentials.json. This is the Windows analogue of the
 /// macOS Keychain — and an upgrade over the macOS app, whose KeychainService actually stored keys
 /// in plain UserDefaults.
 /// </summary>
-public sealed class CredentialStore
+public sealed class CredentialStore : ISecretStore
 {
     private static readonly string Dir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VocalFlow");

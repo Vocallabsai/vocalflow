@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:VocalFlow.UI"
-        Title="VocalFlow Settings"
-        Width="760" Height="580"
+        Title="Zibi Settings"
+        Width="780" Height="640"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource WindowBgBrush}"
         FontFamily="{StaticResource AppFont}"
@@ -11,15 +11,6 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
-        <!-- Watermark hint over an empty TextBox (WPF has no built-in placeholder). -->
-        <Style x:Key="Placeholder" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="{StaticResource AppFont}" />
-            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
-            <Setter Property="Opacity" Value="0.6" />
-            <Setter Property="Margin" Value="10,0,0,0" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="IsHitTestVisible" Value="False" />
-        </Style>
     </Window.Resources>
 
     <Grid>
@@ -38,27 +29,22 @@
 
                 <StackPanel DockPanel.Dock="Top">
                     <!-- Brand header -->
-                    <StackPanel Orientation="Horizontal" Margin="10,0,0,16">
-                        <Border Width="25" Height="25" CornerRadius="7"
-                                Background="{StaticResource AccentGradientBrush}">
-                            <Border.Effect>
-                                <DropShadowEffect Color="#8400FF" Opacity="0.5" BlurRadius="10"
-                                                  ShadowDepth="1" Direction="270" />
-                            </Border.Effect>
-                            <TextBlock Text="&#xE720;" FontFamily="{StaticResource GlyphFont}"
-                                       FontSize="12" FontWeight="Bold" Foreground="White"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                    <StackPanel Orientation="Horizontal" Margin="8,0,0,16">
+                        <ui:BeeMark Width="28" Height="28" />
                         <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="VocalFlow" FontSize="14" FontWeight="Bold" />
+                            <TextBlock Text="Zibi" FontSize="15" FontWeight="Bold" FontFamily="{StaticResource TitleFont}" />
                             <TextBlock Text="Settings" FontSize="10"
                                        Foreground="{StaticResource TextSecondaryBrush}" />
                         </StackPanel>
                     </StackPanel>
 
                     <!-- Navigation -->
+                    <RadioButton x:Name="NavAccount" Style="{StaticResource NavItem}" Content="Account"
+                                 Tag="{StaticResource ChipVioletBrush}" ui:NavProps.Glyph="&#xE77B;"
+                                 Checked="OnNavChecked" />
                     <RadioButton x:Name="NavDictation" Style="{StaticResource NavItem}" Content="Dictation"
-                                 Tag="{StaticResource ChipVioletBrush}" ui:NavProps.Glyph="&#xE720;"
+                                 Tag="{StaticResource ChipHoneyBrush}" ui:NavProps.Glyph="&#xE720;"
+                                 ui:NavProps.GlyphBrush="{StaticResource OnAccentBrush}"
                                  IsChecked="True" Checked="OnNavChecked" />
                     <RadioButton x:Name="NavTranscription" Style="{StaticResource NavItem}" Content="Transcription"
                                  Tag="{StaticResource ChipBlueBrush}" ui:NavProps.Glyph="&#xE8BD;"
@@ -71,6 +57,10 @@
                                  Checked="OnNavChecked" />
                     <RadioButton x:Name="NavDictionary" Style="{StaticResource NavItem}" Content="Dictionary"
                                  Tag="{StaticResource ChipAmberBrush}" ui:NavProps.Glyph="&#xE82D;"
+                                 ui:NavProps.GlyphBrush="{StaticResource OnAccentBrush}"
+                                 Checked="OnNavChecked" />
+                    <RadioButton x:Name="NavMeetings" Style="{StaticResource NavItem}" Content="Meetings"
+                                 Tag="{StaticResource ChipTealBrush}" ui:NavProps.Glyph="&#xE716;"
                                  Checked="OnNavChecked" />
                     <RadioButton x:Name="NavPermissions" Style="{StaticResource NavItem}" Content="Permissions"
                                  Tag="{StaticResource ChipRedBrush}" ui:NavProps.Glyph="&#xE72E;"
@@ -89,9 +79,9 @@
                      Margin="0,-150,-110,0" IsHitTestVisible="False">
                 <Ellipse.Fill>
                     <RadialGradientBrush>
-                        <GradientStop Color="#268400FF" Offset="0" />
-                        <GradientStop Color="#128400FF" Offset="0.55" />
-                        <GradientStop Color="#008400FF" Offset="1" />
+                        <GradientStop Color="#1FFFB800" Offset="0" />
+                        <GradientStop Color="#0DFFB800" Offset="0.55" />
+                        <GradientStop Color="#00FFB800" Offset="1" />
                     </RadialGradientBrush>
                 </Ellipse.Fill>
             </Ellipse>
@@ -105,7 +95,7 @@
                         <Border x:Name="HeaderChip" Width="30" Height="30" CornerRadius="8"
                                 VerticalAlignment="Center">
                             <Border.Effect>
-                                <DropShadowEffect x:Name="HeaderChipGlow" Color="#8B5CF6" Opacity="0.45"
+                                <DropShadowEffect x:Name="HeaderChipGlow" Color="#D97706" Opacity="0.45"
                                                   BlurRadius="10" ShadowDepth="2" Direction="270" />
                             </Border.Effect>
                             <TextBlock x:Name="HeaderGlyph" FontFamily="{StaticResource GlyphFont}"
@@ -117,6 +107,85 @@
                             <TextBlock x:Name="HeaderSubtitle" FontSize="11"
                                        Foreground="{StaticResource TextSecondaryBrush}" />
                         </StackPanel>
+                    </StackPanel>
+
+                    <!-- ============ Page: Account ============ -->
+                    <StackPanel x:Name="PageAccount" Visibility="Collapsed">
+                        <ContentControl Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <TextBlock Text="Account" Style="{StaticResource SectionHeader}" />
+                                <Grid x:Name="AccountSignedIn">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="36" Height="36" CornerRadius="18" Background="{StaticResource ControlBgBrush}"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE77B;" FontFamily="{StaticResource GlyphFont}" FontSize="15"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="AccountName" FontWeight="Medium" />
+                                        <TextBlock x:Name="AccountPhone" FontSize="12"
+                                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" Content="Sign out" Style="{StaticResource DangerButton}"
+                                            VerticalAlignment="Center" Click="OnSignOut" />
+                                </Grid>
+                                <Grid x:Name="AccountSignedOut" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Not signed in. Dictation, meetings and AI Polish need your Zibi account."
+                                               TextWrapping="Wrap" VerticalAlignment="Center"
+                                               Foreground="{StaticResource TextSecondaryBrush}" />
+                                    <Button Grid.Column="1" Content="Sign in" Padding="14,5" Margin="12,0,0,0"
+                                            Style="{StaticResource AccentButton}" Click="OnSignIn" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0"
+                                           Text="Sign in with your phone number. Speech to text and AI run on Zibi's servers: there are no API keys to set up." />
+                            </StackPanel>
+                        </ContentControl>
+
+                        <ContentControl Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <TextBlock Text="About you" Style="{StaticResource SectionHeader}" />
+                                <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,10"
+                                           Text="Zibi uses this to write better meeting notes (“Asha, Product Manager at Acme”)." />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="300" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Full name" VerticalAlignment="Center" />
+                                    <TextBox Grid.Column="1" Text="{Binding ProfileName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </Grid>
+                                <Border Style="{StaticResource InlineDivider}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="300" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Job title" VerticalAlignment="Center" />
+                                    <TextBox Grid.Column="1" Text="{Binding ProfileJobTitle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </Grid>
+                                <Border Style="{StaticResource InlineDivider}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="300" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Company" VerticalAlignment="Center" />
+                                    <TextBox Grid.Column="1" Text="{Binding ProfileCompany, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </Grid>
+                                <Border Style="{StaticResource InlineDivider}" />
+                                <TextBlock Text="What your company does" Margin="0,0,0,6" />
+                                <TextBox MinHeight="64" AcceptsReturn="True" TextWrapping="Wrap"
+                                         Text="{Binding ProfileCompanyAbout, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </ContentControl>
                     </StackPanel>
 
                     <!-- ============ Page: Dictation ============ -->
@@ -176,46 +245,14 @@
                         <ContentControl Style="{StaticResource SettingsCard}">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,8">
-                                    <Button x:Name="DeepgramFetchBtn" DockPanel.Dock="Right" Content="Fetch Models"
-                                            Padding="8,3" Click="OnFetchDeepgramModels" />
-                                    <TextBlock Text="Deepgram API" Style="{StaticResource SectionHeader}"
+                                    <Button x:Name="ModelsRefreshBtn" DockPanel.Dock="Right" Content="Refresh"
+                                            Padding="8,3" Click="OnRefreshModels" />
+                                    <TextBlock Text="Speech to text" Style="{StaticResource SectionHeader}"
                                                Margin="0" VerticalAlignment="Center" />
                                 </DockPanel>
-
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid>
-                                        <PasswordBox x:Name="DeepgramKeyBox" PasswordChanged="OnDeepgramKeyEdited" />
-                                        <TextBox x:Name="DeepgramKeyText" Visibility="Collapsed"
-                                                 TextChanged="OnDeepgramKeyEdited" />
-                                    </Grid>
-                                    <Button x:Name="DeepgramShowBtn" Grid.Column="1" Content="Show"
-                                            Margin="8,0,0,0" VerticalAlignment="Center"
-                                            Click="OnToggleDeepgramShow" />
-                                </Grid>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button x:Name="DeepgramSaveBtn" Content="Save &amp; Verify" Padding="14,5"
-                                                Style="{StaticResource AccentButton}" Click="OnSaveDeepgram" />
-                                        <TextBlock x:Name="DeepgramStatus" VerticalAlignment="Center"
-                                                   Margin="10,0,0,0" FontSize="11" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="11">
-                                        <Hyperlink NavigateUri="https://console.deepgram.com/signup"
-                                                   RequestNavigate="OnNavigate">Get an API key →</Hyperlink>
-                                    </TextBlock>
-                                </Grid>
-
-                                <Border x:Name="DeepgramModelDivider" Style="{StaticResource InlineDivider}" />
+                                <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,4"
+                                           Text="Runs on Zibi's servers with Deepgram. Nothing to set up: no API key needed." />
+                                <Border Style="{StaticResource InlineDivider}" />
                                 <Grid x:Name="ModelPanel">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -235,7 +272,7 @@
                                     <ComboBox x:Name="LanguageCombo" Grid.Column="1" MinWidth="220" MaxWidth="300"
                                               SelectionChanged="OnLanguageChanged" />
                                 </Grid>
-                                <TextBlock x:Name="DeepgramError" Foreground="{StaticResource ErrorBrush}"
+                                <TextBlock x:Name="ModelsError" Foreground="{StaticResource ErrorBrush}"
                                            FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
                                            Visibility="Collapsed" />
                             </StackPanel>
@@ -246,69 +283,11 @@
                     <StackPanel x:Name="PageAiPolish" Visibility="Collapsed">
                         <ContentControl Style="{StaticResource SettingsCard}">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,8">
-                                    <Button x:Name="LlmFetchBtn" DockPanel.Dock="Right" Content="Fetch Models"
-                                            Padding="8,3" Click="OnFetchLlmModels" />
-                                    <TextBlock Text="LLM Post-Processing" Style="{StaticResource SectionHeader}"
-                                               Margin="0" VerticalAlignment="Center" />
-                                </DockPanel>
-
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Provider" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="ProviderCombo" Grid.Column="1" MinWidth="160" MaxWidth="300"
-                                              SelectionChanged="OnProviderChanged" />
-                                </Grid>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid>
-                                        <PasswordBox x:Name="LlmKeyBox" PasswordChanged="OnLlmKeyEdited" />
-                                        <TextBox x:Name="LlmKeyText" Visibility="Collapsed"
-                                                 TextChanged="OnLlmKeyEdited" />
-                                    </Grid>
-                                    <Button x:Name="LlmShowBtn" Grid.Column="1" Content="Show"
-                                            Margin="8,0,0,0" VerticalAlignment="Center"
-                                            Click="OnToggleLlmShow" />
-                                </Grid>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button x:Name="LlmSaveBtn" Content="Save &amp; Verify" Padding="14,5"
-                                                Style="{StaticResource AccentButton}" Click="OnSaveLlm" />
-                                        <TextBlock x:Name="LlmStatus" VerticalAlignment="Center"
-                                                   Margin="10,0,0,0" FontSize="11" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="11">
-                                        <Hyperlink x:Name="LlmKeyHyperlink" RequestNavigate="OnNavigate">Get a key →</Hyperlink>
-                                    </TextBlock>
-                                </Grid>
-
-                                <Border x:Name="LlmModelDivider" Style="{StaticResource InlineDivider}"
-                                        Visibility="Collapsed" />
-                                <Grid x:Name="LlmModelPanel" Visibility="Collapsed">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Model" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="LlmModelCombo" Grid.Column="1" MinWidth="220" MaxWidth="300"
-                                              SelectionChanged="OnLlmModelChanged" />
-                                </Grid>
-                                <TextBlock x:Name="LlmError" Foreground="{StaticResource ErrorBrush}"
-                                           FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
-                                           Visibility="Collapsed" />
+                                <TextBlock Text="AI Polish" Style="{StaticResource SectionHeader}" />
+                                <TextBlock Style="{StaticResource Caption}" Margin="0"
+                                           Text="Runs on Zibi's servers with DeepSeek. Nothing to set up: no API key or model to choose. Turn on what you want under Corrections." />
+                                <TextBlock x:Name="AiPolishSignedOut" Text="Sign in to Zibi to use AI Polish." FontSize="11"
+                                           Foreground="{StaticResource ErrorBrush}" Margin="0,8,0,0" Visibility="Collapsed" />
                             </StackPanel>
                         </ContentControl>
                     </StackPanel>
@@ -320,7 +299,7 @@
                                 <TextBlock Text="Features" Style="{StaticResource SectionHeader}" />
                                 <TextBlock x:Name="CorrectionsHint" Style="{StaticResource Caption}"
                                            Margin="0,0,0,8"
-                                           Text="Configure an LLM provider in the AI Polish tab to enable these features." />
+                                           Text="Sign in to Zibi to use these features." />
 
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -390,7 +369,7 @@
                             <StackPanel x:Name="CustomPromptSection">
                                 <TextBlock Text="Custom Instructions" Style="{StaticResource SectionHeader}" />
                                 <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,8"
-                                           Text="Prepended to the LLM system prompt on every dictation. Use it to bias output (e.g. &quot;always formal English&quot;, &quot;use Markdown lists&quot;, or supply a glossary)." />
+                                           Text="Added to the AI's instructions on every dictation. Use it to bias output (e.g. &quot;always formal English&quot;, &quot;use Markdown lists&quot;, or supply a glossary)." />
                                 <TextBox x:Name="CustomPromptBox" MinHeight="90" MaxHeight="180"
                                          AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                          FontFamily="Consolas"
@@ -465,7 +444,7 @@
                                 <TextBlock x:Name="DictListTitle" Text="Entries (0)"
                                            Style="{StaticResource SectionHeader}" />
                                 <TextBlock x:Name="DictEmptyText" Style="{StaticResource Caption}"
-                                           Text="Nothing here yet. Words you add — or spellings VocalFlow auto-learns when you correct a dictated word — will show up in this list." />
+                                           Text="Nothing here yet. Words you add — or spellings Zibi auto-learns when you correct a dictated word — will show up in this list." />
                                 <ItemsControl x:Name="DictList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -526,6 +505,68 @@
                         </ContentControl>
                     </StackPanel>
 
+                    <!-- ============ Page: Meetings ============ -->
+                    <StackPanel x:Name="PageMeetings" Visibility="Collapsed">
+                        <ContentControl Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right" Content="Open notes" Padding="8,3" Click="OnOpenNotes" />
+                                    <TextBlock Text="Meeting notes" Style="{StaticResource SectionHeader}"
+                                               Margin="0" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Transcribe other participants" />
+                                        <TextBlock Style="{StaticResource Caption}" Margin="0,2,16,0"
+                                                   Text="Captures your PC's audio (Zoom, Meet, Teams…) as the other side, numbered by voice (Speaker 1, 2…). Off = your mic only." />
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="1" Style="{StaticResource SwitchToggle}" VerticalAlignment="Center"
+                                              IsChecked="{Binding CaptureSystemAudio, Mode=TwoWay}" />
+                                </Grid>
+                                <Border Style="{StaticResource InlineDivider}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Write notes automatically" />
+                                        <TextBlock Style="{StaticResource Caption}" Margin="0,2,16,0"
+                                                   Text="Generate AI notes as soon as a meeting stops." />
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="1" Style="{StaticResource SwitchToggle}" VerticalAlignment="Center"
+                                              IsChecked="{Binding AutoGenerateNotes, Mode=TwoWay}" />
+                                </Grid>
+                                <Border Style="{StaticResource InlineDivider}" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Send AI notes to your account" />
+                                        <TextBlock Style="{StaticResource Caption}" Margin="0,2,16,0"
+                                                   Text="Each meeting's title and AI notes go to your account, so Oplo can read them. Transcripts and audio stay on this PC." />
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="1" Style="{StaticResource SwitchToggle}" VerticalAlignment="Center"
+                                              IsChecked="{Binding SyncNotesToAccount, Mode=TwoWay}" />
+                                </Grid>
+                            </StackPanel>
+                        </ContentControl>
+
+                        <ContentControl Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <TextBlock Text="Privacy" Style="{StaticResource SectionHeader}" />
+                                <TextBlock Style="{StaticResource Caption}" Margin="0"
+                                           Text="Audio is never stored: meetings are transcribed live and only the transcript and notes are saved, on this PC. Let people know when you're taking notes." />
+                            </StackPanel>
+                        </ContentControl>
+                    </StackPanel>
+
                     <!-- ============ Page: Permissions ============ -->
                     <StackPanel x:Name="PagePermissions" Visibility="Collapsed">
                         <ContentControl Style="{StaticResource SettingsCard}">
@@ -545,7 +586,7 @@
                                 </Grid>
                                 <Border Style="{StaticResource InlineDivider}" />
                                 <TextBlock Style="{StaticResource Caption}"
-                                           Text="If VocalFlow records silence, check that microphone access is allowed for desktop apps in Windows privacy settings. No other system permission is needed — the hotkey and text injection work out of the box." />
+                                           Text="If Zibi records silence, check that microphone access is allowed for desktop apps in Windows privacy settings. No other permission is needed: the hotkey and typing work out of the box." />
                             </StackPanel>
                         </ContentControl>
                     </StackPanel>
@@ -581,7 +622,7 @@
                                 <TextBlock x:Name="UpdateStatus" Margin="0,8,0,0" FontSize="11" TextWrapping="Wrap"
                                            Foreground="{StaticResource TextSecondaryBrush}" />
                                 <TextBlock Style="{StaticResource Caption}"
-                                           Text="VocalFlow — dictate into any text field using ASR." />
+                                           Text="Zibi: hold a key, say it, done." />
                             </StackPanel>
                         </ContentControl>
                     </StackPanel>

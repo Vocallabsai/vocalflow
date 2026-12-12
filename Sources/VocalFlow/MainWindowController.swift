@@ -31,18 +31,22 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private let recorder: MeetingRecorder
     private let calendar: CalendarService
     private let updater: UpdaterManager
+    private let account: AccountManager
     private let chat: NotesChatStore
     /// Set after init (the notifier needs the recorder, the window needs the notifier).
     var notifier: MeetingNotifier?
+    /// Called when setup in this window gets Accessibility granted (starts the hotkey).
+    var onPermissionsReady: (() -> Void)?
     private var window: NSWindow?
 
     init(appState: AppState, store: NotesStore, recorder: MeetingRecorder,
-         calendar: CalendarService, updater: UpdaterManager) {
+         calendar: CalendarService, updater: UpdaterManager, account: AccountManager) {
         self.appState = appState
         self.store = store
         self.recorder = recorder
         self.calendar = calendar
         self.updater = updater
+        self.account = account
         self.chat = NotesChatStore(appState: appState, store: store)
         super.init()
     }
@@ -56,6 +60,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     /// Open the note of the meeting being recorded (live indicator click).
     func openActiveMeeting() {
+        guard requireSignIn() else { return }
         guard let id = recorder.activeNoteID else { return }
         leaveSettings()
         router.openNoteID = id
@@ -65,6 +70,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     /// Take notes for a calendar meeting (or a new untitled one): reuse the event's
     /// note if it exists, otherwise create it, then start recording.
     func startNotes(calendarEventID: String?, title: String?) {
+        guard requireSignIn() else { return }
         Task {
             leaveSettings()
             let noteID: UUID
@@ -83,6 +89,13 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             show()
             if recorder.state == .idle { await recorder.start(noteID: noteID) }
         }
+    }
+
+    /// The dashboard is for signed-in, set-up users: otherwise show the welcome / setup flow.
+    private func requireSignIn() -> Bool {
+        if account.isSignedIn && appState.onboardingCompleted { return true }
+        show()
+        return false
     }
 
     private func leaveSettings() {
@@ -105,6 +118,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     // MARK: - Commands (menu bar, main menu)
 
     func newNote() {
+        guard requireSignIn() else { return }
         Task {
             leaveSettings()
             let note = await store.createNote(folderID: currentFolderID)
@@ -136,7 +150,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private func buildWindow() {
         let root = MainView(appState: appState, store: store, recorder: recorder,
                             router: router, chat: chat, calendar: calendar, updater: updater,
-                            notifier: notifier,
+                            notifier: notifier, account: account,
+                            onPermissionsReady: { [weak self] in self?.onPermissionsReady?() },
                             startEventNotes: { [weak self] meeting in
                                 self?.startNotes(calendarEventID: meeting.id, title: meeting.title)
                             })
@@ -147,7 +162,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             defer: false
         )
         window.contentView = NSHostingView(rootView: root)
-        window.title = "VocalFlow"
+        window.title = "Zibi"
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.titlebarAppearsTransparent = true
@@ -180,26 +195,26 @@ enum MainMenuBuilder {
         let main = NSMenu()
 
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About VocalFlow",
+        appMenu.addItem(withTitle: "About Zibi",
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(item("Settings…", openSettings, ",", target))
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide VocalFlow", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Hide Zibi", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Hide Others",
                                          action: #selector(NSApplication.hideOtherApplications(_:)),
                                          keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit VocalFlow", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        main.addItem(submenu(appMenu, title: "VocalFlow"))
+        appMenu.addItem(withTitle: "Quit Zibi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(submenu(appMenu, title: "Zibi"))
 
         let fileMenu = NSMenu(title: "File")
         fileMenu.addItem(item("New Note", newNote, "n", target))
         let meeting = item("Start / Stop Meeting", toggleMeeting, "r", target)
         meeting.keyEquivalentModifierMask = [.command, .shift]
         fileMenu.addItem(meeting)
-        fileMenu.addItem(item("Open VocalFlow", openMainWindow, "0", target))
+        fileMenu.addItem(item("Open Zibi", openMainWindow, "0", target))
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         main.addItem(submenu(fileMenu, title: "File"))

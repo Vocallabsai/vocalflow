@@ -8,7 +8,8 @@ namespace VocalFlow.Core;
 /// <summary>
 /// Central observable application state and the home of the shared services. Port of the macOS
 /// AppState (ObservableObject -> INotifyPropertyChanged). Persisted preferences go through
-/// SettingsStore; secret API keys go through CredentialStore (DPAPI).
+/// SettingsStore; the sign-in session goes through CredentialStore (DPAPI). No API keys: speech-to-text
+/// and AI run on Zibi's server for any signed-in user.
 /// </summary>
 public sealed class AppState : INotifyPropertyChanged
 {
@@ -18,9 +19,6 @@ public sealed class AppState : INotifyPropertyChanged
         public const string SelectedModel = "selected_model";
         public const string SelectedLanguage = "selected_language";
         public const string SelectedHotkey = "selected_hotkey";
-        public const string SelectedLlmProvider = "selected_llm_provider";
-        public const string SelectedGroqModel = "selected_groq_model";
-        public const string SelectedOpenRouterModel = "selected_openrouter_model";
         public const string CorrectionModeEnabled = "correction_mode_enabled";
         public const string GrammarCorrectionEnabled = "grammar_correction_enabled";
         public const string CodeMixEnabled = "code_mix_enabled";
@@ -33,6 +31,15 @@ public sealed class AppState : INotifyPropertyChanged
         public const string FocusWords = "focus_words";
         public const string FavoriteFocusWords = "favorite_focus_words";
         public const string AutoUpdateEnabled = "auto_update_enabled";
+        // Setup + meeting notes (same keys as the macOS DefaultsKey)
+        public const string OnboardingCompleted = "onboarding_completed";
+        public const string SyncNotesToAccount = "sync_notes_to_account";
+        public const string AutoGenerateNotes = "auto_generate_notes";
+        public const string CaptureSystemAudio = "capture_system_audio";
+        public const string ProfileName = "profile_name";
+        public const string ProfileJobTitle = "profile_job_title";
+        public const string ProfileCompany = "profile_company";
+        public const string ProfileCompanyAbout = "profile_company_about";
     }
 
     // Shared services.
@@ -52,18 +59,9 @@ public sealed class AppState : INotifyPropertyChanged
 
     public AppState()
     {
-        DeepgramApiKey = Credentials.Retrieve("deepgram_api_key") ?? "";
-
         _selectedModel = Settings.GetString(Keys.SelectedModel) ?? "nova-3-general";
         _selectedLanguage = Settings.GetString(Keys.SelectedLanguage) ?? "en-US";
         _selectedHotkey = HotkeyOptionExtensions.FromRawValue(Settings.GetString(Keys.SelectedHotkey));
-        _selectedLlmProvider = LlmProviderExtensions.FromRawValue(Settings.GetString(Keys.SelectedLlmProvider));
-
-        GroqApiKey = Credentials.Retrieve(LlmProvider.Groq.CredentialKey()) ?? "";
-        _selectedGroqModel = Settings.GetString(Keys.SelectedGroqModel) ?? "";
-
-        OpenRouterApiKey = Credentials.Retrieve(LlmProvider.OpenRouter.CredentialKey()) ?? "";
-        _selectedOpenRouterModel = Settings.GetString(Keys.SelectedOpenRouterModel) ?? "";
 
         _correctionModeEnabled = Settings.GetBool(Keys.CorrectionModeEnabled);
         _grammarCorrectionEnabled = Settings.GetBool(Keys.GrammarCorrectionEnabled);
@@ -92,7 +90,18 @@ public sealed class AppState : INotifyPropertyChanged
         // Auto-update defaults ON; only an explicit "false" disables it.
         _autoUpdateEnabled = Settings.GetString(Keys.AutoUpdateEnabled) != "false";
 
+        // Everyone goes through setup once, existing users too (like the Mac app).
+        _onboardingCompleted = Settings.GetBool(Keys.OnboardingCompleted, false);
+        _syncNotesToAccount = Settings.GetBool(Keys.SyncNotesToAccount, true);
+        _autoGenerateNotes = Settings.GetBool(Keys.AutoGenerateNotes, true);
+        _captureSystemAudio = Settings.GetBool(Keys.CaptureSystemAudio, true);
+        _profileName = Settings.GetString(Keys.ProfileName) ?? "";
+        _profileJobTitle = Settings.GetString(Keys.ProfileJobTitle) ?? "";
+        _profileCompany = Settings.GetString(Keys.ProfileCompany) ?? "";
+        _profileCompanyAbout = Settings.GetString(Keys.ProfileCompanyAbout) ?? "";
+
         DeepgramService.OnPartialTranscript = text => OnUi(() => LiveTranscript = text);
+        DeepgramService.OnConnectionError = message => ReportError(message, notify: true);
 
         TypeOverWatcher.OnCorrection = (corrected, original) => LearnWord(corrected, original);
     }
@@ -147,8 +156,6 @@ public sealed class AppState : INotifyPropertyChanged
     private RecordingState _recordingState = RecordingState.Idle;
     public RecordingState RecordingState { get => _recordingState; set => SetField(ref _recordingState, value); }
 
-    public string DeepgramApiKey { get; set; } = "";
-
     public string LastTranscript { get; set; } = "";
 
     private string _liveTranscript = "";
@@ -183,11 +190,18 @@ public sealed class AppState : INotifyPropertyChanged
     private string? _transientError;
     public string? TransientError { get => _transientError; private set => SetField(ref _transientError, value); }
 
+    /// <summary>
+    /// Asks the tray to pop a notification, for errors the user must see even when the tray icon is
+    /// hidden in the overflow area (the server can't be reached, sign-in needed). UI thread.
+    /// </summary>
+    public event Action<string>? NotificationRequested;
+
     /// <summary>Surface a non-fatal error to the user; auto-clears after 4 seconds.</summary>
-    public void ReportError(string message)
+    public void ReportError(string message, bool notify = false)
     {
         OnUi(() =>
         {
+            if (notify) NotificationRequested?.Invoke(message);
             TransientError = message;
             int gen = ++_errorGeneration;
             _ = Task.Delay(4000).ContinueWith(_ => OnUi(() =>
@@ -218,35 +232,6 @@ public sealed class AppState : INotifyPropertyChanged
     {
         get => _selectedHotkey;
         set { if (SetField(ref _selectedHotkey, value)) Settings.SetString(Keys.SelectedHotkey, value.ToRawValue()); }
-    }
-
-    private LlmProvider _selectedLlmProvider;
-    public LlmProvider SelectedLlmProvider
-    {
-        get => _selectedLlmProvider;
-        set { if (SetField(ref _selectedLlmProvider, value)) Settings.SetString(Keys.SelectedLlmProvider, value.ToRawValue()); }
-    }
-
-    public string GroqApiKey { get; set; } = "";
-    private IReadOnlyList<LlmModel> _availableGroqModels = Array.Empty<LlmModel>();
-    public IReadOnlyList<LlmModel> AvailableGroqModels { get => _availableGroqModels; set => SetField(ref _availableGroqModels, value); }
-
-    private string _selectedGroqModel;
-    public string SelectedGroqModel
-    {
-        get => _selectedGroqModel;
-        set { if (SetField(ref _selectedGroqModel, value)) Settings.SetString(Keys.SelectedGroqModel, value); }
-    }
-
-    public string OpenRouterApiKey { get; set; } = "";
-    private IReadOnlyList<LlmModel> _availableOpenRouterModels = Array.Empty<LlmModel>();
-    public IReadOnlyList<LlmModel> AvailableOpenRouterModels { get => _availableOpenRouterModels; set => SetField(ref _availableOpenRouterModels, value); }
-
-    private string _selectedOpenRouterModel;
-    public string SelectedOpenRouterModel
-    {
-        get => _selectedOpenRouterModel;
-        set { if (SetField(ref _selectedOpenRouterModel, value)) Settings.SetString(Keys.SelectedOpenRouterModel, value); }
     }
 
     private bool _correctionModeEnabled;
@@ -362,21 +347,77 @@ public sealed class AppState : INotifyPropertyChanged
         OnUi(() => AvailableAudioDevices = devices);
     }
 
-    // MARK: - Helpers for the selected LLM provider
+    // MARK: - Setup, account and meeting notes
 
-    public string CurrentLlmApiKey => SelectedLlmProvider switch
+    private bool _onboardingCompleted;
+    /// <summary>The first-run setup (sign in, microphone, practice) is done.</summary>
+    public bool OnboardingCompleted
     {
-        LlmProvider.Groq => GroqApiKey,
-        LlmProvider.OpenRouter => OpenRouterApiKey,
-        _ => GroqApiKey,
-    };
+        get => _onboardingCompleted;
+        set { if (SetField(ref _onboardingCompleted, value)) Settings.SetBool(Keys.OnboardingCompleted, value); }
+    }
 
-    public string CurrentLlmModel => SelectedLlmProvider switch
+    private bool _syncNotesToAccount;
+    /// <summary>Send meetings' AI notes to the signed-in account (<c>karlo_zibi_notes</c>, read by Oplo).</summary>
+    public bool SyncNotesToAccount
     {
-        LlmProvider.Groq => SelectedGroqModel,
-        LlmProvider.OpenRouter => SelectedOpenRouterModel,
-        _ => SelectedGroqModel,
-    };
+        get => _syncNotesToAccount;
+        set { if (SetField(ref _syncNotesToAccount, value)) Settings.SetBool(Keys.SyncNotesToAccount, value); }
+    }
+
+    private bool _autoGenerateNotes;
+    /// <summary>Write AI notes automatically when a meeting stops.</summary>
+    public bool AutoGenerateNotes
+    {
+        get => _autoGenerateNotes;
+        set { if (SetField(ref _autoGenerateNotes, value)) Settings.SetBool(Keys.AutoGenerateNotes, value); }
+    }
+
+    private bool _captureSystemAudio;
+    /// <summary>Transcribe the other participants (system audio). Off = mic only.</summary>
+    public bool CaptureSystemAudio
+    {
+        get => _captureSystemAudio;
+        set { if (SetField(ref _captureSystemAudio, value)) Settings.SetBool(Keys.CaptureSystemAudio, value); }
+    }
+
+    private bool _isMeetingActive;
+    /// <summary>A meeting is being recorded: dictation then doesn't mute system audio (the other people on the call).</summary>
+    public bool IsMeetingActive { get => _isMeetingActive; set => SetField(ref _isMeetingActive, value); }
+
+    /// <summary>AI runs on Zibi's server for any signed-in user (no keys or models to set up).</summary>
+    public bool IsLlmConfigured => ZibiBackend.Shared.IsSignedIn;
+
+    private string _profileName;
+    public string ProfileName
+    {
+        get => _profileName;
+        set { if (SetField(ref _profileName, value)) Settings.SetString(Keys.ProfileName, value); }
+    }
+
+    private string _profileJobTitle;
+    public string ProfileJobTitle
+    {
+        get => _profileJobTitle;
+        set { if (SetField(ref _profileJobTitle, value)) Settings.SetString(Keys.ProfileJobTitle, value); }
+    }
+
+    private string _profileCompany;
+    public string ProfileCompany
+    {
+        get => _profileCompany;
+        set { if (SetField(ref _profileCompany, value)) Settings.SetString(Keys.ProfileCompany, value); }
+    }
+
+    private string _profileCompanyAbout;
+    public string ProfileCompanyAbout
+    {
+        get => _profileCompanyAbout;
+        set { if (SetField(ref _profileCompanyAbout, value)) Settings.SetString(Keys.ProfileCompanyAbout, value); }
+    }
+
+    /// <summary>Context for AI notes ("Me" is Asha, Product Manager at Acme).</summary>
+    public UserProfile UserProfile => new(ProfileName, ProfileJobTitle, ProfileCompany, ProfileCompanyAbout);
 
     // MARK: - INotifyPropertyChanged
 

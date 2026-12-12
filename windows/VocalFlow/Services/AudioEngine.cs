@@ -12,8 +12,6 @@ namespace VocalFlow.Services;
 /// </summary>
 public sealed class AudioEngine
 {
-    private const int TargetSampleRate = 16000;
-
     private WasapiCapture? _capture;
     private LinearResampler? _resampler;
     private volatile bool _isCapturing;
@@ -46,7 +44,7 @@ public sealed class AudioEngine
         var capture = new WasapiCapture(device) { ShareMode = AudioClientShareMode.Shared };
 
         _callback = callback;
-        _resampler = new LinearResampler(capture.WaveFormat.SampleRate, TargetSampleRate);
+        _resampler = new LinearResampler(capture.WaveFormat.SampleRate);
         capture.DataAvailable += OnDataAvailable;
         capture.RecordingStopped += (_, _) =>
         {
@@ -83,7 +81,10 @@ public sealed class AudioEngine
     {
         if (!_isCapturing || _callback == null || _resampler == null || _capture == null) return;
 
-        var mono = ToMonoFloat(e.Buffer, e.BytesRecorded, _capture.WaveFormat);
+        var fmt = _capture.WaveFormat;
+        bool isFloat = fmt.Encoding == WaveFormatEncoding.IeeeFloat ||
+                       (fmt.Encoding == WaveFormatEncoding.Extensible && fmt.BitsPerSample == 32);
+        var mono = PcmConverter.ToMonoFloat(e.Buffer, e.BytesRecorded, fmt.Channels, fmt.BitsPerSample, isFloat);
         if (mono.Length == 0) return;
 
         var pcm = _resampler.Process(mono);
@@ -97,101 +98,5 @@ public sealed class AudioEngine
         _capture = null;
         _resampler = null;
         _callback = null;
-    }
-
-    /// <summary>Convert an interleaved capture buffer to mono float samples in [-1, 1].</summary>
-    private static float[] ToMonoFloat(byte[] buffer, int bytesRecorded, WaveFormat fmt)
-    {
-        int channels = Math.Max(1, fmt.Channels);
-        bool isFloat = fmt.Encoding == WaveFormatEncoding.IeeeFloat ||
-                       (fmt.Encoding == WaveFormatEncoding.Extensible && fmt.BitsPerSample == 32);
-        int bytesPerSample = fmt.BitsPerSample / 8;
-        if (bytesPerSample == 0) return Array.Empty<float>();
-
-        int totalSamples = bytesRecorded / bytesPerSample;
-        int frames = totalSamples / channels;
-        var mono = new float[frames];
-
-        for (int frame = 0; frame < frames; frame++)
-        {
-            float sum = 0f;
-            for (int ch = 0; ch < channels; ch++)
-            {
-                int idx = (frame * channels + ch) * bytesPerSample;
-                float sample;
-                if (isFloat) // 32-bit IEEE float
-                {
-                    sample = BitConverter.ToSingle(buffer, idx);
-                }
-                else if (bytesPerSample == 2) // PCM16
-                {
-                    sample = BitConverter.ToInt16(buffer, idx) / 32768f;
-                }
-                else if (bytesPerSample == 4) // PCM32
-                {
-                    sample = BitConverter.ToInt32(buffer, idx) / 2147483648f;
-                }
-                else if (bytesPerSample == 3) // PCM24
-                {
-                    int v = (buffer[idx] | (buffer[idx + 1] << 8) | (sbyte)buffer[idx + 2] << 16);
-                    sample = v / 8388608f;
-                }
-                else
-                {
-                    sample = 0f;
-                }
-                sum += sample;
-            }
-            mono[frame] = sum / channels;
-        }
-        return mono;
-    }
-
-    /// <summary>Stateful linear-interpolation resampler (continuous across blocks).</summary>
-    private sealed class LinearResampler
-    {
-        private readonly double _step;   // source samples advanced per output sample
-        private double _nextT;           // absolute source coordinate of the next output sample
-        private float _prev;             // sample at absolute index (_base - 1)
-        private long _base;              // absolute index of the first sample of the current block
-
-        public LinearResampler(int sourceRate, int targetRate)
-        {
-            _step = (double)sourceRate / targetRate;
-        }
-
-        public byte[] Process(float[] s)
-        {
-            int n = s.Length;
-            if (n == 0) return Array.Empty<byte>();
-
-            var outSamples = new List<short>(n + 4);
-            while (Math.Floor(_nextT) <= _base + n - 2)
-            {
-                long i = (long)Math.Floor(_nextT);
-                double f = _nextT - i;
-                float left = i < _base ? _prev : s[i - _base];
-                float right = s[i + 1 - _base];
-                float v = left + (right - left) * (float)f;
-
-                int q = (int)Math.Round(v * 32767f);
-                if (q > short.MaxValue) q = short.MaxValue;
-                else if (q < short.MinValue) q = short.MinValue;
-                outSamples.Add((short)q);
-
-                _nextT += _step;
-            }
-
-            _prev = s[n - 1];
-            _base += n;
-
-            var bytes = new byte[outSamples.Count * 2];
-            for (int k = 0; k < outSamples.Count; k++)
-            {
-                bytes[k * 2] = (byte)(outSamples[k] & 0xFF);
-                bytes[k * 2 + 1] = (byte)((outSamples[k] >> 8) & 0xFF);
-            }
-            return bytes;
-        }
     }
 }

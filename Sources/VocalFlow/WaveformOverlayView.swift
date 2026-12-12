@@ -13,6 +13,7 @@ struct WaveformOverlayView: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            BeeMark(size: 24, animated: true)
             HStack(spacing: 5) {
                 bar(animated: bar1)
                 bar(animated: bar2)
@@ -30,7 +31,8 @@ struct WaveformOverlayView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .background(Capsule().fill(Color.black.opacity(0.72)))
+        .background(Capsule().fill(Color.vlWindowBg.opacity(0.88)))
+        .overlay(Capsule().stroke(Color.vlAccent.opacity(0.35), lineWidth: 1))
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.00) { bar1 = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { bar2 = true }
@@ -42,7 +44,7 @@ struct WaveformOverlayView: View {
     @ViewBuilder
     private func bar(animated: Bool) -> some View {
         RoundedRectangle(cornerRadius: 2)
-            .fill(Color.white)
+            .fill(LinearGradient.vlAccent)
             .frame(width: 4, height: animated ? maxH : minH)
             .animation(
                 .easeInOut(duration: 0.5).repeatForever(autoreverses: true),

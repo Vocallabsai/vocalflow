@@ -1,352 +1,460 @@
 using System.Diagnostics;
 using System.Net.Http;
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Channels;
 
 namespace VocalFlow.Core;
 
 /// <summary>
-/// Streams 16 kHz mono linear-PCM16 audio to Deepgram over a WebSocket and surfaces interim +
-/// final transcripts. Port of the macOS DeepgramService (URLSessionWebSocketTask -> ClientWebSocket).
+/// One hotkey press: its socket, the audio captured before the socket opened, and its words. A new
+/// press gets a new stream while the last one may still be finishing, so neither loses the other's
+/// words. All state is guarded by the owning <see cref="DeepgramService"/>'s lock.
+/// </summary>
+public sealed class DictationStream
+{
+    internal Uri? RequestUri;
+    internal string? Token;
+    internal ClientWebSocket? Socket;
+    internal CancellationTokenSource? SocketCts;
+    internal Channel<OutFrame>? Outbox;
+    internal int Attempts;
+    internal bool IsOpen;
+    /// <summary>The server couldn't be reached (after a retry), or the socket dropped mid-recording.</summary>
+    internal bool GaveUp;
+    internal readonly List<byte[]> PendingFrames = new();
+    internal int PendingBytes;
+    internal string Accumulated = "";
+    internal string Interim = "";
+    /// <summary>The key was released: no more audio, deliver the words once Deepgram is done.</summary>
+    internal bool CloseRequested;
+    internal bool Finished;
+    internal TaskCompletionSource<string>? OnFinal;
+    internal CancellationTokenSource? Timeout;
+
+    internal string LiveText =>
+        Accumulated.Length == 0 ? Interim : Interim.Length == 0 ? Accumulated : Accumulated + " " + Interim;
+}
+
+/// <summary>
+/// Push-to-talk speech-to-text through Zibi's server (<c>/zibi/listen</c>, passed through to Deepgram
+/// live transcription), signed with the user's login token. Port of the macOS DeepgramService:
+/// audio sent before the socket opens is buffered; on key release the <c>CloseStream</c> message goes
+/// out after that audio; the words are delivered when the server closes the socket (or after
+/// <see cref="FinishTimeout"/>, or <see cref="ConnectTimeout"/> if it never opened); a failed handshake
+/// is retried once.
 /// </summary>
 public sealed class DeepgramService
 {
-    private const string ListenUrl = "wss://api.deepgram.com/v1/listen";
-    private const string ModelsUrl = "https://api.deepgram.com/v1/models";
+    /// <summary>Audio kept while the socket opens: capped (~60 s of 16 kHz mono Int16).</summary>
+    private const int MaxBufferedBytes = 16_000 * 2 * 60;
 
-    /// <summary>Cap pre-connection buffer at ~10s of 16 kHz mono Int16 audio.</summary>
-    private const int MaxBufferedBytes = 16_000 * 2 * 10;
+    /// <summary>One retry: a failed handshake is usually the server's sign-in check timing out.</summary>
+    public const int MaxAttempts = 2;
+
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(400);
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     /// <summary>
-    /// Deepgram caps keyterm prompting at 500 tokens per request; keep well under that and avoid
-    /// an oversized query string by sending at most this many terms.
+    /// After the key is released and the close signal is sent. Deepgram normally sends its last words
+    /// and closes within a second; this only guards against a hung socket.
     /// </summary>
-    private const int MaxKeyterms = 100;
+    public TimeSpan FinishTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
-    private static readonly HttpClient Http = new();
+    /// <summary>After the key is released while the socket is still opening (token, sign-in check, retry).</summary>
+    public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
     /// <summary>
-    /// Fired whenever the live transcript changes (interim or final). The argument is the running
-    /// transcript from the start of the current session including the latest interim guess.
-    /// May fire on a background thread — the consumer marshals to the UI thread.
+    /// Fired whenever the live transcript of the latest press changes (interim or final): the running
+    /// transcript including the latest interim guess. May fire on a background thread.
     /// </summary>
     public Action<string>? OnPartialTranscript;
 
+    /// <summary>
+    /// A dictation couldn't reach Zibi's server (even after a retry), or lost it mid-recording: a
+    /// message for the user. May fire on a background thread.
+    /// </summary>
+    public Action<string>? OnConnectionError;
+
+    private readonly ZibiBackend _backend;
+    private readonly HttpClient _http;
     private readonly object _lock = new();
-    private ClientWebSocket? _ws;
-    private CancellationTokenSource? _cts;
-    private readonly SemaphoreSlim _sendLock = new(1, 1);
+    /// <summary>The latest press: the one whose live text the overlay shows.</summary>
+    private DictationStream? _current;
 
-    private string _accumulatedTranscript = "";
-    private string _currentInterim = "";
-    private bool _isWaitingForFinal;
-    private TaskCompletionSource<string>? _finalTcs;
-    private CancellationTokenSource? _timeoutCts;
-
-    private readonly List<byte[]> _pendingFrames = new();
-    private bool _isSocketOpen;
-
-    public void Connect(string apiKey, string model, string language, IReadOnlyList<string>? keyterms = null)
+    public DeepgramService(ZibiBackend? backend = null, HttpMessageHandler? handler = null)
     {
-        lock (_lock)
-        {
-            _accumulatedTranscript = "";
-            _currentInterim = "";
-            _isWaitingForFinal = false;
-            _finalTcs = null;
-            _pendingFrames.Clear();
-            _isSocketOpen = false;
-        }
-        EmitPartial();
+        _backend = backend ?? ZibiBackend.Shared;
+        _http = handler == null ? SharedHttp : new HttpClient(handler, disposeHandler: false);
+    }
 
-        if (string.IsNullOrEmpty(apiKey)) return;
+    // MARK: - Dictation
 
-        var queryParts = new List<string>
+    /// <summary>
+    /// Starts a dictation (a key press): audio sent to the returned stream is kept until its socket
+    /// opens, so capture can begin before the login token is even in hand.
+    /// </summary>
+    public DictationStream BeginSession()
+    {
+        var stream = new DictationStream();
+        // The last press keeps finishing on its own (HotkeyManager closes or cancels every one).
+        lock (_lock) _current = stream;
+        Emit("");
+        return stream;
+    }
+
+    /// <summary>
+    /// Opens the stream's socket through Zibi's server, signed with the login token. Audio sent since
+    /// <see cref="BeginSession"/> is flushed once it opens.
+    /// </summary>
+    public void Connect(DictationStream stream, string token, string model, string language,
+                        IReadOnlyList<string>? keyterms = null)
+    {
+        if (string.IsNullOrEmpty(token)) { Cancel(stream); return; }
+
+        var query = new List<(string, string)>
         {
-            "encoding=linear16",
-            "sample_rate=16000",
-            "channels=1",
-            $"model={Uri.EscapeDataString(model)}",
-            $"language={Uri.EscapeDataString(language)}",
-            "punctuate=true",
-            "interim_results=true",
+            ("encoding", "linear16"),
+            ("sample_rate", "16000"),
+            ("channels", "1"),
+            ("model", model),
+            ("language", language),
+            ("punctuate", "true"),
+            ("interim_results", "true"),
         };
+        query.AddRange(DeepgramSocket.Keyterms(model, language, keyterms));
+        var uri = DeepgramSocket.BuildUri(_backend.ListenUri, query);
 
-        // Keyterm prompting biases recognition toward the user's focus words. Gate strictly on
-        // Nova-3 + English (our default, and the config we've confirmed accepts the param): this
-        // query rides the same handshake all dictation depends on, so an unsupported param would
-        // 400 and break every recording. The LLM glossary still corrects spelling for every other
-        // model/language, so a tight gate costs only the recognition boost, never the feature.
-        if (model.StartsWith("nova-3") && language.StartsWith("en") && keyterms != null)
-        {
-            foreach (var term in keyterms.Take(MaxKeyterms))
-            {
-                var trimmed = term.Trim();
-                if (trimmed.Length == 0) continue;
-                queryParts.Add($"keyterm={Uri.EscapeDataString(trimmed)}");
-            }
-        }
-
-        var uri = new UriBuilder(ListenUrl)
-        {
-            Query = string.Join('&', queryParts),
-        }.Uri;
-
-        var ws = new ClientWebSocket();
-        ws.Options.SetRequestHeader("Authorization", $"Token {apiKey}");
-        _ws = ws;
-        _cts = new CancellationTokenSource();
-
-        _ = RunAsync(ws, uri, _cts.Token);
-    }
-
-    private async Task RunAsync(ClientWebSocket ws, Uri uri, CancellationToken ct)
-    {
-        try
-        {
-            await ws.ConnectAsync(uri, ct).ConfigureAwait(false);
-        }
-        catch (Exception e)
-        {
-            Debug.WriteLine($"[deepgram] connect failed: {e.Message}");
-            DeliverAndDisconnect();
-            return;
-        }
-
-        // Flush any frames captured during the handshake, in order.
-        byte[][] frames;
         lock (_lock)
         {
-            if (!ReferenceEquals(ws, _ws)) return; // superseded by a newer connection
-            frames = _pendingFrames.ToArray();
-            _pendingFrames.Clear();
-            _isSocketOpen = true;
+            if (stream.Finished) return; // cancelled while the token was fetched
+            stream.RequestUri = uri;
+            stream.Token = token;
         }
-        foreach (var frame in frames)
-            await SendFrameAsync(frame, ct).ConfigureAwait(false);
-
-        await ReceiveLoopAsync(ws, ct).ConfigureAwait(false);
+        Debug.WriteLine($"[deepgram] connecting (model={model}, language={language})");
+        Open(stream);
     }
 
-    /// <summary>Send one PCM16 audio frame. Frames captured before the socket opens are buffered.</summary>
-    public void SendAudio(byte[] data)
+    /// <summary>Sends a captured PCM16 buffer to the stream, or keeps it until the socket opens.</summary>
+    public void SendAudio(byte[] data, DictationStream stream)
     {
-        bool openNow;
+        if (data.Length == 0) return;
         lock (_lock)
         {
-            if (_ws == null) return;
-            openNow = _isSocketOpen;
-            if (!openNow)
+            // After the key is released nothing may follow the close signal.
+            if (stream.Finished || stream.CloseRequested || stream.GaveUp) return;
+            if (stream.IsOpen && stream.Outbox != null)
             {
-                int total = _pendingFrames.Sum(f => f.Length);
-                while (total + data.Length > MaxBufferedBytes && _pendingFrames.Count > 0)
-                {
-                    total -= _pendingFrames[0].Length;
-                    _pendingFrames.RemoveAt(0);
-                }
-                _pendingFrames.Add(data);
+                // Written under the lock so audio stays in order with the flush when the socket opens.
+                stream.Outbox.Writer.TryWrite(OutFrame.Binary(data));
+                return;
             }
-        }
-
-        if (openNow)
-            _ = SendFrameAsync(data, _cts?.Token ?? CancellationToken.None);
-    }
-
-    private async Task SendFrameAsync(byte[] data, CancellationToken ct)
-    {
-        var ws = _ws;
-        if (ws == null || ws.State != WebSocketState.Open) return;
-        try
-        {
-            await _sendLock.WaitAsync(ct).ConfigureAwait(false);
-            try
+            stream.PendingFrames.Add(data);
+            stream.PendingBytes += data.Length;
+            while (stream.PendingBytes > MaxBufferedBytes && stream.PendingFrames.Count > 0)
             {
-                await ws.SendAsync(new ArraySegment<byte>(data), WebSocketMessageType.Binary, true, ct)
-                        .ConfigureAwait(false);
+                stream.PendingBytes -= stream.PendingFrames[0].Length;
+                stream.PendingFrames.RemoveAt(0);
             }
-            finally { _sendLock.Release(); }
-        }
-        catch (Exception e)
-        {
-            Debug.WriteLine($"[deepgram] send failed: {e.Message}");
         }
     }
 
-    public Task<string> CloseStreamAsync()
+    /// <summary>
+    /// The key was released: returns the stream's words once Deepgram has transcribed all of its
+    /// audio, including audio still buffered because the socket hasn't opened yet.
+    /// </summary>
+    public Task<string> CloseStreamAsync(DictationStream stream)
     {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool gaveUp, closeSent = false;
         lock (_lock)
         {
-            _finalTcs = tcs;
-            _isWaitingForFinal = true;
+            if (stream.Finished) return Task.FromResult("");
+            stream.OnFinal = tcs;
+            stream.CloseRequested = true;
+            gaveUp = stream.GaveUp;
+            if (stream.IsOpen && stream.Outbox != null)
+            {
+                stream.Outbox.Writer.TryWrite(OutFrame.Text(DeepgramSocket.CloseStreamMessage));
+                closeSent = true;
+            }
         }
 
-        // Empty binary frame = Deepgram's signal to flush and finalize.
-        _ = SendFrameAsync(Array.Empty<byte>(), _cts?.Token ?? CancellationToken.None);
-
-        // Safety timeout: deliver what we have after 3 seconds.
-        _timeoutCts = new CancellationTokenSource();
-        var timeoutToken = _timeoutCts.Token;
-        _ = Task.Delay(3000, timeoutToken).ContinueWith(t =>
-        {
-            if (!t.IsCanceled) DeliverAndDisconnect();
-        }, TaskScheduler.Default);
-
+        if (gaveUp) Finish(stream);
+        // Not open yet: the close signal follows the buffered audio when it opens.
+        else ScheduleTimeout(stream, closeSent ? FinishTimeout : ConnectTimeout);
         return tcs.Task;
     }
 
-    /// <summary>Tear down without waiting for a final transcript (e.g. mic capture failed to start).</summary>
-    public void Cancel()
+    /// <summary>Ends a dictation without its words (Esc, a mic failure, signed out). A waiting close returns "".</summary>
+    public void Cancel(DictationStream stream)
     {
+        Ended? ended;
+        bool isCurrent;
         lock (_lock)
         {
-            _timeoutCts?.Cancel();
-            _timeoutCts = null;
-            _finalTcs = null;
-            _isWaitingForFinal = false;
-            _accumulatedTranscript = "";
-            _currentInterim = "";
-            _pendingFrames.Clear();
-            _isSocketOpen = false;
+            isCurrent = ReferenceEquals(_current, stream);
+            ended = End(stream, deliver: false);
         }
-        Disconnect();
+        if (ended is not { } e) return;
+        DeepgramSocket.Abort(e.Socket, e.Cts);
+        e.Callback?.TrySetResult("");
+        if (isCurrent) Emit("");
     }
 
-    private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken ct)
+    // MARK: - Socket
+
+    private void Open(DictationStream stream)
     {
-        var buffer = new byte[16 * 1024];
-        var sb = new StringBuilder();
+        ClientWebSocket ws;
+        CancellationTokenSource cts;
+        Uri uri;
+        lock (_lock)
+        {
+            if (stream.Finished || stream.RequestUri == null || stream.Token == null) return;
+            stream.Attempts++;
+            stream.GaveUp = false;
+            ws = DeepgramSocket.Create(stream.Token);
+            cts = new CancellationTokenSource();
+            stream.Socket = ws;
+            stream.SocketCts = cts;
+            uri = stream.RequestUri;
+        }
+        _ = Task.Run(() => RunSocketAsync(stream, ws, uri, cts));
+    }
+
+    private async Task RunSocketAsync(DictationStream stream, ClientWebSocket ws, Uri uri, CancellationTokenSource cts)
+    {
         try
         {
-            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
-            {
-                WebSocketReceiveResult result;
-                try
-                {
-                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
-                }
-                catch (Exception e)
-                {
-                    Debug.WriteLine($"[deepgram] receive failed: {e.Message}");
-                    if (_isWaitingForFinal) DeliverAndDisconnect();
-                    return;
-                }
-
-                if (result.MessageType == WebSocketMessageType.Close)
-                {
-                    if (_isWaitingForFinal) DeliverAndDisconnect();
-                    return;
-                }
-
-                sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
-                if (result.EndOfMessage)
-                {
-                    HandleMessage(sb.ToString());
-                    sb.Clear();
-                }
-            }
+            using var connect = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+            connect.CancelAfter(DeepgramSocket.HandshakeTimeout);
+            await ws.ConnectAsync(uri, connect.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) { /* expected on teardown */ }
+        catch (Exception e)
+        {
+            SocketEnded(stream, ws, e, DeepgramSocket.StatusOf(ws));
+            return;
+        }
+
+        Channel<OutFrame> outbox;
+        bool closeNow;
+        int flushed, attempt;
+        lock (_lock)
+        {
+            // A socket already replaced (retry) or ended is dropped.
+            if (!ReferenceEquals(stream.Socket, ws) || stream.Finished)
+            {
+                DeepgramSocket.Abort(ws, cts);
+                return;
+            }
+            outbox = Channel.CreateUnbounded<OutFrame>(new UnboundedChannelOptions { SingleReader = true });
+            // Under the lock: the buffered audio goes before anything the audio thread sends next, and
+            // a key already released gets its close signal after that audio, never before.
+            foreach (var frame in stream.PendingFrames) outbox.Writer.TryWrite(OutFrame.Binary(frame));
+            flushed = stream.PendingFrames.Count;
+            stream.PendingFrames.Clear();
+            stream.PendingBytes = 0;
+            stream.Outbox = outbox;
+            stream.IsOpen = true;
+            closeNow = stream.CloseRequested;
+            if (closeNow) outbox.Writer.TryWrite(OutFrame.Text(DeepgramSocket.CloseStreamMessage));
+            attempt = stream.Attempts;
+        }
+        Debug.WriteLine($"[deepgram] opened (attempt {attempt}), flushed {flushed} buffered frames{(closeNow ? ", key already released" : "")}");
+        if (closeNow) ScheduleTimeout(stream, FinishTimeout);
+
+        _ = DeepgramSocket.SendLoopAsync(ws, outbox.Reader, cts.Token);
+        var error = await DeepgramSocket.ReceiveLoopAsync(ws, text => HandleMessage(text, stream), cts.Token)
+            .ConfigureAwait(false);
+        SocketEnded(stream, ws, error, DeepgramSocket.StatusOf(ws));
     }
 
-    private void HandleMessage(string json)
+    /// <summary>
+    /// The socket closed or failed (only the first report counts). Retries a handshake that failed,
+    /// delivers the words if the key was already released.
+    /// </summary>
+    private void SocketEnded(DictationStream stream, ClientWebSocket ws, Exception? error, int? status)
+    {
+        bool wasOpen, retry, closeRequested;
+        CancellationTokenSource? cts;
+        lock (_lock)
+        {
+            if (!ReferenceEquals(stream.Socket, ws) || stream.Finished) return;
+            wasOpen = stream.IsOpen;
+            cts = stream.SocketCts;
+            stream.Socket = null;
+            stream.SocketCts = null;
+            stream.IsOpen = false;
+            stream.Outbox?.Writer.TryComplete();
+            stream.Outbox = null;
+            retry = !wasOpen && stream.Attempts < MaxAttempts;
+            if (!retry) stream.GaveUp = true;
+            closeRequested = stream.CloseRequested;
+        }
+        DeepgramSocket.Abort(ws, cts);
+
+        if (retry)
+        {
+            Debug.WriteLine($"[deepgram] didn't open (HTTP {status ?? 0}, {DeepgramSocket.Describe(error)}); retrying");
+            _ = Task.Delay(RetryDelay).ContinueWith(_ => Open(stream), TaskScheduler.Default);
+            return;
+        }
+        if (closeRequested && wasOpen)
+        {
+            // The normal end: Deepgram closes the socket after its last words.
+            Finish(stream);
+            return;
+        }
+        Debug.WriteLine($"[deepgram] {(wasOpen ? "dropped" : "failed")} (HTTP {status ?? 0}): {DeepgramSocket.Describe(error)}");
+        Report(ConnectionMessage(status, wasOpen, error));
+        if (closeRequested) Finish(stream);
+    }
+
+    /// <summary>What to tell the user when dictation can't reach the server. Internal for tests.</summary>
+    internal static string ConnectionMessage(int? status, bool opened, Exception? error)
+    {
+        if (opened) return "Dictation: lost the connection to Zibi's server. The words so far were kept.";
+        return status switch
+        {
+            401 or 403 => "Dictation: Zibi's server couldn't check your sign-in. Try again in a moment.",
+            404 => "Dictation: Zibi's server doesn't have speech-to-text yet.",
+            503 => "Dictation: speech-to-text isn't set up on Zibi's server.",
+            { } code => $"Dictation: Zibi's server answered {code}. Try again.",
+            null => $"Dictation: couldn't reach Zibi's server ({DeepgramSocket.Describe(error)}).",
+        };
+    }
+
+    private void HandleMessage(string json, DictationStream stream)
     {
         DeepgramResponse? response;
         try { response = JsonSerializer.Deserialize<DeepgramResponse>(json); }
         catch { return; }
-        if (response == null) return;
+        if (response?.Channel == null) return; // metadata and other non-transcript messages
+        var transcript = response.Channel.Alternatives is { Count: > 0 } alts ? alts[0].Transcript ?? "" : "";
 
-        string transcript = response.Channel?.Alternatives is { Count: > 0 } alts
-            ? alts[0].Transcript ?? ""
-            : "";
-
-        if (response.IsFinal == true)
+        string live;
+        bool isCurrent;
+        lock (_lock)
         {
-            if (!string.IsNullOrEmpty(transcript))
+            if (stream.Finished) return;
+            if (response.IsFinal == true)
             {
-                lock (_lock)
-                {
-                    if (_accumulatedTranscript.Length > 0) _accumulatedTranscript += " ";
-                    _accumulatedTranscript += transcript;
-                }
+                if (transcript.Length > 0)
+                    stream.Accumulated += (stream.Accumulated.Length == 0 ? "" : " ") + transcript;
+                // A final result supersedes any interim guess for this utterance.
+                stream.Interim = "";
             }
-            lock (_lock) { _currentInterim = ""; }
-            EmitPartial();
+            else
+            {
+                stream.Interim = transcript;
+            }
+            live = stream.LiveText;
+            isCurrent = ReferenceEquals(_current, stream);
         }
-        else
-        {
-            lock (_lock) { _currentInterim = transcript; }
-            EmitPartial();
-        }
-
-        if (_isWaitingForFinal && response.IsFinal == true && response.SpeechFinal == true)
-        {
-            _timeoutCts?.Cancel();
-            DeliverAndDisconnect();
-        }
+        // Deliberately not finishing on speech_final: audio flushed after a slow open can hold several
+        // utterances, and Deepgram closes the socket once it has sent the last of them.
+        if (isCurrent) Emit(live);
     }
 
-    private void EmitPartial()
+    // MARK: - Ending
+
+    private void ScheduleTimeout(DictationStream stream, TimeSpan after)
     {
-        string combined;
+        var cts = new CancellationTokenSource();
         lock (_lock)
         {
-            if (_currentInterim.Length == 0) combined = _accumulatedTranscript;
-            else if (_accumulatedTranscript.Length == 0) combined = _currentInterim;
-            else combined = _accumulatedTranscript + " " + _currentInterim;
+            if (stream.Finished) return;
+            stream.Timeout?.Cancel();
+            stream.Timeout = cts;
         }
-        OnPartialTranscript?.Invoke(combined);
+        _ = Task.Delay(after, cts.Token).ContinueWith(t =>
+        {
+            if (t.IsCanceled) return;
+            Debug.WriteLine($"[deepgram] no end from the server after {after.TotalSeconds}s; using the words so far");
+            Finish(stream);
+        }, TaskScheduler.Default);
     }
 
-    private void DeliverAndDisconnect()
+    /// <summary>
+    /// Delivers the words to <see cref="CloseStreamAsync"/> (including a last interim guess, if the
+    /// socket ended before Deepgram finalized it) and closes the socket.
+    /// </summary>
+    private void Finish(DictationStream stream)
     {
-        TaskCompletionSource<string>? tcs;
-        string transcript;
+        Ended? ended;
         lock (_lock)
         {
-            if (!_isWaitingForFinal) return;
-            _isWaitingForFinal = false;
-            transcript = _accumulatedTranscript;
-            tcs = _finalTcs;
-            _finalTcs = null;
+            if (!stream.CloseRequested) return;
+            ended = End(stream, deliver: true);
         }
-        tcs?.TrySetResult(transcript);
-        Disconnect();
+        if (ended is not { } e) return;
+        DeepgramSocket.Abort(e.Socket, e.Cts);
+        e.Callback?.TrySetResult(e.Text);
     }
 
-    private void Disconnect()
+    private readonly record struct Ended(ClientWebSocket? Socket, CancellationTokenSource? Cts,
+                                         TaskCompletionSource<string>? Callback, string Text);
+
+    /// <summary>Marks the stream finished and clears it. Call with the lock held; null if it already was.</summary>
+    private static Ended? End(DictationStream stream, bool deliver)
     {
-        var ws = _ws;
-        _ws = null;
-        try { _cts?.Cancel(); } catch { }
-        try { ws?.Abort(); } catch { }
-        try { ws?.Dispose(); } catch { }
+        if (stream.Finished) return null;
+        stream.Finished = true;
+        stream.Timeout?.Cancel();
+        stream.Timeout = null;
+        var text = deliver ? stream.LiveText : "";
+        var callback = stream.OnFinal;
+        stream.OnFinal = null;
+        var socket = stream.Socket;
+        var cts = stream.SocketCts;
+        stream.Socket = null;
+        stream.SocketCts = null;
+        stream.IsOpen = false;
+        stream.Outbox?.Writer.TryComplete();
+        stream.Outbox = null;
+        stream.PendingFrames.Clear();
+        stream.PendingBytes = 0;
+        return new Ended(socket, cts, callback, text);
     }
 
-    public async Task<IReadOnlyList<DeepgramModel>> FetchModelsAsync(string apiKey)
-    {
-        if (string.IsNullOrEmpty(apiKey)) throw ApiException.MissingKey();
+    private void Emit(string text) => OnPartialTranscript?.Invoke(text);
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, ModelsUrl);
-        request.Headers.TryAddWithoutValidation("Authorization", $"Token {apiKey}");
+    private void Report(string message) => OnConnectionError?.Invoke(message);
+
+    // MARK: - Models
+
+    /// <summary>Deepgram's streaming models, through Zibi's server (<c>/zibi/models</c>).</summary>
+    public async Task<IReadOnlyList<DeepgramModel>> FetchModelsAsync()
+    {
+        var token = await _backend.TokenAsync().ConfigureAwait(false) ?? throw ApiException.SignedOut();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, _backend.ModelsUri);
+        request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {token}");
 
         HttpResponseMessage response;
         string body;
         try
         {
-            response = await Http.SendAsync(request).ConfigureAwait(false);
+            response = await _http.SendAsync(request).ConfigureAwait(false);
             body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         }
         catch (Exception e)
         {
             throw ApiException.Network(e.Message);
         }
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+                throw ApiException.Http((int)response.StatusCode, body);
+        }
+        return ParseModels(body);
+    }
 
-        if (!response.IsSuccessStatusCode)
-            throw ApiException.Http((int)response.StatusCode, body);
-
+    /// <summary>Groups Deepgram's /v1/models entries by canonical name; streaming models only. Internal for tests.</summary>
+    internal static IReadOnlyList<DeepgramModel> ParseModels(string body)
+    {
         ModelsResponse? root;
         try { root = JsonSerializer.Deserialize<ModelsResponse>(body); }
         catch { throw ApiException.Decoding(); }
@@ -360,7 +468,7 @@ public sealed class DeepgramService
         {
             var canonical = m.CanonicalName;
             if (string.IsNullOrEmpty(canonical)) continue;
-            streamingSupport[canonical] = (streamingSupport.GetValueOrDefault(canonical)) || (m.Streaming ?? false);
+            streamingSupport[canonical] = streamingSupport.GetValueOrDefault(canonical) || (m.Streaming ?? false);
             if (!displayNames.ContainsKey(canonical)) displayNames[canonical] = m.Name ?? canonical;
             var existing = languageMap.GetValueOrDefault(canonical) ?? new();
             foreach (var lang in m.Languages ?? new())
@@ -368,20 +476,19 @@ public sealed class DeepgramService
             languageMap[canonical] = existing;
         }
 
-        var models = streamingSupport
+        return streamingSupport
             .Where(kv => kv.Value)
             .Select(kv =>
             {
                 var canonical = kv.Key;
                 var langs = (languageMap.GetValueOrDefault(canonical) ?? new()).OrderBy(x => x, StringComparer.Ordinal).ToList();
-                if (canonical.StartsWith("nova-2") || canonical.StartsWith("nova-3"))
+                // "multi" (code-switching) isn't listed by the API for the nova-2 / nova-3 families.
+                if (canonical.StartsWith("nova-2", StringComparison.Ordinal) || canonical.StartsWith("nova-3", StringComparison.Ordinal))
                     langs.Add("multi");
                 return new DeepgramModel(canonical, displayNames.GetValueOrDefault(canonical) ?? canonical, langs);
             })
             .OrderBy(m => m.CanonicalName, StringComparer.Ordinal)
             .ToList();
-
-        return models;
     }
 
     // MARK: - Response DTOs
@@ -401,13 +508,11 @@ public sealed class DeepgramService
     private sealed class DeepgramAlternative
     {
         [JsonPropertyName("transcript")] public string? Transcript { get; set; }
-        [JsonPropertyName("confidence")] public double? Confidence { get; set; }
     }
 
     private sealed class ModelsResponse
     {
         [JsonPropertyName("stt")] public List<ModelEntry>? Stt { get; set; }
-        [JsonPropertyName("tts")] public List<ModelEntry>? Tts { get; set; }
     }
 
     private sealed class ModelEntry

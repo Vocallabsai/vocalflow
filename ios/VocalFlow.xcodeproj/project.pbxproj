@@ -44,7 +44,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
-				VocalFlowApp.swift,
 				VocalFlowKeyboard.entitlements,
 			);
 			target = E32FD6DE2FF675F5009B7DFE /* VocalFlowKeyboard */;
@@ -52,13 +51,7 @@
 		E32FD6F92FF67CD7009B7DFE /* Exceptions for "VocalFlowKeyboard" folder in "VocalFlow" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				APIError.swift,
-				AppSettings.swift,
-				DeepgramService.swift,
-				MicCapture.swift,
 				SharedTranscript.swift,
-				URLConstants.swift,
-				VocalFlowApp.swift,
 			);
 			target = E32FD6CC2FF671AA009B7DFE /* VocalFlow */;
 		};
@@ -392,7 +385,8 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = VocalFlow/Info.plist;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "VocalFlow needs the microphone to transcribe your speech into text.";
+				INFOPLIST_KEY_CFBundleDisplayName = Zibi;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Zibi uses the microphone to turn your dictation and meetings into text.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -407,7 +401,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "VocalFlowKeyboard/VocalFlow-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -430,7 +424,8 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = VocalFlow/Info.plist;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "VocalFlow needs the microphone to transcribe your speech into text.";
+				INFOPLIST_KEY_CFBundleDisplayName = Zibi;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Zibi uses the microphone to turn your dictation and meetings into text.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -445,7 +440,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "VocalFlowKeyboard/VocalFlow-Bridging-Header.h";
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
@@ -464,7 +459,7 @@
 				DEVELOPMENT_TEAM = R65MP66K97;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = VocalFlowKeyboard/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = VocalFlowKeyboard;
+				INFOPLIST_KEY_CFBundleDisplayName = Zibi;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -496,7 +491,7 @@
 				DEVELOPMENT_TEAM = R65MP66K97;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = VocalFlowKeyboard/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = VocalFlowKeyboard;
+				INFOPLIST_KEY_CFBundleDisplayName = Zibi;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

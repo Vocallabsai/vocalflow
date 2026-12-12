@@ -1,0 +1,47 @@
+{
+  "type": "bulk",
+  "args": [
+    {
+      "type": "pg_track_table",
+      "args": { "source": "default", "table": { "schema": "public", "name": "karlo_zibi_notes" } }
+    },
+    {
+      "type": "pg_create_insert_permission",
+      "args": {
+        "source": "default",
+        "table": { "schema": "public", "name": "karlo_zibi_notes" },
+        "role": "user",
+        "permission": {
+          "check": { "user_id": { "_eq": "X-Hasura-User-Id" } },
+          "set": { "user_id": "X-Hasura-User-Id" },
+          "columns": ["id", "title", "body_md", "body_text", "meeting_started_at", "meeting_ended_at", "duration_seconds", "updated_at", "deleted_at"]
+        }
+      }
+    },
+    {
+      "type": "pg_create_select_permission",
+      "args": {
+        "source": "default",
+        "table": { "schema": "public", "name": "karlo_zibi_notes" },
+        "role": "user",
+        "permission": {
+          "filter": { "user_id": { "_eq": "X-Hasura-User-Id" } },
+          "columns": ["id", "user_id", "title", "body_md", "body_text", "meeting_started_at", "meeting_ended_at", "duration_seconds", "source", "created_at", "updated_at", "deleted_at"]
+        }
+      }
+    },
+    {
+      "type": "pg_create_update_permission",
+      "args": {
+        "source": "default",
+        "table": { "schema": "public", "name": "karlo_zibi_notes" },
+        "role": "user",
+        "permission": {
+          "filter": { "user_id": { "_eq": "X-Hasura-User-Id" } },
+          "check": { "user_id": { "_eq": "X-Hasura-User-Id" } },
+          "columns": ["title", "body_md", "body_text", "meeting_started_at", "meeting_ended_at", "duration_seconds", "updated_at", "deleted_at"]
+        }
+      }
+    }
+  ]
+}

@@ -1,11 +1,11 @@
 import AppKit
+import Combine
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
     private var appState: AppState?
     private var hotkeyManager: HotkeyManager?
     private var permissionsManager: PermissionsManager?
-    private var welcomeWindowController: WelcomeWindowController?
     private var updaterManager: UpdaterManager?
     private var notesStore: NotesStore?
     private var meetingRecorder: MeetingRecorder?
@@ -13,6 +13,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var meetingNotifier: MeetingNotifier?
     private var meetingIndicator: MeetingIndicatorController?
     private var mainWindowController: MainWindowController?
+    private var accountManager: AccountManager?
+    private var notesSync: ZibiNotesSync?
+    private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -33,8 +36,35 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await store.refresh() }
         let recorder = MeetingRecorder(appState: state, store: store)
         let calendar = CalendarService(appState: state)
+        // Optional phone sign-in (Subspace accounts, like JetMail). A blank Profile name is
+        // filled in from the account's name.
+        let account = AccountManager()
+        account.onNameLoaded = { [weak state] name in
+            guard let state, state.profileName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+            state.profileName = name
+        }
+        self.accountManager = account
+        // Speech-to-text and AI go through Zibi's server, signed with the account's login token.
+        ZibiBackend.shared.configure(token: { [weak account] in await account?.freshToken() })
+        ZibiBackend.shared.setSignedIn(account.isSignedIn)
+        account.$session
+            .sink { ZibiBackend.shared.setSignedIn($0 != nil) }
+            .store(in: &cancellables)
+        // Dictating while signed out: show the window, which is on the landing / sign-in page.
+        NotificationCenter.default.publisher(for: ZibiBackend.signInNeeded)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.mainWindowController?.show() }
+            .store(in: &cancellables)
+        // Meetings' AI notes → the account's karlo_zibi_notes (Oplo reads them; its team owns the table).
+        let notesSync = ZibiNotesSync(account: account,
+                                      isEnabled: { [weak state] in state?.syncNotesToAccount ?? false },
+                                      loadNote: { [weak store] id in store?.note(id: id) })
+        store.onNoteSaved = { [weak notesSync] note in notesSync?.noteSaved(note) }
+        store.onNotesDeleted = { [weak notesSync] ids in notesSync?.notesDeleted(ids) }
+        self.notesSync = notesSync
+        Task { await notesSync.flush() } // anything left from last time
         let mainWindow = MainWindowController(appState: state, store: store, recorder: recorder,
-                                              calendar: calendar, updater: updater)
+                                              calendar: calendar, updater: updater, account: account)
         let notifier = MeetingNotifier(appState: state, calendar: calendar, recorder: recorder)
         notifier.onTakeNotes = { [weak mainWindow] eventID, title in
             mainWindow?.startNotes(calendarEventID: eventID, title: title)
@@ -62,22 +92,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self.hotkeyManager?.startListening()
         }
 
-        if WelcomeWindowController.shouldShow(deepgramKey: state.deepgramAPIKey) {
-            // First run: the guided onboarding window requests Microphone + Accessibility
-            // in context (not as cold prompts) and starts the hotkey once Accessibility is
-            // granted — so a brand-new user sees a clear setup screen first, not bare alerts.
-            // Meeting notifications are on by default; once setup is done, ask macOS
-            // for permission so they actually show for brand-new users too.
-            let welcome = WelcomeWindowController(
-                appState: state,
-                onOpenSettings: { [weak menuBar] in menuBar?.showSettings() },
-                onReady: { [weak notifier] in
-                    startListening()
-                    notifier?.requestAuthorizationIfNeeded()
-                }
-            )
-            self.welcomeWindowController = welcome
-            DispatchQueue.main.async { welcome.show() }
+        // Setup in the main window (Accessibility granted) starts the hotkey; harmless to repeat.
+        mainWindow.onPermissionsReady = { [weak notifier] in
+            startListening()
+            notifier?.requestAuthorizationIfNeeded()
+        }
+
+        if !account.isSignedIn || !state.onboardingCompleted {
+            // Not set up yet: the main window opens on the landing page, then walks through sign-in,
+            // Microphone + Accessibility (asked in context) and a practice run.
+            DispatchQueue.main.async { mainWindow.show() }
         } else {
             // Returning user: quiet permission check, then start listening, and open
             // the notes window (unless turned off in Preferences).

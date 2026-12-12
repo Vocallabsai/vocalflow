@@ -1,0 +1,77 @@
+import Foundation
+
+/// Where Zibi's speech-to-text and AI run: the superduperfast server, which holds the Deepgram and
+/// OpenRouter keys. The app signs its requests with the user's Subspace login token, so users never
+/// enter API keys.
+///
+/// - `GET  /zibi/listen`  WebSocket, passed through to Deepgram live transcription (same query params)
+/// - `POST /zibi/polish`  OpenAI-style chat completions, answered by OpenRouter (the server picks the model)
+/// - `GET  /zibi/models`  Deepgram's model list
+///
+/// The server address is `ZibiBackendURL` in Info.plist.
+final class ZibiBackend: @unchecked Sendable {
+    static let shared = ZibiBackend()
+
+    /// Posted (main queue) when something needs the account while signed out, e.g. the dictation
+    /// hotkey — the app brings its window forward on the sign-in page.
+    static let signInNeeded = Notification.Name("ZibiSignInNeeded")
+
+    let baseURL: URL
+
+    private let lock = NSLock()
+    private var tokenSource: (@Sendable () async -> String?)?
+    private var signedIn = false
+
+    init(baseURL: URL = ZibiBackend.configuredBaseURL) {
+        self.baseURL = baseURL
+    }
+
+    /// `ZibiBackendURL` from Info.plist; a local server when it's missing (tests, `swift run`).
+    static var configuredBaseURL: URL {
+        if let raw = Bundle.main.object(forInfoDictionaryKey: "ZibiBackendURL") as? String,
+           let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)), url.host != nil {
+            return url
+        }
+        return URL(string: "http://localhost:3000")!
+    }
+
+    // MARK: - Session
+
+    /// Set at launch: returns the signed-in user's login token (renewed if it's about to expire).
+    func configure(token: @escaping @Sendable () async -> String?) {
+        lock.lock(); defer { lock.unlock() }
+        tokenSource = token
+    }
+
+    /// Kept in step with the account, for code that must decide synchronously (the hotkey).
+    func setSignedIn(_ value: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        signedIn = value
+    }
+
+    var isSignedIn: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return signedIn
+    }
+
+    /// The login token to send, or nil when signed out.
+    func token() async -> String? {
+        let source = lock.withLock { tokenSource }
+        return await source?()
+    }
+
+    // MARK: - Routes
+
+    var listenURL: URL {
+        var components = URLComponents(url: url("zibi/listen"), resolvingAgainstBaseURL: false)!
+        components.scheme = components.scheme == "https" ? "wss" : "ws"
+        return components.url!
+    }
+
+    var polishURL: URL { url("zibi/polish") }
+    var modelsURL: URL { url("zibi/models") }
+
+    private func url(_ path: String) -> URL {
+        baseURL.appendingPathComponent(path)
+    }
+}

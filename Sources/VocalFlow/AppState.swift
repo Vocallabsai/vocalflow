@@ -7,9 +7,6 @@ private enum DefaultsKey: String {
     case selectedModel           = "selected_model"
     case selectedLanguage        = "selected_language"
     case selectedHotkey          = "selected_hotkey"
-    case selectedLLMProvider     = "selected_llm_provider"
-    case selectedGroqModel       = "selected_groq_model"
-    case selectedOpenRouterModel = "selected_openrouter_model"
     case correctionModeEnabled   = "correction_mode_enabled"
     case grammarCorrectionEnabled = "grammar_correction_enabled"
     case codeMixEnabled          = "code_mix_enabled"
@@ -22,6 +19,8 @@ private enum DefaultsKey: String {
     case customSystemPrompt      = "custom_system_prompt"
     case focusWords              = "focus_words"
     // Preferences
+    case onboardingCompleted     = "onboarding_completed"
+    case syncNotesToAccount      = "sync_notes_to_account"
     case openNotesAtLaunch       = "open_notes_at_launch"
     case liveMeetingIndicator    = "live_meeting_indicator"
     case autoGenerateNotes       = "auto_generate_notes"
@@ -111,7 +110,6 @@ enum HotkeyOption: String, CaseIterable, Identifiable {
 
 class AppState: ObservableObject {
     @Published var recordingState: RecordingState = .idle
-    @Published var deepgramAPIKey: String = ""
     @Published var lastTranscript: String = ""
     /// Running transcript shown in the recording overlay while capture is active.
     /// Updated from Deepgram interim + final results; cleared on each new session.
@@ -170,23 +168,6 @@ class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(selectedHotkey.rawValue, forKey: .selectedHotkey) }
     }
 
-    @Published var selectedLLMProvider: LLMProvider {
-        didSet { UserDefaults.standard.set(selectedLLMProvider.rawValue, forKey: .selectedLLMProvider) }
-    }
-
-    @Published var groqAPIKey: String = ""
-    @Published var availableGroqModels: [LLMModel] = []
-
-    @Published var selectedGroqModel: String {
-        didSet { UserDefaults.standard.set(selectedGroqModel, forKey: .selectedGroqModel) }
-    }
-
-    @Published var openRouterAPIKey: String = ""
-    @Published var availableOpenRouterModels: [LLMModel] = []
-
-    @Published var selectedOpenRouterModel: String {
-        didSet { UserDefaults.standard.set(selectedOpenRouterModel, forKey: .selectedOpenRouterModel) }
-    }
 
     @Published var correctionModeEnabled: Bool {
         didSet { UserDefaults.standard.set(correctionModeEnabled, forKey: .correctionModeEnabled) }
@@ -253,10 +234,19 @@ class AppState: ObservableObject {
     /// mute system audio (the other people on the call) mid-meeting.
     @Published var isMeetingActive = false
 
-    var isLLMConfigured: Bool { !currentLLMAPIKey.isEmpty && !currentLLMModel.isEmpty }
+    /// AI runs on Zibi's server for any signed-in user (no keys or models to set up).
+    var isLLMConfigured: Bool { ZibiBackend.shared.isSignedIn }
 
     // MARK: - Preferences (meeting notes)
 
+    /// Send meetings' AI notes to the signed-in account (`karlo_zibi_notes`, read by Oplo's MCP).
+    @Published var syncNotesToAccount: Bool {
+        didSet { UserDefaults.standard.set(syncNotesToAccount, forKey: .syncNotesToAccount) }
+    }
+    /// The main window's first-run setup (sign in, key, permissions, practice) is done.
+    @Published var onboardingCompleted: Bool {
+        didSet { UserDefaults.standard.set(onboardingCompleted, forKey: .onboardingCompleted) }
+    }
     @Published var openNotesAtLaunch: Bool {
         didSet { UserDefaults.standard.set(openNotesAtLaunch, forKey: .openNotesAtLaunch) }
     }
@@ -333,12 +323,10 @@ class AppState: ObservableObject {
     /// Watches for the user typing over a word VocalFlow just injected, and learns
     /// the corrected spelling into the focus-words dictionary.
     let typeOverWatcher: TypeOverWatcher = TypeOverWatcher()
-    let keychainService: KeychainService = KeychainService()
     let audioMuter: SystemAudioMuter = SystemAudioMuter()
 
     init() {
         self.deepgramService = DeepgramService()
-        self.deepgramAPIKey = keychainService.retrieve(key: "deepgram_api_key") ?? ""
 
         let storedModel = UserDefaults.standard.string(forKey: .selectedModel) ?? "nova-3-general"
         self.selectedModel = storedModel
@@ -349,14 +337,6 @@ class AppState: ObservableObject {
         let storedHotkey = UserDefaults.standard.string(forKey: .selectedHotkey) ?? ""
         self.selectedHotkey = HotkeyOption(rawValue: storedHotkey) ?? .rightOption
 
-        let storedProvider = UserDefaults.standard.string(forKey: .selectedLLMProvider) ?? ""
-        self.selectedLLMProvider = LLMProvider(rawValue: storedProvider) ?? .groq
-
-        self.groqAPIKey = keychainService.retrieve(key: LLMProvider.groq.keychainKey) ?? ""
-        self.selectedGroqModel = UserDefaults.standard.string(forKey: .selectedGroqModel) ?? ""
-
-        self.openRouterAPIKey = keychainService.retrieve(key: LLMProvider.openRouter.keychainKey) ?? ""
-        self.selectedOpenRouterModel = UserDefaults.standard.string(forKey: .selectedOpenRouterModel) ?? ""
 
         self.correctionModeEnabled = UserDefaults.standard.bool(forKey: .correctionModeEnabled)
         self.grammarCorrectionEnabled = UserDefaults.standard.bool(forKey: .grammarCorrectionEnabled)
@@ -387,6 +367,8 @@ class AppState: ObservableObject {
             defaults.object(forKey: key.rawValue) as? Bool ?? value
         }
         self.openNotesAtLaunch = flag(.openNotesAtLaunch, default: true)
+        self.onboardingCompleted = flag(.onboardingCompleted, default: false)
+        self.syncNotesToAccount = flag(.syncNotesToAccount, default: true)
         self.liveMeetingIndicator = flag(.liveMeetingIndicator, default: true)
         self.autoGenerateNotes = flag(.autoGenerateNotes, default: true)
         self.captureSystemAudio = flag(.captureSystemAudio, default: true)
@@ -404,6 +386,9 @@ class AppState: ObservableObject {
         self.deepgramService.onPartialTranscript = { [weak self] text in
             // Service already hops to the main queue.
             self?.liveTranscript = text
+        }
+        self.deepgramService.onConnectionError = { [weak self] message in
+            self?.reportError(message)
         }
 
         self.typeOverWatcher.onCorrection = { [weak self] corrected, original in
@@ -451,22 +436,6 @@ class AppState: ObservableObject {
             }
             if !exists { lines.append(term) }
             self.focusWords = lines.joined(separator: "\n")
-        }
-    }
-
-    // MARK: - Helpers for the selected LLM provider
-
-    var currentLLMAPIKey: String {
-        switch selectedLLMProvider {
-        case .groq:       return groqAPIKey
-        case .openRouter: return openRouterAPIKey
-        }
-    }
-
-    var currentLLMModel: String {
-        switch selectedLLMProvider {
-        case .groq:       return selectedGroqModel
-        case .openRouter: return selectedOpenRouterModel
         }
     }
 }
