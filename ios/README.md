@@ -71,14 +71,14 @@ shows as keyboard status.
 
 Unchanged: `APIError`, `DeepgramService` (per-dictation `DictationStream`),
 `LLMService`, `FocusWordsDictionary`, `PhoneCountries`, `SubspaceAuthService`,
-`NoteModels`, `LocalNotesDatabase`, `MarkdownView`.
+`NoteModels`, `LocalNotesDatabase`, `MarkdownView`, `MeetingTranscriber`.
 
 Adapted (each file's header says how):
 `ZibiBackend` (falls back to production, not localhost) · `AccountManager`
 (Keychain, foreground instead of wake, cleared on a fresh install) · `CapCaptcha`
 (`UIViewRepresentable` host) · `SignInView` (model unchanged, iPhone layout) ·
 `Theme` (same palette, touch sizes) · `BeeMark` (no AppKit menu-bar icon) ·
-`MeetingTranscriber` (401/403 retried twice) · `MeetingRecorder` (mic only, see below) ·
+`MeetingRecorder` (mic only, see below) ·
 `NoteEnhancer` (takes `LLMService` instead of `AppState`) · `NotesStore` ("iPhone"
 wording) · `ZibiNotesSync` (foreground instead of wake).
 
