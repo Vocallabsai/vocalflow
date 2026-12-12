@@ -103,7 +103,7 @@ struct MyNotesPage: View {
             .padding(.bottom, 6)
 
             Text("My notes")
-                .font(.system(size: 38, weight: .semibold))
+                .font(.system(size: 40, weight: .regular, design: .serif))
                 .foregroundStyle(Color.vlTextPrimary)
             Text("All your meeting notes, in one place.")
                 .font(.system(size: 14))
@@ -288,13 +288,6 @@ struct AskBar: View {
                     .focused($focused)
                     .onSubmit(submit)
 
-                if !appState.currentLLMModel.isEmpty {
-                    Text(Self.shortModelName(appState.currentLLMModel))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.vlTextSecondary)
-                        .lineLimit(1)
-                        .help("Model: \(appState.currentLLMModel) — change it in Settings → AI Polish")
-                }
 
                 Button {
                     focused = true
@@ -313,7 +306,8 @@ struct AskBar: View {
                         if isBusy {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                            Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(canSubmit ? Color.vlOnAccent : Color.vlTextSecondary)
                         }
                     }
                     .frame(width: 32, height: 32)
@@ -328,7 +322,7 @@ struct AskBar: View {
             .overlay(Capsule().stroke(focused ? Color.vlAccent.opacity(0.6) : Color.vlControlBorder, lineWidth: 1))
 
             if showDictationHint {
-                Text("Hold \(appState.selectedHotkey.displayName) and speak — VocalFlow types your question here.")
+                Text("Hold \(appState.selectedHotkey.displayName) and speak — Zibi types your question here.")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.vlTextSecondary)
                     .padding(.leading, 22)

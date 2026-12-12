@@ -54,8 +54,8 @@ enum NotesChatRecipe: String, CaseIterable, Identifiable {
 }
 
 enum NotesChat {
-    /// ~6k tokens of notes: leaves room for the question and answer inside Groq's
-    /// free-tier 8K tokens/minute limit. Newest notes are kept first.
+    /// ~6k tokens of notes per question, so each chat call to Zibi's server stays small and
+    /// quick. Newest notes are kept first.
     static let contextCharacterBudget = 24_000
     static let maxHistoryMessages = 4
     static let maxHistoryMessageCharacters = 1_500
@@ -102,7 +102,7 @@ enum NotesChat {
         let todayFormatter = DateFormatter()
         todayFormatter.dateFormat = "EEEE d MMMM yyyy"
         let system = """
-        You are VocalFlow's assistant. You answer questions using the user's meeting notes below.
+        You are Zibi's assistant. You answer questions using the user's meeting notes below.
         - Use only these notes. If the answer isn't in them, say you couldn't find it in their notes.
         - Say which meeting (title and date) information comes from.
         - Be concise. Use Markdown bullets and short headings when helpful.
@@ -144,7 +144,7 @@ final class NotesChatStore: ObservableObject {
 
         guard appState.isLLMConfigured else {
             messages.append(ChatMessage(role: .assistant,
-                                        text: "Pick an AI provider, key and model in Settings → AI Polish to chat with your notes.",
+                                        text: "Sign in to Zibi to chat with your notes.",
                                         isError: true))
             return
         }
@@ -155,13 +155,7 @@ final class NotesChatStore: ObservableObject {
         let request = NotesChat.buildMessages(question: trimmed, notes: store.notes, history: history,
                                               now: Date(), since: since, profile: appState.userProfile)
         do {
-            let answer = try await appState.llmService.chat(
-                messages: request,
-                provider: appState.selectedLLMProvider,
-                apiKey: appState.currentLLMAPIKey,
-                model: appState.currentLLMModel,
-                temperature: 0.3
-            )
+            let answer = try await appState.llmService.chat(messages: request, temperature: 0.3)
             messages.append(ChatMessage(role: .assistant, text: answer))
         } catch let error as APIError {
             messages.append(ChatMessage(role: .assistant, text: "Couldn't get an answer: \(error.userMessage)", isError: true))

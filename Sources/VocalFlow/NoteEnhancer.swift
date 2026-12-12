@@ -21,23 +21,30 @@ enum NoteEnhancer {
         let speaker: Speaker
         let startMs: Int
         let text: String
+        /// The other side's speaker by name ("Priya", "Speaker 2"); "" when unknown.
+        var name: String = ""
+
+        /// "Priya", "Speaker 2", "Me" or "Them".
+        var label: String { name.isEmpty ? speaker.displayName : name }
     }
 
     /// Merge consecutive same-speaker segments (Deepgram finalizes every pause, so a
     /// single spoken turn arrives as several short segments). A gap longer than
-    /// `maxGapMs` starts a new turn even for the same speaker.
+    /// `maxGapMs` starts a new turn even for the same speaker; so does another person on the
+    /// other side (named by the browser extension or diarization).
     static func turns(from segments: [TranscriptSegment], maxGapMs: Int = 4_000) -> [Turn] {
         var result: [Turn] = []
         var lastEndMs = 0
         for segment in segments.sorted(by: { $0.startMs < $1.startMs }) {
             let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
-            if let last = result.last, last.speaker == segment.speaker,
+            let name = segment.speakerName ?? ""
+            if let last = result.last, last.speaker == segment.speaker, last.name == name,
                segment.startMs - lastEndMs <= maxGapMs {
                 result[result.count - 1] = Turn(speaker: last.speaker, startMs: last.startMs,
-                                                text: last.text + " " + text)
+                                                text: last.text + " " + text, name: name)
             } else {
-                result.append(Turn(speaker: segment.speaker, startMs: segment.startMs, text: text))
+                result.append(Turn(speaker: segment.speaker, startMs: segment.startMs, text: text, name: name))
             }
             lastEndMs = max(lastEndMs, segment.endMs)
         }
@@ -52,7 +59,7 @@ enum NoteEnhancer {
 
     static func transcriptText(_ segments: [TranscriptSegment]) -> String {
         let full = turns(from: segments)
-            .map { "[\(timestamp(ms: $0.startMs))] \($0.speaker.displayName): \($0.text)" }
+            .map { "[\(timestamp(ms: $0.startMs))] \($0.label): \($0.text)" }
             .joined(separator: "\n")
         guard full.count > maxTranscriptCharacters else { return full }
         let half = maxTranscriptCharacters / 2
@@ -66,7 +73,9 @@ enum NoteEnhancer {
     You are an expert meeting note-taker. You turn a raw meeting transcript, plus the \
     rough notes the user typed during the meeting, into clear, skimmable notes.
 
-    The transcript labels speakers as "Me" (the user) and "Them" (everyone else on the call).
+    The transcript labels the user as "Me". Everyone else is labelled by name when Zibi knows it \
+    (e.g. "Priya"), as "Speaker 2" when only their voice could be told apart, or as "Them". \
+    When names are known, say who decided or will do what.
 
     Rules:
     - The user's own notes are the skeleton: keep every point they wrote, in their order, \
@@ -138,12 +147,7 @@ enum NoteEnhancer {
     static func enhance(note: Note, segments: [TranscriptSegment], appState: AppState) async throws -> Result {
         let messages = buildMessages(title: note.title, userNotes: note.userNotes, segments: segments,
                                      profile: appState.userProfile)
-        let raw = try await appState.llmService.chat(
-            messages: messages,
-            provider: appState.selectedLLMProvider,
-            apiKey: appState.currentLLMAPIKey,
-            model: appState.currentLLMModel
-        )
+        let raw = try await appState.llmService.chat(messages: messages)
         return parse(raw)
     }
 }

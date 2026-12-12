@@ -108,7 +108,7 @@ enum SharedTranscript {
         if let url = fileURL(stateFile) { try? FileManager.default.removeItem(at: url) }
     }
 
-    // MARK: - Commands (keyboard → app): "stop" | "cancel"
+    // MARK: - Commands (keyboard → app): "start" | "stop" | "cancel"
 
     static func sendCommand(_ command: String) {
         guard let url = fileURL(commandFile) else { return }
@@ -126,6 +126,28 @@ enum SharedTranscript {
         try? FileManager.default.removeItem(at: url)
         guard Date().timeIntervalSince1970 - payload.date < 30 else { return nil }
         return payload.text
+    }
+
+    // MARK: - Keyboard status (keyboard → app)
+
+    private static let keyboardSeenFile = "keyboard_seen.json"
+
+    /// Called by the KEYBOARD when it appears. Only lands with Full Access (a keyboard without it
+    /// can't write to the App Group), so the app reads it as "added, with Full Access".
+    static func markKeyboardSeen() {
+        guard let url = fileURL(keyboardSeenFile) else { return }
+        let payload = Payload(text: "full-access", date: Date().timeIntervalSince1970)
+        if let data = try? JSONEncoder().encode(payload) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Called by the APP: when the keyboard was last open with Full Access, or nil if never.
+    static func keyboardLastSeen() -> Date? {
+        guard let url = fileURL(keyboardSeenFile),
+              let data = try? Data(contentsOf: url),
+              let payload = try? JSONDecoder().decode(Payload.self, from: data) else { return nil }
+        return Date(timeIntervalSince1970: payload.date)
     }
 }
 

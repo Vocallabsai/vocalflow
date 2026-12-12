@@ -29,9 +29,23 @@ class KeyboardViewController: UIInputViewController {
 
     private var stateObserver: DarwinObserver?
     private var pollTimer: Timer?
+    /// Set when 🎤 sends "start": the app may answer at once with a failure (signed out, a meeting
+    /// recording), and then the keyboard must not fall back to opening the app.
+    private var awaitingStart = false
+    private var startAnswered = false
 
-    private let brandBg = UIColor(red: 0.047, green: 0.027, blue: 0.078, alpha: 1)   // #0C0714
-    private let brandAccent = UIColor(red: 0.52, green: 0, blue: 1, alpha: 1)        // #8400FF
+    // Zibi's bee colours (Theme.swift in the app): warm near-black, cream text, honey accent,
+    // and charcoal (never white) on honey.
+    private static func rgb(_ hex: UInt32) -> UIColor {
+        UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+    private let brandBg = rgb(0x12100B)
+    private let brandAccent = rgb(0xFFB800)
+    private let onAccent = rgb(0x1B160C)
+    private let textPrimary = rgb(0xFFF6E3)
+    private let textSecondary = rgb(0xBDB198)
+    private let controlBg = rgb(0x29231A)
 
     // MARK: Lifecycle
 
@@ -43,12 +57,14 @@ class KeyboardViewController: UIInputViewController {
             self?.refreshFromState()
         }
         if !hasFullAccess {
-            statusLabel.text = "Enable “Allow Full Access” for VocalFlow in Settings → General → Keyboard — dictation needs it to hand text back."
+            statusLabel.text = "Enable “Allow Full Access” for Zibi in Settings → General → Keyboard — dictation needs it to hand text back."
         }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // Tells the app the keyboard is on with Full Access (the write only lands with it).
+        if hasFullAccess { SharedTranscript.markKeyboardSeen() }
         refreshFromState()
         // Darwin pings can be missed while detached — poll as a safety net.
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
@@ -88,7 +104,7 @@ class KeyboardViewController: UIInputViewController {
         if staleRecording || staleTranscribing {
             SharedTranscript.clearState()
             mode = .idle
-            statusLabel.text = "Lost the connection to VocalFlow — tap 🎤 to try again."
+            statusLabel.text = "Lost the connection to Zibi — tap 🎤 to try again."
             return
         }
 
@@ -99,10 +115,13 @@ class KeyboardViewController: UIInputViewController {
             currentLevel = state.level ?? 0
         case .transcribing:
             if mode != .transcribing { mode = .transcribing }
-            statusLabel.text = "Transcribing…"
+            statusLabel.text = state.message.isEmpty ? "Transcribing…" : state.message
         case .failed:
             SharedTranscript.clearState()
             mode = .idle
+            // An old failure (the keyboard wasn't open when it happened) isn't news any more.
+            guard age < 30 else { statusLabel.text = defaultHint; return }
+            if awaitingStart { startAnswered = true }
             statusLabel.text = state.message.isEmpty ? "Dictation failed — try again." : state.message
         default:
             if mode != .idle {
@@ -122,9 +141,14 @@ class KeyboardViewController: UIInputViewController {
     /// state shows up quickly, fall back to opening the app (the flicker).
     @objc private func micTapped() {
         statusLabel.text = "Starting…"
+        awaitingStart = true
+        startAnswered = false
         SharedTranscript.sendCommand("start")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self else { return }
+            self.awaitingStart = false
+            // The app answered (e.g. "Open Zibi and sign in"): the message is already showing.
+            if self.startAnswered { return }
             if let state = SharedTranscript.readState(),
                state.phase == .recording,
                Date().timeIntervalSince1970 - state.date < 5 {
@@ -205,7 +229,7 @@ class KeyboardViewController: UIInputViewController {
             }
             responder = current.next
         }
-        statusLabel.text = "Couldn't open VocalFlow — open it from your home screen."
+        statusLabel.text = "Couldn't open Zibi — open it from your home screen."
     }
 
     // MARK: UI construction
@@ -214,29 +238,29 @@ class KeyboardViewController: UIInputViewController {
         view.backgroundColor = brandBg
 
         statusLabel.text = defaultHint
-        statusLabel.textColor = .lightGray
+        statusLabel.textColor = textSecondary
         statusLabel.font = .systemFont(ofSize: 14)
         statusLabel.numberOfLines = 3
         statusLabel.textAlignment = .center
 
         micButton.setTitle("🎤  Dictate", for: .normal)
         micButton.titleLabel?.font = .systemFont(ofSize: 20, weight: .semibold)
-        micButton.setTitleColor(.white, for: .normal)
+        micButton.setTitleColor(onAccent, for: .normal)
         micButton.backgroundColor = brandAccent
         micButton.layer.cornerRadius = 14
         micButton.addTarget(self, action: #selector(micTapped), for: .touchUpInside)
 
         cancelButton.setTitle("✕", for: .normal)
         cancelButton.titleLabel?.font = .systemFont(ofSize: 22, weight: .semibold)
-        cancelButton.setTitleColor(.white, for: .normal)
-        cancelButton.backgroundColor = UIColor(white: 0.25, alpha: 1)
+        cancelButton.setTitleColor(textPrimary, for: .normal)
+        cancelButton.backgroundColor = controlBg
         cancelButton.layer.cornerRadius = 24
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
 
         doneButton.setTitle("✓", for: .normal)
         doneButton.titleLabel?.font = .systemFont(ofSize: 22, weight: .bold)
-        doneButton.setTitleColor(.black, for: .normal)
-        doneButton.backgroundColor = .white
+        doneButton.setTitleColor(onAccent, for: .normal)
+        doneButton.backgroundColor = brandAccent
         doneButton.layer.cornerRadius = 24
         doneButton.addTarget(self, action: #selector(stopTapped), for: .touchUpInside)
 
@@ -255,6 +279,7 @@ class KeyboardViewController: UIInputViewController {
         }
 
         nextKeyboardButton.setTitle("🌐", for: .normal)
+        nextKeyboardButton.setTitleColor(textPrimary, for: .normal)
         nextKeyboardButton.titleLabel?.font = .systemFont(ofSize: 20)
         nextKeyboardButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
 

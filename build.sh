@@ -18,8 +18,15 @@ mkdir -p "${RESOURCES_DIR}"
 
 cp "${BUILD_DIR}/${APP_NAME}" "${MACOS_DIR}/${APP_NAME}"
 cp "Resources/Info.plist" "${CONTENTS}/Info.plist"
+# Zibi's server (superduperfast). Info.plist ships the production URL; for a local server run
+#   ZIBI_BACKEND_URL=http://localhost:3000 ./build.sh
+if [[ -n "${ZIBI_BACKEND_URL:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :ZibiBackendURL ${ZIBI_BACKEND_URL}" "${CONTENTS}/Info.plist"
+    echo "Zibi server: ${ZIBI_BACKEND_URL}"
+fi
 cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
-
+# Localized display name ("Zibi") for Finder / Dock / Launchpad.
+cp -R "Resources/en.lproj" "${RESOURCES_DIR}/en.lproj"
 # Embed Sparkle.framework so the app can launch (the executable finds it via the
 # @executable_path/../Frameworks rpath baked in at link time). --deep ad-hoc
 # signs the nested helpers too — fine for the local dev loop.

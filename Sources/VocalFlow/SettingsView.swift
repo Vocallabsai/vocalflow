@@ -9,7 +9,6 @@ private struct LeftAlignedTextField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field = isSecure ? NSSecureTextField() : NSTextField()
         // A bare NSTextField() wraps by default (wraps=true, not scrollable). These
-        // fields are one line tall, so a long API key wrapped onto an invisible second
         // line and looked like it had only been half pasted. Make it a standard
         // single-line field that scrolls horizontally instead.
         field.usesSingleLineMode = true
@@ -44,25 +43,6 @@ private struct LeftAlignedTextField: NSViewRepresentable {
 }
 
 // Branded secure key field on the control surface, with a show/hide toggle.
-private struct APIKeyField: View {
-    @Binding var text: String
-    @Binding var isVisible: Bool
-    var idSalt: String = ""
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            LeftAlignedTextField(text: $text, isSecure: !isVisible)
-                .frame(maxWidth: .infinity, minHeight: 20)
-                .id("\(idSalt)-\(isVisible)")
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .vlControlSurface()
-            Button(isVisible ? "Hide" : "Show") { isVisible.toggle() }
-                .buttonStyle(VLSecondaryButtonStyle())
-        }
-    }
-}
-
 // Thin in-card divider in the brand border color.
 private struct VLInlineDivider: View {
     var body: some View {
@@ -74,19 +54,9 @@ struct SettingsView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var updater: UpdaterManager
 
-    // Deepgram (transcription)
-    @State private var apiKeyInput: String = ""
-    @State private var showAPIKey = false
-    @State private var saveStatus = ""
+    // Speech-to-text models (from Zibi's server)
     @State private var isFetchingModels = false
     @State private var modelFetchError: String? = nil
-
-    // LLM (Groq / OpenRouter)
-    @State private var llmKeyInput: String = ""
-    @State private var showLLMKey = false
-    @State private var llmSaveStatus = ""
-    @State private var isFetchingLLMModels = false
-    @State private var llmModelFetchError: String? = nil
 
     private let codeMixOptions: [(name: String, description: String)] = [
         ("Hinglish",     "Hindi + English"),
@@ -113,23 +83,7 @@ struct SettingsView: View {
         "Russian", "Chinese (Simplified)", "Italian", "Dutch", "Swahili",
     ]
 
-    private var currentProviderModels: [LLMModel] {
-        switch appState.selectedLLMProvider {
-        case .groq:       return appState.availableGroqModels
-        case .openRouter: return appState.availableOpenRouterModels
-        }
-    }
-
-    private var currentProviderSelectedModel: Binding<String> {
-        switch appState.selectedLLMProvider {
-        case .groq:       return $appState.selectedGroqModel
-        case .openRouter: return $appState.selectedOpenRouterModel
-        }
-    }
-
-    private var llmConfigured: Bool {
-        !appState.currentLLMAPIKey.isEmpty && !appState.currentLLMModel.isEmpty
-    }
+    private var llmConfigured: Bool { appState.isLLMConfigured }
 
     @State private var section: SettingsSection = .dictation
     @Namespace private var pillNamespace
@@ -161,34 +115,20 @@ struct SettingsView: View {
         .toggleStyle(.switch)
         .preferredColorScheme(.dark)
         .onAppear {
-            apiKeyInput = appState.deepgramAPIKey
-            syncLLMKeyInputForCurrentProvider()
-            if appState.availableModels.isEmpty && !appState.deepgramAPIKey.isEmpty {
+            if appState.availableModels.isEmpty {
                 Task { await fetchModels() }
-            }
-            if currentProviderModels.isEmpty && !appState.currentLLMAPIKey.isEmpty {
-                Task { await fetchLLMModels() }
             }
             appState.refreshAudioDevices()
         }
     }
 
-    // MARK: - Chrome (sidebar + paged content)
-
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 9) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7).fill(LinearGradient.vlAccent)
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 25, height: 25)
-                .shadow(color: Color.vlAccent.opacity(0.5), radius: 8, y: 1)
+                BeeMark(size: 28)
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("VocalFlow")
+                    Text("Zibi")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Color.vlTextPrimary)
                     Text("Settings")
@@ -302,44 +242,14 @@ struct SettingsView: View {
     private var transcriptionSection: some View {
         VLCard {
             VLCardHeader(
-                title: "Deepgram API",
-                actionLabel: appState.availableModels.isEmpty ? "Fetch Models" : "Refresh",
+                title: "Speech to text",
+                actionLabel: "Refresh",
                 isLoading: isFetchingModels,
-                isDisabled: appState.deepgramAPIKey.isEmpty,
                 action: { Task { await fetchModels() } }
             )
+            Text("Runs on Zibi's servers with Deepgram. Nothing to set up: no API key needed.").vlCaption()
 
-            APIKeyField(text: $apiKeyInput, isVisible: $showAPIKey, idSalt: "deepgram")
-
-            HStack(spacing: 10) {
-                Button("Save & Verify") {
-                    // Copied keys often carry a stray space/newline that makes them "invalid".
-                    apiKeyInput = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                    appState.keychainService.store(key: "deepgram_api_key", value: apiKeyInput)
-                    appState.deepgramAPIKey = apiKeyInput
-                    saveStatus = "Verifying…"
-                    Task { @MainActor in
-                        let ok = await fetchModels()
-                        saveStatus = ok ? "Saved & verified ✓" : "Saved (verification failed)"
-                        try? await Task.sleep(nanoseconds: 3_000_000_000)
-                        saveStatus = ""
-                    }
-                }
-                .buttonStyle(VLAccentButtonStyle())
-                .disabled(apiKeyInput.isEmpty)
-
-                if !saveStatus.isEmpty {
-                    Text(saveStatus)
-                        .font(.system(size: 11))
-                        .foregroundStyle(saveStatus.contains("failed") ? Color.vlError : Color.vlSuccess)
-                }
-                Spacer()
-                Link("Get an API key →",
-                     destination: URL(staticString: "https://console.deepgram.com/signup"))
-                    .font(.system(size: 11))
-            }
-
-            if !appState.availableModels.isEmpty || !appState.deepgramAPIKey.isEmpty {
+            Group {
                 VLInlineDivider()
 
                 VLField(label: "Model") {
@@ -387,77 +297,10 @@ struct SettingsView: View {
 
     private var llmSection: some View {
         VLCard {
-            VLCardHeader(
-                title: "LLM Post-Processing",
-                actionLabel: currentProviderModels.isEmpty ? "Fetch Models" : "Refresh",
-                isLoading: isFetchingLLMModels,
-                isDisabled: appState.currentLLMAPIKey.isEmpty,
-                action: { Task { await fetchLLMModels() } }
-            )
-
-            VLField(label: "Provider") {
-                Picker("", selection: $appState.selectedLLMProvider) {
-                    ForEach(LLMProvider.allCases) { provider in
-                        Text(provider.displayName).tag(provider)
-                    }
-                }
-                .labelsHidden()
-                .onChange(of: appState.selectedLLMProvider) { _ in
-                    syncLLMKeyInputForCurrentProvider()
-                    llmModelFetchError = nil
-                    llmSaveStatus = ""
-                }
-            }
-
-            APIKeyField(text: $llmKeyInput, isVisible: $showLLMKey,
-                        idSalt: appState.selectedLLMProvider.rawValue)
-
-            HStack(spacing: 10) {
-                Button("Save & Verify") {
-                    let provider = appState.selectedLLMProvider
-                    llmKeyInput = llmKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                    appState.keychainService.store(key: provider.keychainKey, value: llmKeyInput)
-                    switch provider {
-                    case .groq:       appState.groqAPIKey = llmKeyInput
-                    case .openRouter: appState.openRouterAPIKey = llmKeyInput
-                    }
-                    llmSaveStatus = "Verifying…"
-                    Task { @MainActor in
-                        let ok = await fetchLLMModels()
-                        llmSaveStatus = ok ? "Saved & verified ✓" : "Saved (verification failed)"
-                        try? await Task.sleep(nanoseconds: 3_000_000_000)
-                        llmSaveStatus = ""
-                    }
-                }
-                .buttonStyle(VLAccentButtonStyle())
-                .disabled(llmKeyInput.isEmpty)
-
-                if !llmSaveStatus.isEmpty {
-                    Text(llmSaveStatus)
-                        .font(.system(size: 11))
-                        .foregroundStyle(llmSaveStatus.contains("failed") ? Color.vlError : Color.vlSuccess)
-                }
-                Spacer()
-                Link("Get a \(appState.selectedLLMProvider.displayName) key →",
-                     destination: appState.selectedLLMProvider.signupURL)
-                    .font(.system(size: 11))
-            }
-
-            if !currentProviderModels.isEmpty {
-                VLInlineDivider()
-                VLField(label: "Model") {
-                    Picker("", selection: currentProviderSelectedModel) {
-                        ForEach(currentProviderModels) { model in
-                            Text(model.displayName).tag(model.id)
-                        }
-                    }
-                    .labelsHidden()
-                }
-            }
-
-            if let error = llmModelFetchError {
-                Text(error).font(.system(size: 11)).foregroundStyle(Color.vlError)
-                    .fixedSize(horizontal: false, vertical: true)
+            VLCardHeader(title: "AI Polish")
+            Text("Runs on Zibi's servers with DeepSeek. Nothing to set up: no API key or model to choose. Turn on what you want under Corrections.").vlCaption()
+            if !llmConfigured {
+                Text("Sign in to Zibi to use AI Polish.").font(.system(size: 11)).foregroundStyle(Color.vlError)
             }
         }
     }
@@ -466,7 +309,7 @@ struct SettingsView: View {
         VLCard {
             VLCardHeader(title: "Features")
             if !llmConfigured {
-                Text("Configure an LLM provider in the AI Polish tab to enable these features.").vlCaption()
+                Text("Sign in to Zibi to use these features.").vlCaption()
             }
 
             toggleRow("Spelling Correction", isOn: $appState.correctionModeEnabled)
@@ -516,7 +359,7 @@ struct SettingsView: View {
                 .vlControlSurface()
 
             if !llmConfigured {
-                Text("Configure an LLM provider in the AI Polish tab to enable.").vlCaption()
+                Text("Sign in to Zibi to use custom instructions.").vlCaption()
             } else if appState.customSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Empty — no custom instructions applied.").vlCaption()
             }
@@ -643,7 +486,7 @@ struct SettingsView: View {
         VLCard {
             VLCardHeader(title: "Entries (\(dictionaryEntries.count))")
             if dictionaryEntries.isEmpty {
-                Text("Nothing here yet. Words you add — or spellings VocalFlow auto-learns when you correct a dictated word — will show up in this list.").vlCaption()
+                Text("Nothing here yet. Words you add — or spellings Zibi auto-learns when you correct a dictated word — will show up in this list.").vlCaption()
             } else {
                 ForEach(Array(displayedEntries.enumerated()), id: \.element.key) { index, entry in
                     if index > 0 { VLInlineDivider() }
@@ -755,7 +598,7 @@ struct SettingsView: View {
                 .disabled(!updater.canCheckForUpdates)
             }
             toggleRow("Automatically check for updates", isOn: $updater.automaticChecksEnabled)
-            Text("VocalFlow — dictate into any text field using ASR").vlCaption()
+            Text("Zibi — dictate into any text field using ASR").vlCaption()
         }
     }
 
@@ -769,13 +612,6 @@ struct SettingsView: View {
 
     // MARK: - Actions
 
-    private func syncLLMKeyInputForCurrentProvider() {
-        switch appState.selectedLLMProvider {
-        case .groq:       llmKeyInput = appState.groqAPIKey
-        case .openRouter: llmKeyInput = appState.openRouterAPIKey
-        }
-    }
-
     @MainActor
     @discardableResult
     private func fetchModels() async -> Bool {
@@ -783,7 +619,7 @@ struct SettingsView: View {
         modelFetchError = nil
         defer { isFetchingModels = false }
         do {
-            let models = try await appState.deepgramService.fetchModels(apiKey: appState.deepgramAPIKey)
+            let models = try await appState.deepgramService.fetchModels()
             guard !models.isEmpty else {
                 modelFetchError = "Deepgram returned no streaming models."
                 return false
@@ -803,45 +639,6 @@ struct SettingsView: View {
         }
     }
 
-    @MainActor
-    @discardableResult
-    private func fetchLLMModels() async -> Bool {
-        let provider = appState.selectedLLMProvider
-        let apiKey = appState.currentLLMAPIKey
-        isFetchingLLMModels = true
-        llmModelFetchError = nil
-        defer { isFetchingLLMModels = false }
-        do {
-            let models = try await appState.llmService.fetchModels(provider: provider, apiKey: apiKey)
-            // Provider may have changed during the await; ignore the stale result.
-            guard provider == appState.selectedLLMProvider else { return false }
-            guard !models.isEmpty else {
-                llmModelFetchError = "\(provider.displayName) returned no models."
-                return false
-            }
-            switch provider {
-            case .groq:
-                appState.availableGroqModels = models
-                if !models.contains(where: { $0.id == appState.selectedGroqModel }) {
-                    appState.selectedGroqModel = models[0].id
-                }
-            case .openRouter:
-                appState.availableOpenRouterModels = models
-                if !models.contains(where: { $0.id == appState.selectedOpenRouterModel }) {
-                    appState.selectedOpenRouterModel = models[0].id
-                }
-            }
-            return true
-        } catch let error as APIError {
-            guard provider == appState.selectedLLMProvider else { return false }
-            llmModelFetchError = error.userMessage
-            return false
-        } catch {
-            guard provider == appState.selectedLLMProvider else { return false }
-            llmModelFetchError = error.localizedDescription
-            return false
-        }
-    }
 
     private func resetLanguageForCurrentModel() {
         let languages = appState.availableModels
@@ -876,7 +673,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .aiPolish:      return "LLM cleanup applied after transcription"
         case .corrections:   return "Spelling, grammar, code-mix & translation"
         case .focusWords:    return "Exact spellings & spoken text expansions"
-        case .permissions:   return "System access VocalFlow needs to work"
+        case .permissions:   return "System access Zibi needs to work"
         case .about:         return "Version & software updates"
         }
     }
@@ -898,7 +695,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     /// dark-purple ground.
     var chipColor: Color {
         switch self {
-        case .dictation:     return Color(hex: 0x8B5CF6) // violet
+        case .dictation:     return Color(hex: 0xD97706) // honey-amber
         case .transcription: return Color(hex: 0x3B82F6) // blue
         case .aiPolish:      return Color(hex: 0xEC4899) // magenta
         case .corrections:   return Color(hex: 0x10B981) // emerald
@@ -931,7 +728,7 @@ private struct SidebarRow: View {
 
                 Text(section.title)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .white : Color.vlTextSecondary)
+                    .foregroundStyle(isSelected ? Color.vlOnAccent : Color.vlTextSecondary)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
