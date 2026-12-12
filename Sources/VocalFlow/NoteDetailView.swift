@@ -134,7 +134,7 @@ struct NoteDetailView: View {
                 switch tab {
                 case .myNotes:
                     editor(text: binding(\.userNotes, default: ""),
-                           placeholder: "Write notes during the meeting — VocalFlow enhances them with the transcript.")
+                           placeholder: "Write notes during the meeting — Zibi enhances them with the transcript.")
                 case .enhanced:
                     enhancedContent
                 }
@@ -224,7 +224,7 @@ struct NoteDetailView: View {
                 Image(systemName: "sparkles").font(.system(size: 26)).foregroundStyle(Color.vlAccentHover)
                 Text(appState.isLLMConfigured
                      ? "Enhanced notes appear here after the meeting. You can also generate them any time."
-                     : "Pick an AI provider, key and model in Settings → AI Polish to generate notes.")
+                     : "Sign in to Zibi to generate notes.")
                     .font(.system(size: 13))
                     .foregroundStyle(Color.vlTextSecondary)
                     .multilineTextAlignment(.center)
@@ -364,7 +364,6 @@ private struct TranscriptPanel: View {
     let interimMe: String
     let interimThem: String
     let isRecording: Bool
-
     var body: some View {
         let turns = NoteEnhancer.turns(from: segments)
         VStack(alignment: .leading, spacing: 0) {
@@ -396,14 +395,15 @@ private struct TranscriptPanel: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
                             ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
-                                TurnBubble(speaker: turn.speaker, text: turn.text,
+                                TurnBubble(speaker: turn.speaker, label: turn.label, text: turn.text,
                                            time: NoteEnhancer.timestamp(ms: turn.startMs), isInterim: false)
                             }
                             if !interimThem.isEmpty {
-                                TurnBubble(speaker: .them, text: interimThem, time: nil, isInterim: true)
+                                TurnBubble(speaker: .them, label: Speaker.them.displayName,
+                                           text: interimThem, time: nil, isInterim: true)
                             }
                             if !interimMe.isEmpty {
-                                TurnBubble(speaker: .me, text: interimMe, time: nil, isInterim: true)
+                                TurnBubble(speaker: .me, label: Speaker.me.displayName, text: interimMe, time: nil, isInterim: true)
                             }
                             Color.clear.frame(height: 1).id("bottom")
                         }
@@ -423,6 +423,8 @@ private struct TranscriptPanel: View {
 
 private struct TurnBubble: View {
     let speaker: Speaker
+    /// "Priya", "Speaker 2", "Me" or "Them".
+    let label: String
     let text: String
     let time: String?
     let isInterim: Bool
@@ -430,7 +432,11 @@ private struct TurnBubble: View {
     var body: some View {
         VStack(alignment: speaker == .me ? .trailing : .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Text(speaker.displayName).font(.system(size: 10, weight: .semibold))
+                if speaker == .them {
+                    Circle().fill(SpeakerColors.color(for: label)).frame(width: 7, height: 7)
+                }
+                Text(label).font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(speaker == .them ? SpeakerColors.color(for: label) : Color.vlTextSecondary)
                 if let time { Text(time).font(.system(size: 10, design: .monospaced)) }
             }
             .foregroundStyle(Color.vlTextSecondary)
@@ -447,5 +453,19 @@ private struct TurnBubble: View {
                 .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: speaker == .me ? .trailing : .leading)
+    }
+}
+
+/// A steady colour per person, so a busy call is easy to follow.
+enum SpeakerColors {
+    static let palette: [Color] = [
+        Color(hex: 0xFFB800), Color(hex: 0x7DD3FC), Color(hex: 0xF9A8D4), Color(hex: 0x86EFAC),
+        Color(hex: 0xC4B5FD), Color(hex: 0xFDBA74), Color(hex: 0x5EEAD4), Color(hex: 0xFCA5A5),
+    ]
+
+    static func color(for name: String) -> Color {
+        // Stable across launches (String.hashValue isn't).
+        let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fffffff }
+        return palette[sum % palette.count]
     }
 }

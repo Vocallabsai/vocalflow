@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using VocalFlow.Core;
 
 namespace VocalFlow.Services;
 
@@ -8,7 +9,7 @@ namespace VocalFlow.Services;
 /// The Windows analogue of macOS UserDefaults. Keys match the macOS DefaultsKey raw values
 /// so behaviour is identical. Writes are debounced-free (small file, infrequent writes).
 /// </summary>
-public sealed class SettingsStore
+public sealed class SettingsStore : IKeyValueStore
 {
     private static readonly string Dir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VocalFlow");
@@ -68,4 +69,11 @@ public sealed class SettingsStore
     }
 
     public void SetBool(string key, bool value) => SetString(key, value ? "true" : "false");
+
+    /// <summary>The stored flag, or <paramref name="fallback"/> when it was never set.</summary>
+    public bool GetBool(string key, bool fallback)
+    {
+        var raw = GetString(key);
+        return raw == null ? fallback : raw == "true";
+    }
 }

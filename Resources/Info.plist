@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>VocalFlow</string>
 	<key>CFBundleExecutable</key>
 	<string>VocalFlow</string>
 	<key>CFBundleIconFile</key>
@@ -9,7 +13,7 @@
 	<key>CFBundleIdentifier</key>
 	<string>com.vocalflow.app</string>
 	<key>CFBundleName</key>
-	<string>VocalFlow</string>
+	<string>Zibi</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -18,20 +22,27 @@
 	<string>17</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
+	<key>LSHasLocalizedDisplayName</key>
+	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>VocalFlow needs Accessibility access to inject transcribed text.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>VocalFlow needs microphone access to transcribe your speech.</string>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>VocalFlow reads your calendar to show upcoming meetings and name your meeting notes. It never changes your events.</string>
-	<key>NSCalendarsUsageDescription</key>
-	<string>VocalFlow reads your calendar to show upcoming meetings and name your meeting notes. It never changes your events.</string>
+	<string>Zibi needs Accessibility access to inject transcribed text.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>VocalFlow records your Mac's audio during meetings so it can transcribe what the other participants say.</string>
+	<string>Zibi records your Mac's audio during meetings so it can transcribe what the other participants say.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Zibi reads your calendar to show upcoming meetings and name your meeting notes. It never changes your events.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Zibi reads your calendar to show upcoming meetings and name your meeting notes. It never changes your events.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Zibi needs microphone access to transcribe your speech.</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>
@@ -40,5 +51,7 @@
 	<string>sgKFJaVbCUqpJnWvIUSxGuhvrj11ndWuIlgGqNuOXf4=</string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
+	<key>ZibiBackendURL</key>
+	<string>https://superapi.subspace.money</string>
 </dict>
 </plist>

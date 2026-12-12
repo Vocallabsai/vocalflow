@@ -68,7 +68,7 @@ public sealed class UpdaterManager
             {
                 StatusChanged?.Invoke($"You're up to date (v{CurrentVersionString}).");
                 if (userInitiated)
-                    MessageBox.Show($"VocalFlow {CurrentVersionString} is the latest version.",
+                    MessageBox.Show($"Zibi {CurrentVersionString} is the latest version.",
                         "No updates available", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
@@ -95,7 +95,7 @@ public sealed class UpdaterManager
     private void PromptAndApply(UpdateInfo info, string downloadedPath)
     {
         var choice = MessageBox.Show(
-            $"VocalFlow {info.Version} is ready to install (you have {CurrentVersionString}).\n\nRestart now to update?",
+            $"Zibi {info.Version} is ready to install (you have {CurrentVersionString}).\n\nRestart now to update?",
             "Update available", MessageBoxButton.YesNo, MessageBoxImage.Question);
 
         if (choice != MessageBoxResult.Yes)
@@ -113,7 +113,7 @@ public sealed class UpdaterManager
         // Couldn't self-replace (typically a read-only install folder) — offer the manual route.
         StatusChanged?.Invoke("Couldn't update automatically.");
         var open = MessageBox.Show(
-            "VocalFlow couldn't replace itself automatically — this usually means it's running from a read-only folder.\n\nOpen the download page to update manually?",
+            "Zibi couldn't replace itself automatically — this usually means it's running from a read-only folder.\n\nOpen the download page to update manually?",
             "Update", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (open == MessageBoxResult.Yes && !string.IsNullOrEmpty(info.HtmlUrl))
         {

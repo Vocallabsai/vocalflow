@@ -14,4 +14,12 @@ public static class NavProps
 
     public static string GetGlyph(DependencyObject obj) => (string)obj.GetValue(GlyphProperty);
     public static void SetGlyph(DependencyObject obj, string value) => obj.SetValue(GlyphProperty, value);
+
+    /// <summary>The glyph's colour on its chip: white, or the dark on-accent colour on honey chips.</summary>
+    public static readonly DependencyProperty GlyphBrushProperty = DependencyProperty.RegisterAttached(
+        "GlyphBrush", typeof(System.Windows.Media.Brush), typeof(NavProps),
+        new PropertyMetadata(System.Windows.Media.Brushes.White));
+
+    public static System.Windows.Media.Brush GetGlyphBrush(DependencyObject obj) => (System.Windows.Media.Brush)obj.GetValue(GlyphBrushProperty);
+    public static void SetGlyphBrush(DependencyObject obj, System.Windows.Media.Brush value) => obj.SetValue(GlyphBrushProperty, value);
 }

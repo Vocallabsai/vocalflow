@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests for the platform-neutral Core code (sign-in, Zibi server, dictation streams, meeting
+       notes, notes sync). Plain net8.0 so `dotnet test` runs on macOS and Linux as well as Windows:
+       the sources are linked in, not referenced, because the app itself targets net8.0-windows.
+       Linked files must stay free of WPF / WinForms / Win32 types. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+    <RootNamespace>VocalFlow.CoreTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\VocalFlow\Core\AccountManager.cs" Link="Core\AccountManager.cs" />
+    <Compile Include="..\VocalFlow\Core\ApiError.cs" Link="Core\ApiError.cs" />
+    <Compile Include="..\VocalFlow\Core\DeepgramService.cs" Link="Core\DeepgramService.cs" />
+    <Compile Include="..\VocalFlow\Core\DeepgramSocket.cs" Link="Core\DeepgramSocket.cs" />
+    <Compile Include="..\VocalFlow\Core\FocusWordsDictionary.cs" Link="Core\FocusWordsDictionary.cs" />
+    <Compile Include="..\VocalFlow\Core\LlmService.cs" Link="Core\LlmService.cs" />
+    <Compile Include="..\VocalFlow\Core\LocalNotesDatabase.cs" Link="Core\LocalNotesDatabase.cs" />
+    <Compile Include="..\VocalFlow\Core\MarkdownBlocks.cs" Link="Core\MarkdownBlocks.cs" />
+    <Compile Include="..\VocalFlow\Core\MeetingTranscriber.cs" Link="Core\MeetingTranscriber.cs" />
+    <Compile Include="..\VocalFlow\Core\Models.cs" Link="Core\Models.cs" />
+    <Compile Include="..\VocalFlow\Core\NoteEnhancer.cs" Link="Core\NoteEnhancer.cs" />
+    <Compile Include="..\VocalFlow\Core\NoteModels.cs" Link="Core\NoteModels.cs" />
+    <Compile Include="..\VocalFlow\Core\NotesStore.cs" Link="Core\NotesStore.cs" />
+    <Compile Include="..\VocalFlow\Core\PcmConverter.cs" Link="Core\PcmConverter.cs" />
+    <Compile Include="..\VocalFlow\Core\PhoneCountries.cs" Link="Core\PhoneCountries.cs" />
+    <Compile Include="..\VocalFlow\Core\Storage.cs" Link="Core\Storage.cs" />
+    <Compile Include="..\VocalFlow\Core\SubspaceAuthService.cs" Link="Core\SubspaceAuthService.cs" />
+    <Compile Include="..\VocalFlow\Core\TypeOverDetector.cs" Link="Core\TypeOverDetector.cs" />
+    <Compile Include="..\VocalFlow\Core\ZibiBackend.cs" Link="Core\ZibiBackend.cs" />
+    <Compile Include="..\VocalFlow\Core\ZibiNotesSync.cs" Link="Core\ZibiNotesSync.cs" />
+    <!-- The original Windows test project's cases, so they run here too. -->
+    <Compile Include="..\VocalFlow.Tests\TypeOverDetectorTests.cs" Link="TypeOverDetectorTests.cs" />
+  </ItemGroup>
+
+</Project>

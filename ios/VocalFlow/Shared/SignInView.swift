@@ -1,0 +1,375 @@
+import Combine
+import SwiftUI
+
+// iOS copy of Sources/VocalFlow/SignInView.swift. `SignInModel` is unchanged; the view is laid out
+// for iPhone (number pad, one-time-code autofill, full-width buttons).
+//
+// Phone sign-in, step for step the JetMail / EazyReach sign-in (JetMail: components/login-form.tsx):
+// phone with a calling-code picker → the 6-digit code (resend after 30 seconds) → signed in.
+
+@MainActor
+final class SignInModel: ObservableObject {
+    enum Step { case phone, otp }
+
+    static let resendAfter = 30
+    static let codeLength = 6
+
+    @Published var step: Step = .phone
+    @Published var status = ""
+
+    // Phone
+    @Published var iso = PhoneCountries.defaultISO
+    @Published var digits = ""
+    @Published var submitted = false
+    @Published var sendError: String?
+    @Published var sending = false
+
+    // Code
+    @Published var code = ""
+    @Published var codeError: String?
+    @Published var verifying = false
+    @Published var verified = false
+    @Published var resending = false
+    @Published var secondsLeft = 0
+
+    let captcha = CapCaptcha()
+    private let account: AccountManager
+    private var countdown: Timer?
+
+    init(account: AccountManager) {
+        self.account = account
+    }
+
+    var country: PhoneCountry { PhoneCountries.country(iso: iso) }
+    var phone: String { PhoneCountries.e164(digits, country) }
+    var phoneValid: Bool { PhoneCountries.check(digits, country, submitting: true).valid }
+    var phoneError: String? { PhoneCountries.check(digits, country, submitting: submitted).error }
+    var codeComplete: Bool { code.count == Self.codeLength }
+
+    func onAppear() {
+        captcha.prepare() // solved in the background while the number is typed
+    }
+
+    func setDigits(_ raw: String) {
+        digits = PhoneCountries.sanitizeInput(raw, country)
+        sendError = nil
+    }
+
+    func setCountry(_ newISO: String) {
+        iso = newISO
+        digits = PhoneCountries.sanitizeInput(digits, country)
+        sendError = nil
+    }
+
+    func setCode(_ raw: String) {
+        let clean = PhoneCountries.sanitizeCode(raw, length: Self.codeLength)
+        guard clean != code else { return }
+        code = clean
+        codeError = nil
+        if codeComplete { Task { await verify() } }
+    }
+
+    // MARK: - Steps
+
+    func submitPhone() async {
+        submitted = true
+        sendError = nil
+        guard phoneValid, !sending else { return }
+        sending = true
+        let error = await send()
+        sending = false
+        if let error {
+            sendError = error
+            return
+        }
+        code = ""
+        codeError = nil
+        step = .otp
+    }
+
+    /// nil when the code went out, else what to show.
+    private func send() async -> String? {
+        do {
+            let token = try await captcha.token()
+            try await account.auth.sendOtp(phone: phone, captchaToken: token)
+        } catch {
+            return error.localizedDescription
+        }
+        startCountdown()
+        status = "Verification code sent to \(PhoneCountries.masked(digits, country))."
+        return nil
+    }
+
+    func verify() async {
+        guard codeComplete, !verifying, !verified else { return }
+        verifying = true
+        codeError = nil
+        do {
+            let session = try await account.auth.verifyOtp(phone: phone, otp: code)
+            verifying = false
+            verified = true
+            status = "Verified. Signing you in…"
+            // The short pause only shows "Verified".
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            account.completeSignIn(session)
+        } catch {
+            verifying = false
+            codeError = error.localizedDescription
+            code = ""
+        }
+    }
+
+    func resend() async {
+        guard !resending else { return }
+        resending = true
+        codeError = nil
+        code = ""
+        let error = await send()
+        resending = false
+        if let error { codeError = error }
+    }
+
+    func back() {
+        step = .phone
+        code = ""
+        codeError = nil
+        status = ""
+    }
+
+    private func startCountdown() {
+        secondsLeft = Self.resendAfter
+        countdown?.invalidate()
+        countdown = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+            Task { @MainActor in
+                guard let self else { timer.invalidate(); return }
+                self.secondsLeft = max(0, self.secondsLeft - 1)
+                if self.secondsLeft == 0 { timer.invalidate() }
+            }
+        }
+    }
+}
+
+struct SignInView: View {
+    @ObservedObject var account: AccountManager
+    @StateObject private var model: SignInModel
+    @FocusState private var focus: Field?
+
+    private enum Field { case phone, code }
+
+    init(account: AccountManager) {
+        self.account = account
+        _model = StateObject(wrappedValue: SignInModel(account: account))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(model.step == .phone ? "SIGN IN" : "VERIFY")
+                .font(.system(size: 12, weight: .semibold))
+                .tracking(1.6)
+                .foregroundStyle(Color.vlTextSecondary)
+            Text(model.step == .phone ? "Sign in to Zibi." : "Check your phone.")
+                .font(.system(size: 32, weight: .regular, design: .serif))
+                .foregroundStyle(Color.vlTextPrimary)
+                .padding(.top, 8)
+            Text(model.step == .phone ? "Sign in with your phone number." : "Enter the 6-digit code we just sent you.")
+                .font(.system(size: 15))
+                .foregroundStyle(Color.vlTextSecondary)
+                .padding(.top, 4)
+            if let reason = account.signedOutReason, model.step == .phone {
+                Text(reason).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.vlError).padding(.top, 10)
+            }
+            if !model.status.isEmpty {
+                Text(model.status)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(model.verified ? Color.vlSuccess : Color.vlTextSecondary)
+                    .padding(.top, 10)
+            }
+
+            Group {
+                switch model.step {
+                case .phone: phoneStep
+                case .otp:   codeStep
+                }
+            }
+            .padding(.top, 22)
+        }
+        .frame(maxWidth: 460, alignment: .leading)
+        // The captcha's web view must stay in the window (1×1, not hidden) or WebKit throttles it.
+        .background(alignment: .topLeading) {
+            CapCaptchaHost(captcha: model.captcha)
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .onAppear {
+            model.onAppear()
+            focus = .phone
+        }
+        .onChange(of: model.step) { _, step in
+            focus = step == .phone ? .phone : .code
+        }
+        .onChange(of: model.codeError) { _, error in
+            if error != nil { focus = .code }
+        }
+    }
+
+    // MARK: - Phone
+
+    private var phoneStep: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            fieldLabel("Phone number")
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(PhoneCountries.all) { c in
+                        Button("\(c.flag)  \(c.name)  +\(c.dial)") { model.setCountry(c.iso) }
+                    }
+                } label: {
+                    Text("\(model.country.flag) +\(model.country.dial)")
+                        .font(.system(size: 17).monospacedDigit())
+                        .foregroundStyle(Color.vlTextPrimary)
+                        .padding(.horizontal, 12)
+                        .frame(height: 50)
+                        .vlControlSurface()
+                }
+                .disabled(model.sending)
+                .accessibilityLabel("Country calling code, \(model.country.name) +\(model.country.dial)")
+
+                TextField(model.country.example, text: Binding(get: { model.digits }, set: { model.setDigits($0) }))
+                    .keyboardType(.numberPad)
+                    .textContentType(.telephoneNumber)
+                    .font(.system(size: 18).monospacedDigit())
+                    .foregroundStyle(Color.vlTextPrimary)
+                    .focused($focus, equals: .phone)
+                    .padding(.horizontal, 12)
+                    .frame(height: 50)
+                    .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11)
+                        .stroke(model.phoneError != nil ? Color.vlError : Color.vlControlBorder, lineWidth: 1))
+                    .disabled(model.sending)
+                    .onSubmit { Task { await model.submitPhone() } }
+            }
+            fieldError(model.phoneError ?? model.sendError)
+            PrimaryWideButton(title: "Continue", loadingTitle: "Sending code…", loading: model.sending) {
+                Task { await model.submitPhone() }
+            }
+            .disabled(!model.phoneValid)
+            .padding(.top, 8)
+        }
+    }
+
+    // MARK: - Code
+
+    private var codeStep: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                fieldLabel("Verification code")
+                Spacer()
+                Button("Change number") { model.back() }
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.vlTextSecondary)
+                    .disabled(model.verifying)
+            }
+            TextField("••••••", text: Binding(get: { model.code }, set: { model.setCode($0) }))
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .font(.system(size: 28, weight: .semibold, design: .monospaced))
+                .tracking(12)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Color.vlTextPrimary)
+                .focused($focus, equals: .code)
+                .frame(height: 58)
+                .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11)
+                    .stroke(model.codeError != nil ? Color.vlError : Color.vlControlBorder, lineWidth: 1))
+                .disabled(model.verifying || model.verified)
+                .accessibilityLabel("Verification code, 6 digits")
+            fieldError(model.codeError)
+            PrimaryWideButton(title: model.verified ? "Verified" : "Verify and continue",
+                              loadingTitle: "Verifying…", loading: model.verifying,
+                              systemImage: model.verified ? "checkmark" : "arrow.right") {
+                Task { await model.verify() }
+            }
+            .disabled(!model.codeComplete || model.verified)
+            .padding(.top, 8)
+
+            HStack {
+                Button {
+                    model.back()
+                } label: {
+                    Label("Back", systemImage: "arrow.left").font(.system(size: 14, weight: .medium))
+                }
+                .foregroundStyle(Color.vlTextSecondary)
+                .disabled(model.verifying || model.verified)
+                Spacer()
+                if model.secondsLeft > 0 {
+                    Text(String(format: "Resend in %d:%02d", model.secondsLeft / 60, model.secondsLeft % 60))
+                        .font(.system(size: 14).monospacedDigit())
+                        .foregroundStyle(Color.vlTextSecondary)
+                } else {
+                    Button {
+                        Task { await model.resend() }
+                    } label: {
+                        Label(model.resending ? "Sending…" : "Resend code", systemImage: "arrow.clockwise")
+                            .font(.system(size: 14, weight: .medium))
+                    }
+                    .foregroundStyle(Color.vlTextPrimary)
+                    .disabled(model.resending || model.verifying || model.verified)
+                }
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    // MARK: - Bits
+
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 12, weight: .semibold))
+            .tracking(1.2)
+            .foregroundStyle(Color.vlTextSecondary)
+    }
+
+    @ViewBuilder
+    private func fieldError(_ message: String?) -> some View {
+        if let message {
+            Text(message)
+                .font(.system(size: 14))
+                .foregroundStyle(Color.vlError)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Full-width accent button with a spinner while busy (JetMail's PrimaryButton).
+struct PrimaryWideButton: View {
+    let title: String
+    let loadingTitle: String
+    let loading: Bool
+    var systemImage = "arrow.right"
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if loading {
+                    ProgressView().tint(Color.vlOnAccent)
+                    Text(loadingTitle)
+                } else {
+                    Text(title)
+                    Image(systemName: systemImage).font(.system(size: 14, weight: .semibold))
+                }
+            }
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Color.vlOnAccent)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(LinearGradient.vlAccent, in: RoundedRectangle(cornerRadius: 14))
+            .opacity(isEnabled || loading ? 1 : 0.45)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+    }
+}

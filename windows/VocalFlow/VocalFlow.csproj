@@ -8,8 +8,14 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The bee icon, packed from the Mac app's Resources/AppIcon.iconset by scripts/make-ico.py. -->
+    <ApplicationIcon>Assets\zibi.ico</ApplicationIcon>
+    <!-- The exe, namespaces and %APPDATA%\VocalFlow stay "VocalFlow" so existing installs, saved
+         keys and updates keep working; users see "Zibi" (Product / file description). -->
     <AssemblyName>VocalFlow</AssemblyName>
     <RootNamespace>VocalFlow</RootNamespace>
+    <Product>Zibi</Product>
+    <AssemblyTitle>Zibi</AssemblyTitle>
     <Version>1.3.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
@@ -17,6 +23,15 @@
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <!-- Hosts the Cap captcha the phone sign-in needs (the same widget the Mac runs in WebKit). -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
+    <!-- Meeting notes: %APPDATA%\VocalFlow\notes.sqlite, same schema as the Mac. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Window and tray icons are read from the same .ico at runtime. -->
+    <Resource Include="Assets\zibi.ico" />
   </ItemGroup>
 
   <!-- TypeOverWatcher reads/observes the focused text field via System.Windows.Automation (the

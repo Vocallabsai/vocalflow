@@ -109,6 +109,9 @@ lipo -create \
 
 cp "Resources/Info.plist"   "${CONTENTS}/Info.plist"
 cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
+# Localized display name ("Zibi") for Finder / Dock / Launchpad.
+cp -R "Resources/en.lproj" "${RESOURCES_DIR}/en.lproj"
+# The "who said what" Chrome extension, offered from Settings → Preferences.
 
 # Embed Sparkle.framework (universal). The executable finds it via the
 # @executable_path/../Frameworks rpath baked in at link time.

@@ -23,7 +23,9 @@ struct AppSettingsView: View {
     @ObservedObject var calendar: CalendarService
     let notifier: MeetingNotifier?
     @ObservedObject var router: MainWindowRouter
+    @ObservedObject var account: AccountManager
     let page: AppSettingsPage
+    @State private var confirmLogout = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -31,7 +33,7 @@ struct AppSettingsView: View {
             Group {
                 switch page {
                 case .preferences:   PreferencesPage(appState: appState, recorderSupportsSystemAudio: systemAudioSupported)
-                case .profile:       ProfilePage(appState: appState, store: store)
+                case .profile:       ProfilePage(appState: appState, store: store, account: account)
                 case .calendar:      CalendarSettingsPage(appState: appState, calendar: calendar)
                 case .notifications: NotificationsSettingsPage(appState: appState, notifier: notifier)
                 case .voice(let section):
@@ -82,7 +84,24 @@ struct AppSettingsView: View {
             item("About", "info.circle", .voice(.about))
 
             Spacer(minLength: 8)
+
+            if account.isSignedIn {
+                Button { confirmLogout = true } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 12)).frame(width: 16)
+                        Text("Log out").font(.system(size: 13))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Color.vlError)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .overlay(alignment: .top) { Rectangle().fill(Color.vlCardBorder).frame(height: 1).offset(y: -6) }
+            }
         }
+        .logoutConfirmation(isPresented: $confirmLogout, account: account)
         .padding(.horizontal, 10)
         .padding(.top, 46)
         .padding(.bottom, 14)
@@ -98,7 +117,7 @@ struct AppSettingsView: View {
                 Circle().fill(LinearGradient.vlAccent)
                 Text(initials)
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.vlOnAccent)
             }
             .frame(width: 48, height: 48)
             Text(appState.profileName.isEmpty ? "Your profile" : appState.profileName)
@@ -118,7 +137,7 @@ struct AppSettingsView: View {
     private var initials: String {
         let parts = appState.profileName.split(separator: " ").prefix(2)
         let letters = parts.compactMap(\.first).map { String($0).uppercased() }.joined()
-        return letters.isEmpty ? "VF" : letters
+        return letters.isEmpty ? "Z" : letters
     }
 
     private var profileSubtitle: String {
@@ -169,7 +188,7 @@ private struct SettingsPageScaffold<Content: View>: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
-                        .font(.system(size: 28, weight: .semibold))
+                        .font(.system(size: 34, weight: .regular, design: .serif))
                         .foregroundStyle(Color.vlTextPrimary)
                     if let subtitle {
                         Text(subtitle)
@@ -293,13 +312,13 @@ private struct PreferencesPage: View {
                     Toggle("", isOn: $appState.liveMeetingIndicator).labelsHidden()
                 }
                 DashedDivider()
-                SettingsRow(icon: "power", title: "Open VocalFlow when you log in",
-                            subtitle: loginMessage ?? "VocalFlow starts automatically when you log in") {
+                SettingsRow(icon: "power", title: "Open Zibi when you log in",
+                            subtitle: loginMessage ?? "Zibi starts automatically when you log in") {
                     Toggle("", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin)).labelsHidden()
                 }
                 DashedDivider()
                 SettingsRow(icon: "macwindow", title: "Open notes window at launch",
-                            subtitle: "Otherwise VocalFlow starts quietly in the menu bar") {
+                            subtitle: "Otherwise Zibi starts quietly in the menu bar") {
                     Toggle("", isOn: $appState.openNotesAtLaunch).labelsHidden()
                 }
             }
@@ -316,6 +335,11 @@ private struct PreferencesPage: View {
                 SettingsRow(icon: "sparkles", title: "Write notes automatically",
                             subtitle: "Generate AI notes as soon as a meeting stops (uses Settings → AI Polish)") {
                     Toggle("", isOn: $appState.autoGenerateNotes).labelsHidden()
+                }
+                DashedDivider()
+                SettingsRow(icon: "icloud.and.arrow.up", title: "Send AI notes to your account",
+                            subtitle: "Each meeting's title and AI notes go to your account, so Oplo can read them. Transcripts and audio stay on this Mac.") {
+                    Toggle("", isOn: $appState.syncNotesToAccount).labelsHidden()
                 }
             }
 
@@ -337,7 +361,7 @@ private struct PreferencesPage: View {
                 try SMAppService.mainApp.unregister()
             }
             loginMessage = SMAppService.mainApp.status == .requiresApproval
-                ? "Approve VocalFlow in System Settings → General → Login Items"
+                ? "Approve Zibi in System Settings → General → Login Items"
                 : nil
         } catch {
             loginMessage = "Couldn't change this: \(error.localizedDescription)"
@@ -351,13 +375,30 @@ private struct PreferencesPage: View {
 private struct ProfilePage: View {
     @ObservedObject var appState: AppState
     @ObservedObject var store: NotesStore
+    @ObservedObject var account: AccountManager
     @State private var exportStatus: String?
     @State private var isExporting = false
     @State private var confirmDelete = false
+    @State private var confirmLogout = false
 
     var body: some View {
         SettingsPageScaffold(title: "Profile",
-                             subtitle: "VocalFlow writes better notes knowing a little about you. Used only when writing your notes and answering your questions.") {
+                             subtitle: "Your Zibi account, and a little about you so Zibi writes better notes.") {
+            if let session = account.session {
+                SettingsGroup(title: "Account") {
+                    SettingsRow(icon: "person.crop.circle", title: session.name ?? "Your account",
+                                subtitle: PhoneCountries.displayE164(session.phone)) {
+                        Button("Log out") { confirmLogout = true }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.vlError)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.vlError.opacity(0.6), lineWidth: 1))
+                    }
+                }
+            }
+
             SettingsGroup(title: "About you") {
                 SettingsRow(title: "Full name") {
                     SettingsTextField(placeholder: "Your name", text: $appState.profileName)
@@ -377,7 +418,7 @@ private struct ProfilePage: View {
                     Text("Company description")
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(Color.vlTextPrimary)
-                    Text("VocalFlow takes this into account when summarizing your meetings")
+                    Text("Zibi takes this into account when summarizing your meetings")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.vlTextSecondary)
                     TextEditor(text: $appState.profileCompanyAbout)
@@ -414,6 +455,9 @@ private struct ProfilePage: View {
                 }
             }
         }
+        // Shows the truth when the page opens: a session that ended elsewhere signs out here.
+        .task { await account.ensureFreshToken() }
+        .logoutConfirmation(isPresented: $confirmLogout, account: account)
         .alert("Delete all \(store.notes.count) notes?", isPresented: $confirmDelete) {
             Button("Delete everything", role: .destructive) {
                 Task { await store.deleteEverything() }
@@ -430,9 +474,9 @@ private struct ProfilePage: View {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
-        panel.message = "Choose a folder for your VocalFlow notes"
+        panel.message = "Choose a folder for your Zibi notes"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
-        let destination = folder.appendingPathComponent("VocalFlow Notes", isDirectory: true)
+        let destination = folder.appendingPathComponent("Zibi Notes", isDirectory: true)
         isExporting = true
         Task {
             do {
@@ -447,6 +491,18 @@ private struct ProfilePage: View {
     }
 }
 
+private extension View {
+    /// "Log out of Zibi?" — logging out goes back to the landing page; notes stay on the Mac.
+    func logoutConfirmation(isPresented: Binding<Bool>, account: AccountManager) -> some View {
+        alert("Log out of Zibi?", isPresented: isPresented) {
+            Button("Log out", role: .destructive) { account.signOut() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You'll need your phone number and a code to sign in again. Your notes stay on this Mac.")
+        }
+    }
+}
+
 // MARK: - Calendar
 
 private struct CalendarSettingsPage: View {
@@ -455,7 +511,7 @@ private struct CalendarSettingsPage: View {
 
     var body: some View {
         SettingsPageScaffold(title: "Calendar",
-                             subtitle: "VocalFlow reads your Mac's Calendar to show what's coming up and name your notes.") {
+                             subtitle: "Zibi reads your Mac's Calendar to show what's coming up and name your notes.") {
             SettingsGroup(title: "Display") {
                 SettingsRow(icon: "calendar.badge.clock", title: "Show upcoming meetings",
                             subtitle: "Show “Coming up” with your next meetings on Home") {
@@ -474,8 +530,8 @@ private struct CalendarSettingsPage: View {
             SettingsGroup(title: "Permissions") {
                 SettingsRow(icon: "calendar", title: "Calendar access",
                             subtitle: calendar.isAuthorized
-                                ? "VocalFlow can read your events (it never changes them)"
-                                : "Allow VocalFlow to read your calendar events") {
+                                ? "Zibi can read your events (it never changes them)"
+                                : "Allow Zibi to read your calendar events") {
                     if calendar.isAuthorized {
                         Label("Allowed", systemImage: "checkmark")
                             .font(.system(size: 12))
@@ -618,9 +674,9 @@ private struct NotificationsSettingsPage: View {
 
     private var permissionText: String {
         switch permission {
-        case .authorized, .provisional: return "VocalFlow can show meeting notifications"
-        case .denied: return "Notifications are off for VocalFlow — turn them on in System Settings"
-        default: return "Allow notifications so VocalFlow can remind you to take notes"
+        case .authorized, .provisional: return "Zibi can show meeting notifications"
+        case .denied: return "Notifications are off for Zibi — turn them on in System Settings"
+        default: return "Allow notifications so Zibi can remind you to take notes"
         }
     }
 

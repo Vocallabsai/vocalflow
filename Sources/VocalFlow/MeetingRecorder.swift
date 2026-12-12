@@ -26,7 +26,6 @@ final class MeetingRecorder: ObservableObject {
     /// Notes currently being enhanced by the LLM (drives spinners).
     @Published private(set) var enhancingNoteIDs: Set<UUID> = []
     @Published var lastError: String?
-
     /// System audio needs the Core Audio tap API (macOS 14.2+). Older systems record the mic only.
     var systemAudioSupported: Bool {
         if #available(macOS 14.2, *) { return true }
@@ -56,8 +55,8 @@ final class MeetingRecorder: ObservableObject {
 
     func start(noteID: UUID) async {
         guard state == .idle else { return }
-        guard !appState.deepgramAPIKey.isEmpty else {
-            lastError = "Add your Deepgram API key in Settings → Transcription first."
+        guard ZibiBackend.shared.isSignedIn else {
+            lastError = "Sign in to Zibi to record meetings."
             return
         }
         guard var note = store.note(id: noteID) else { return }
@@ -99,7 +98,6 @@ final class MeetingRecorder: ObservableObject {
         await store.saveNow(note)
 
         let options = MeetingTranscriber.Options(
-            apiKey: appState.deepgramAPIKey,
             model: appState.selectedModel,
             language: appState.selectedLanguage,
             keyterms: appState.focusWordTerms
@@ -118,7 +116,9 @@ final class MeetingRecorder: ObservableObject {
         }
 
         if #available(macOS 14.2, *), appState.captureSystemAudio {
-            let them = makeStream(label: "them", speaker: .them, options: options, noteID: noteID)
+            var themOptions = options
+            themOptions.diarize = true // many people on one stream: tell their voices apart
+            let them = makeStream(label: "them", speaker: .them, options: themOptions, noteID: noteID)
             them.start(sessionStart: sessionStart)
             themStream = them
             let capture = SystemAudioCapture()
@@ -188,7 +188,7 @@ final class MeetingRecorder: ObservableObject {
     /// previous enhanced notes; renames the note if it still has the default title.
     func enhance(noteID: UUID) async {
         guard appState.isLLMConfigured else {
-            lastError = "Choose an AI provider, key and model in Settings → AI Polish to generate notes."
+            lastError = "Sign in to Zibi to generate notes."
             return
         }
         guard !enhancingNoteIDs.contains(noteID), let note = store.note(id: noteID) else { return }
@@ -229,12 +229,13 @@ final class MeetingRecorder: ObservableObject {
             case .them: self.interimThem = text
             }
         }
-        stream.onFinal = { [weak self] text, start, end in
+        stream.onFinal = { [weak self] text, start, end, voice in
             guard let self, self.activeNoteID == noteID else { return }
             let segment = TranscriptSegment(
                 id: UUID(), noteID: noteID, speaker: speaker, text: text,
                 startMs: self.sessionOffsetMs + Int(start * 1000),
-                endMs: self.sessionOffsetMs + Int(end * 1000)
+                endMs: self.sessionOffsetMs + Int(end * 1000),
+                speakerName: speaker == .them ? voice.map { "Speaker \($0 + 1)" } : nil
             )
             // Keep the list ordered: the two streams' finals can arrive slightly out of order.
             if let index = self.segments.lastIndex(where: { $0.startMs <= segment.startMs }) {

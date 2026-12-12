@@ -227,7 +227,7 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
             guard fireIn > 1, fireIn < 24 * 60 * 60 else { continue }
             let content = UNMutableNotificationContent()
             content.title = meeting.title
-            content.body = "Starts in 1 minute — take notes with VocalFlow"
+            content.body = "Starts in 1 minute — take notes with Zibi"
             content.sound = .default
             content.categoryIdentifier = NotificationID.category
             content.userInfo = ["eventID": meeting.id, "title": meeting.title]

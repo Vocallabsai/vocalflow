@@ -12,8 +12,9 @@ private let mtLogger = Logger(subsystem: "com.vocalflow.app", category: "meeting
 /// transparently reconnects if the socket drops mid-meeting.
 final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
     struct Options {
-        var apiKey: String
         var model: String
+        /// Ask Deepgram to tell voices apart (the other side of a call: many people, one stream).
+        var diarize: Bool = false
         var language: String
         var keyterms: [String]
     }
@@ -21,8 +22,9 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
     let label: String
     /// Latest interim (not yet final) text for the current utterance. Main queue.
     var onInterim: ((String) -> Void)?
-    /// A finalized utterance with start/end seconds since `sessionStart`. Main queue.
-    var onFinal: ((_ text: String, _ start: Double, _ end: Double) -> Void)?
+    /// A finalized utterance with start/end seconds since `sessionStart`, and Deepgram's
+    /// speaker number when diarizing (0-based, per connection). Main queue.
+    var onFinal: ((_ text: String, _ start: Double, _ end: Double, _ speaker: Int?) -> Void)?
     /// Connection problems worth surfacing in the UI. Main queue.
     var onError: ((String) -> Void)?
 
@@ -48,12 +50,14 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
     private var reconnectAttempts = 0
     private var reconnectPending = false
 
-    private static let listenURL = URL(staticString: "wss://api.deepgram.com/v1/listen")
     private static let maxKeyterms = 100
+    /// Zibi's server: it holds the Deepgram key and passes the socket through to Deepgram.
+    private let backend: ZibiBackend
 
-    init(label: String, options: Options) {
+    init(label: String, options: Options, backend: ZibiBackend = .shared) {
         self.label = label
         self.options = options
+        self.backend = backend
         super.init()
         urlSession = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
     }
@@ -141,8 +145,24 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
 
     // MARK: - Connection
 
+    /// (Re)connects through Zibi's server with a fresh login token — a meeting outlives one
+    /// token, so every reconnect asks for it again. Audio keeps buffering meanwhile.
     private func connect() {
-        guard var components = URLComponents(url: Self.listenURL, resolvingAgainstBaseURL: false) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            guard let token = await self.backend.token() else {
+                mtLogger.error("[\(self.label, privacy: .public)] no login token; not connecting")
+                DispatchQueue.main.async { [weak self] in self?.onError?("Sign in to Zibi to transcribe meetings.") }
+                return
+            }
+            // The meeting may have ended while the token was fetched.
+            guard self.isActive, !self.isFinishing else { return }
+            self.openSocket(token: token)
+        }
+    }
+
+    private func openSocket(token: String) {
+        guard var components = URLComponents(url: backend.listenURL, resolvingAgainstBaseURL: false) else { return }
         var items = [
             URLQueryItem(name: "encoding", value: "linear16"),
             URLQueryItem(name: "sample_rate", value: "16000"),
@@ -155,6 +175,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
             // Finalize after 500 ms of silence → roughly sentence-sized segments.
             URLQueryItem(name: "endpointing", value: "500"),
         ]
+        if options.diarize { items.append(URLQueryItem(name: "diarize", value: "true")) }
         // Same gate as DeepgramService: keyterms are only confirmed on Nova-3 + English.
         if options.model.hasPrefix("nova-3") && options.language.hasPrefix("en") {
             for term in options.keyterms.prefix(Self.maxKeyterms) {
@@ -166,7 +187,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         guard let url = components.url else { return }
 
         var request = URLRequest(url: url)
-        request.setValue("Token \(options.apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 30
 
         let newTask = urlSession.webSocketTask(with: request)
@@ -223,6 +244,13 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         }
     }
 
+    /// The speaker who said most of the words (diarization), or nil when Deepgram gave none.
+    static func mainSpeaker(_ words: [LiveMessage.Word]) -> Int? {
+        var counts: [Int: Int] = [:]
+        for word in words { if let speaker = word.speaker { counts[speaker, default: 0] += 1 } }
+        return counts.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }?.key
+    }
+
     private func handle(_ json: String) {
         guard let data = json.data(using: .utf8),
               let message = try? JSONDecoder().decode(LiveMessage.self, from: data),
@@ -233,9 +261,10 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         if message.isFinal == true {
             let start = connectionOffset + (message.start ?? 0)
             let end = start + (message.duration ?? 0)
+            let speaker = Self.mainSpeaker(message.channel?.alternatives?.first?.words ?? [])
             DispatchQueue.main.async { [weak self] in
                 self?.onInterim?("")
-                if !transcript.isEmpty { self?.onFinal?(transcript, start, end) }
+                if !transcript.isEmpty { self?.onFinal?(transcript, start, end, speaker) }
             }
         } else {
             DispatchQueue.main.async { [weak self] in self?.onInterim?(transcript) }
@@ -301,7 +330,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
             isActive = false
             stopKeepAlive()
             DispatchQueue.main.async { [weak self] in
-                self?.onError?("Deepgram rejected the API key. Check Settings → Transcription.")
+                self?.onError?("Zibi's transcription server rejected the session. Please sign in again.")
             }
             return
         }
@@ -310,7 +339,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
     }
 }
 
-private struct LiveMessage: Decodable {
+struct LiveMessage: Decodable {
     let type: String?
     let channel: Channel?
     let isFinal: Bool?
@@ -318,7 +347,8 @@ private struct LiveMessage: Decodable {
     let duration: Double?
 
     struct Channel: Decodable { let alternatives: [Alternative]? }
-    struct Alternative: Decodable { let transcript: String? }
+    struct Alternative: Decodable { let transcript: String?; let words: [Word]? }
+    struct Word: Decodable { let speaker: Int? }
 
     enum CodingKeys: String, CodingKey {
         case type, channel, start, duration

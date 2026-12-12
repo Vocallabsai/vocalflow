@@ -16,13 +16,13 @@
             <Setter Property="Height" Value="6" />
             <Setter Property="RadiusX" Value="2" />
             <Setter Property="RadiusY" Value="2" />
-            <Setter Property="Fill" Value="{StaticResource AccentHoverBrush}" />
+            <Setter Property="Fill" Value="{StaticResource AccentBrush}" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
     </Window.Resources>
 
-    <Border CornerRadius="20" Padding="18,10" Background="#EC0C0714"
-            BorderBrush="#808400FF" BorderThickness="1">
+    <Border CornerRadius="20" Padding="18,10" Background="#EC12100B"
+            BorderBrush="#80FFB800" BorderThickness="1">
         <StackPanel Orientation="Horizontal">
             <StackPanel x:Name="Bars" Orientation="Horizontal" VerticalAlignment="Center">
                 <Rectangle x:Name="Bar1" Style="{StaticResource BarStyle}" Margin="0,0,5,0" />
@@ -33,7 +33,7 @@
             <TextBlock x:Name="TranscriptText"
                        Margin="10,0,0,0"
                        VerticalAlignment="Center"
-                       Foreground="White"
+                       Foreground="{StaticResource TextPrimaryBrush}"
                        FontSize="13"
                        MaxWidth="360"
                        TextTrimming="WordEllipsis"

@@ -41,7 +41,7 @@ final class SystemAudioCapture {
         // 1. A private, non-muting tap of all system output, mixed down to mono.
         let description = CATapDescription(monoGlobalTapButExcludeProcesses: [])
         description.uuid = UUID()
-        description.name = "VocalFlow Meeting Tap"
+        description.name = "Zibi Meeting Tap"
         description.isPrivate = true
         description.muteBehavior = .unmuted
         var newTap = AudioObjectID(kAudioObjectUnknown)
@@ -52,7 +52,7 @@ final class SystemAudioCapture {
         //    The default output device is the clock source.
         let outputUID = try Self.defaultOutputDeviceUID()
         let aggregate: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "VocalFlow Meeting Capture",
+            kAudioAggregateDeviceNameKey: "Zibi Meeting Capture",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,

@@ -8,67 +8,82 @@ using System.Text.RegularExpressions;
 namespace VocalFlow.Core;
 
 /// <summary>
-/// Calls Groq/OpenRouter OpenAI-compatible chat completions to post-process a transcript,
-/// and lists available models. Port of the macOS LlmService.
+/// The post-processing steps to apply to a transcript. Null/empty fields are disabled.
+/// </summary>
+public sealed class LlmProcessingOptions
+{
+    public string? CodeMix { get; init; }        // null = disabled; value = mix type e.g. "Hinglish"
+    public bool FixSpelling { get; init; }
+    public bool FixGrammar { get; init; }
+    public string? TargetLanguage { get; init; } // null = disabled; value = e.g. "French"
+    public string? CustomPrompt { get; init; }   // null/empty = disabled
+
+    // Note: the focus-words dictionary is intentionally NOT an LLM step. It's applied
+    // deterministically in code (see FocusWordsDictionary) after any LLM processing, so a
+    // dictionary-only config does not trigger an LLM call.
+
+    public bool HasAnyStep
+    {
+        get
+        {
+            if (CodeMix != null || FixSpelling || FixGrammar || TargetLanguage != null) return true;
+            return !string.IsNullOrWhiteSpace(CustomPrompt);
+        }
+    }
+}
+
+/// <summary>One chat message for <see cref="LlmService.ChatAsync"/>.</summary>
+public sealed record ChatMessage(
+    [property: JsonPropertyName("role")] string Role,
+    [property: JsonPropertyName("content")] string Content);
+
+/// <summary>
+/// AI Polish and meeting notes. Every call goes to Zibi's server (<c>/zibi/polish</c>), which answers
+/// with DeepSeek on OpenRouter; the app sends the user's login token, never an API key or a model.
+/// Port of the macOS LLMService.
 /// </summary>
 public sealed class LlmService
 {
-    private static readonly HttpClient ModelsHttp = new();
+    private static readonly HttpClient SharedHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
 
-    /// <summary>Per-request timeout for chat completions (some OpenRouter models take 30s+).</summary>
+    /// <summary>Per-request timeout for dictation clean-up.</summary>
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(90);
 
     /// <summary>Delay before the single retry on 429/5xx / network blips.</summary>
     public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMilliseconds(250);
 
-    public async Task<IReadOnlyList<LlmModel>> FetchModelsAsync(LlmProvider provider, string apiKey)
+    private readonly ZibiBackend _backend;
+    private readonly HttpClient _http;
+
+    public LlmService(ZibiBackend? backend = null, HttpMessageHandler? handler = null)
     {
-        if (string.IsNullOrEmpty(apiKey)) throw ApiException.MissingKey();
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, provider.ModelsUrl());
-        request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {apiKey}");
-
-        var (data, status) = await PerformAsync(ModelsHttp, request).ConfigureAwait(false);
-        if (status < 200 || status >= 300)
-            throw ApiException.Http(status, data);
-
-        LlmModelsResponse? root;
-        try { root = JsonSerializer.Deserialize<LlmModelsResponse>(data); }
-        catch { throw ApiException.Decoding(); }
-        if (root == null) throw ApiException.Decoding();
-
-        return (root.Data ?? new())
-            .Select(m => new LlmModel(m.Id, m.Name ?? m.Id))
-            .OrderBy(m => m.DisplayName.ToLowerInvariant(), StringComparer.Ordinal)
-            .ToList();
+        _backend = backend ?? ZibiBackend.Shared;
+        _http = handler == null ? SharedHttp : new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
-    public async Task<string> ProcessTextAsync(
-        string text, LlmProcessingOptions options, LlmProvider provider, string apiKey, string model)
+    /// <summary>Dictation clean-up: the system prompt the options call for, then the transcript.</summary>
+    public Task<string> ProcessTextAsync(string text, LlmProcessingOptions options)
     {
         var systemPrompt = BuildSystemPrompt(options);
-        if (systemPrompt == null) return text;
-        if (string.IsNullOrEmpty(apiKey)) throw ApiException.MissingKey();
-        if (string.IsNullOrEmpty(model)) throw ApiException.MissingModel();
-
-        var body = new
+        if (systemPrompt == null) return Task.FromResult(text);
+        return CompleteAsync(new[]
         {
-            model,
-            messages = new[]
-            {
-                new { role = "system", content = systemPrompt },
-                new { role = "user", content = text },
-            },
-            temperature = 0,
-        };
+            new ChatMessage("system", systemPrompt),
+            new ChatMessage("user", text),
+        }, temperature: 0, RequestTimeout);
+    }
 
+    /// <summary>General-purpose chat completion (meeting notes). The caller owns the whole prompt.</summary>
+    public Task<string> ChatAsync(IReadOnlyList<ChatMessage> messages, double temperature = 0.2, TimeSpan? timeout = null)
+        => CompleteAsync(messages, temperature, timeout ?? TimeSpan.FromSeconds(180));
+
+    private async Task<string> CompleteAsync(IReadOnlyList<ChatMessage> messages, double temperature, TimeSpan timeout)
+    {
+        var token = await _backend.TokenAsync().ConfigureAwait(false) ?? throw ApiException.SignedOut();
         string json;
-        try { json = JsonSerializer.Serialize(body); }
+        try { json = JsonSerializer.Serialize(new PolishRequest(messages, temperature)); }
         catch { throw ApiException.Encoding(); }
-
-        // A fresh client per call so we can apply the long per-request timeout.
-        using var client = new HttpClient { Timeout = RequestTimeout };
-        return await SendChatCompletionAsync(client, provider, apiKey, json, allowRetry: true).ConfigureAwait(false);
+        return await SendAsync(token, json, timeout, allowRetry: true).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -113,49 +128,49 @@ public sealed class LlmService
         return string.Join("\n\n", blocks);
     }
 
-    private async Task<string> SendChatCompletionAsync(
-        HttpClient client, LlmProvider provider, string apiKey, string json, bool allowRetry)
+    private async Task<string> SendAsync(string token, string json, TimeSpan timeout, bool allowRetry)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, provider.ChatCompletionsUrl());
-        request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {apiKey}");
-        request.Content = new StringContent(json, Encoding.UTF8, "application/json");
-        if (provider == LlmProvider.OpenRouter)
-        {
-            request.Headers.TryAddWithoutValidation("HTTP-Referer", "https://github.com/Vocallabsai/vocalflow");
-            request.Headers.TryAddWithoutValidation("X-Title", "VocalFlow");
-        }
+        using var request = new HttpRequestMessage(HttpMethod.Post, _backend.PolishUri);
+        request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {token}");
+        request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
 
         int status;
         string data;
         try
         {
-            (data, status) = await PerformAsync(client, request).ConfigureAwait(false);
+            using var cts = new CancellationTokenSource(timeout);
+            using var response = await _http.SendAsync(request, cts.Token).ConfigureAwait(false);
+            data = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            status = (int)response.StatusCode;
         }
-        catch (ApiException e) when (allowRetry && e.ErrorKind == ApiException.Kind.Network)
+        catch (Exception e) when (allowRetry)
         {
+            Debug.WriteLine($"[llm] retrying /zibi/polish after network error: {e.Message}");
             await Task.Delay(RetryDelay).ConfigureAwait(false);
-            return await SendChatCompletionAsync(client, provider, apiKey, json, allowRetry: false).ConfigureAwait(false);
+            return await SendAsync(token, json, timeout, allowRetry: false).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            throw ApiException.Network(e is OperationCanceledException ? "the request timed out" : e.Message);
         }
 
         if (status < 200 || status >= 300)
         {
-            Debug.WriteLine($"[llm] {provider.DisplayName()} /chat/completions HTTP {status}: {data}");
+            Debug.WriteLine($"[llm] /zibi/polish HTTP {status}: {data}");
             if (allowRetry && (status == 429 || (status >= 500 && status < 600)))
             {
                 await Task.Delay(RetryDelay).ConfigureAwait(false);
-                return await SendChatCompletionAsync(client, provider, apiKey, json, allowRetry: false).ConfigureAwait(false);
+                return await SendAsync(token, json, timeout, allowRetry: false).ConfigureAwait(false);
             }
             throw ApiException.Http(status, data);
         }
 
-        LlmChatResponse? root;
-        try { root = JsonSerializer.Deserialize<LlmChatResponse>(data); }
+        ChatResponse? root;
+        try { root = JsonSerializer.Deserialize<ChatResponse>(data); }
         catch { throw ApiException.Decoding(); }
         var result = root?.Choices is { Count: > 0 } ch ? ch[0].Message?.Content : null;
-        if (string.IsNullOrEmpty(result))
-            throw ApiException.Decoding();
-
-        return StripReasoning(result!);
+        if (string.IsNullOrEmpty(result)) throw ApiException.Decoding();
+        return StripReasoning(result);
     }
 
     /// <summary>
@@ -183,44 +198,23 @@ public sealed class LlmService
         return output.Trim();
     }
 
-    private static async Task<(string body, int status)> PerformAsync(HttpClient client, HttpRequestMessage request)
+    // MARK: - DTOs
+
+    private sealed record PolishRequest(
+        [property: JsonPropertyName("messages")] IReadOnlyList<ChatMessage> Messages,
+        [property: JsonPropertyName("temperature")] double Temperature);
+
+    private sealed class ChatResponse
     {
-        try
-        {
-            var response = await client.SendAsync(request).ConfigureAwait(false);
-            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            return (body, (int)response.StatusCode);
-        }
-        catch (Exception e)
-        {
-            throw ApiException.Network(e.Message);
-        }
+        [JsonPropertyName("choices")] public List<Choice>? Choices { get; set; }
     }
 
-    // MARK: - Response DTOs
-
-    private sealed class LlmModelsResponse
+    private sealed class Choice
     {
-        [JsonPropertyName("data")] public List<LlmModelEntry>? Data { get; set; }
+        [JsonPropertyName("message")] public Message? Message { get; set; }
     }
 
-    private sealed class LlmModelEntry
-    {
-        [JsonPropertyName("id")] public string Id { get; set; } = "";
-        [JsonPropertyName("name")] public string? Name { get; set; }
-    }
-
-    private sealed class LlmChatResponse
-    {
-        [JsonPropertyName("choices")] public List<LlmChoice>? Choices { get; set; }
-    }
-
-    private sealed class LlmChoice
-    {
-        [JsonPropertyName("message")] public LlmMessage? Message { get; set; }
-    }
-
-    private sealed class LlmMessage
+    private sealed class Message
     {
         [JsonPropertyName("content")] public string? Content { get; set; }
     }

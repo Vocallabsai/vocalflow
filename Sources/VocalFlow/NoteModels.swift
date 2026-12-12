@@ -31,6 +31,12 @@ struct TranscriptSegment: Identifiable, Codable, Equatable {
     /// Milliseconds from the start of the note's first recording.
     var startMs: Int
     var endMs: Int
+    /// Who on the other side said it: a name from the browser extension (Google Meet), or
+    /// "Speaker 2" from Deepgram's diarization. nil for the user's own lines and older notes.
+    var speakerName: String? = nil
+
+    /// "Priya", "Speaker 2", "Me" or "Them".
+    var label: String { speakerName ?? speaker.displayName }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -39,6 +45,7 @@ struct TranscriptSegment: Identifiable, Codable, Equatable {
         case text
         case startMs = "start_ms"
         case endMs   = "end_ms"
+        case speakerName = "speaker_name"
     }
 }
 
