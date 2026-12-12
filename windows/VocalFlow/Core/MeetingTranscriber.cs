@@ -56,6 +56,13 @@ public sealed class MeetingTranscriber
     private Timer? _keepAlive;
     private int _reconnectAttempts;
     private bool _reconnectPending;
+    /// <summary>
+    /// Handshakes the server refused in a row (401/403). Its sign-in check also answers 401 when it
+    /// can't reach the auth backend for a moment, so a meeting retries with a fresh login token before
+    /// giving up; audio keeps buffering meanwhile. Reset when a socket opens. Same as the Mac.
+    /// </summary>
+    private int _authFailures;
+    public const int MaxAuthRetries = 3;
 
     public MeetingTranscriber(string label, Options options, ZibiBackend? backend = null)
     {
@@ -259,6 +266,7 @@ public sealed class MeetingTranscriber
             _outbox = outbox;
             _isOpen = true;
             _reconnectAttempts = 0;
+            _authFailures = 0;
         }
         Debug.WriteLine($"[meeting:{Label}] open, flushed {flushed} buffered frames");
 
@@ -284,6 +292,11 @@ public sealed class MeetingTranscriber
         if (_isFinishing) return;
         if (status is 401 or 403)
         {
+            if (Interlocked.Increment(ref _authFailures) <= MaxAuthRetries)
+            {
+                ScheduleReconnect($"HTTP {status} (sign-in check, retry {_authFailures} of {MaxAuthRetries})");
+                return;
+            }
             _isActive = false;
             StopKeepAlive();
             OnError?.Invoke("Zibi's transcription server rejected the session. Please sign in again.");

@@ -460,6 +460,58 @@ public class MeetingTranscriberTests
         Assert.DoesNotContain("diarize", me.Query);
         Assert.DoesNotContain("keyterm", me.Query); // keyterms only on Nova-3 + English
     }
+
+    private static MeetingTranscriber Stream(FakeListenServer server)
+    {
+        var backend = new ZibiBackend(server.BaseUri);
+        backend.Configure(() => Task.FromResult<string?>("token"));
+        backend.SetSignedIn(true);
+        return new MeetingTranscriber("them", new MeetingTranscriber.Options("nova-3", "en", Array.Empty<string>()), backend);
+    }
+
+    private static async Task WaitUntil(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(50);
+    }
+
+    // The server answers 401 when its sign-in check can't reach the auth backend for a moment.
+    // That must not cost a meeting its transcript (it used to stop the stream for good).
+    [Fact]
+    public async Task ARefusedSignInCheckIsRetriedAndTheMeetingKeepsItsWords()
+    {
+        using var server = new FakeListenServer { RejectHandshakes = 2 };
+        var stream = Stream(server);
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        stream.OnFinal = (text, _, _, _) => lines.Enqueue(text);
+        stream.OnError = errors.Enqueue;
+        stream.Start(DateTimeOffset.Now);
+        stream.Send(new byte[3200]); // said while the server was refusing: kept and sent once it opens
+
+        await WaitUntil(() => server.Handshakes >= 3, TimeSpan.FromSeconds(15));
+        await Task.Delay(300);
+        await stream.FinishAsync(); // CloseStream → the fake answers "bytes N"
+
+        Assert.Equal(3, server.Handshakes);
+        Assert.Contains("bytes 3200", lines);
+        Assert.DoesNotContain(errors, e => e.Contains("sign in"));
+    }
+
+    [Fact]
+    public async Task APersistentRefusalStopsAndAsksToSignIn()
+    {
+        using var server = new FakeListenServer { RejectHandshakes = 100 };
+        var stream = Stream(server);
+        var told = new TaskCompletionSource();
+        stream.OnError = e => { if (e.Contains("sign in")) told.TrySetResult(); };
+        stream.Start(DateTimeOffset.Now);
+
+        var first = await Task.WhenAny(told.Task, Task.Delay(TimeSpan.FromSeconds(20)));
+        stream.Cancel();
+        Assert.Same(told.Task, first);
+        Assert.Equal(1 + MeetingTranscriber.MaxAuthRetries, server.Handshakes);
+    }
 }
 
 public class PcmTests

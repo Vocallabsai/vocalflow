@@ -49,6 +49,11 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
     private var keepAliveTimer: DispatchSourceTimer?
     private var reconnectAttempts = 0
     private var reconnectPending = false
+    /// Handshakes the server refused in a row (401/403). Its sign-in check also answers 401 when it
+    /// can't reach the auth backend for a moment, so a meeting retries with a fresh login token before
+    /// giving up; audio keeps buffering meanwhile. Reset when a socket opens.
+    private var authFailures = 0
+    private static let maxAuthRetries = 3
 
     private static let maxKeyterms = 100
     /// Zibi's server: it holds the Deepgram key and passes the socket through to Deepgram.
@@ -307,6 +312,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         isSocketOpen = true
         lock.unlock()
         reconnectAttempts = 0
+        authFailures = 0
         mtLogger.info("[\(self.label, privacy: .public)] stream open, flushing \(frames.count) buffered frames")
         for frame in frames { webSocketTask.send(.data(frame)) { _ in } }
     }
@@ -327,6 +333,13 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         // Handshake failures (bad key, network down) land here, not in receive().
         guard let error, task === self.task, !isFinishing else { return }
         if let http = task.response as? HTTPURLResponse, http.statusCode == 401 || http.statusCode == 403 {
+            authFailures += 1
+            if authFailures <= Self.maxAuthRetries {
+                lock.lock(); isSocketOpen = false; lock.unlock()
+                mtLogger.error("[\(self.label, privacy: .public)] server refused the session (HTTP \(http.statusCode)); retry \(self.authFailures) of \(Self.maxAuthRetries)")
+                scheduleReconnect(reason: "HTTP \(http.statusCode)")
+                return
+            }
             isActive = false
             stopKeepAlive()
             DispatchQueue.main.async { [weak self] in
