@@ -555,3 +555,49 @@ public class PcmTests
         Assert.Equal(0, resumed.Length % 2);
     }
 }
+
+/// <summary>Port of the Mac's EchoFilterTests.</summary>
+public class EchoFilterTests
+{
+    private readonly Guid _noteId = Guid.NewGuid();
+    private TranscriptSegment Me(string text, int start, int end) => new(Guid.NewGuid(), _noteId, Speaker.Me, text, start, end, null);
+    private TranscriptSegment Them(string text, int start, int end) => new(Guid.NewGuid(), _noteId, Speaker.Them, text, start, end, "Speaker 1");
+
+    [Fact]
+    public void TheMicHearingTheSpeakersIsEcho()
+    {
+        var theirs = new[] { Them("We will launch the beta on Friday.", 10_000, 13_000) };
+        Assert.True(EchoFilter.IsEcho(Me("we'll launch the beta on friday", 10_400, 13_200), theirs));
+        Assert.True(EchoFilter.IsEcho(Me("We will launch the beta on Friday.", 10_300, 13_100), theirs));
+    }
+
+    [Fact]
+    public void AnEchoSplitAcrossTheirLinesIsStillEcho()
+        => Assert.True(EchoFilter.IsEcho(Me("we will launch the beta on friday after the review", 10_200, 13_700),
+            new[] { Them("We will launch the beta", 10_000, 11_500), Them("on Friday after the review.", 11_600, 13_500) }));
+
+    [Fact]
+    public void WhatTheUserSaysStays()
+    {
+        var theirs = new[] { Them("We will launch the beta on Friday.", 10_000, 13_000) };
+        Assert.False(EchoFilter.IsEcho(Me("I think we should wait for the design review first", 13_500, 16_000), theirs));
+        Assert.False(EchoFilter.IsEcho(Me("We will launch the beta on Friday.", 30_000, 33_000), theirs)); // long after
+        Assert.False(EchoFilter.IsEcho(Me("We will launch the beta on Friday.", 10_000, 13_000), Array.Empty<TranscriptSegment>()));
+        Assert.False(EchoFilter.IsEcho(Me("sorry to cut in but can we move the beta because the pricing page is not ready", 10_200, 15_000),
+            new[] { Them("the beta is on Friday", 10_000, 12_000) }));
+    }
+
+    [Fact]
+    public void ShortLinesNeedAnExactMatch()
+    {
+        Assert.True(EchoFilter.IsEcho(Me("Yes.", 5_000, 5_400), new[] { Them("yes", 4_900, 5_300) }));
+        Assert.False(EchoFilter.IsEcho(Me("Okay.", 5_000, 5_400), new[] { Them("okay so the plan is", 4_800, 6_000) }));
+    }
+
+    [Fact]
+    public void Words()
+    {
+        Assert.Equal(new[] { "dont", "launch", "on", "friday" }, EchoFilter.Words("Don't — launch, on FRIDAY!"));
+        Assert.Equal(new[] { "कल", "मिलते", "हैं" }, EchoFilter.Words("कल मिलते हैं"));
+    }
+}

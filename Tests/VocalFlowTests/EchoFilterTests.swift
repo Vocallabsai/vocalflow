@@ -1,0 +1,55 @@
+import XCTest
+@testable import VocalFlow
+
+final class EchoFilterTests: XCTestCase {
+    private let noteID = UUID()
+
+    private func me(_ text: String, _ start: Int, _ end: Int) -> TranscriptSegment {
+        TranscriptSegment(id: UUID(), noteID: noteID, speaker: .me, text: text, startMs: start, endMs: end)
+    }
+
+    private func them(_ text: String, _ start: Int, _ end: Int) -> TranscriptSegment {
+        TranscriptSegment(id: UUID(), noteID: noteID, speaker: .them, text: text, startMs: start, endMs: end,
+                          speakerName: "Speaker 1")
+    }
+
+    func testTheMicHearingTheSpeakersIsEcho() {
+        let theirs = [them("We will launch the beta on Friday.", 10_000, 13_000)]
+        XCTAssertTrue(EchoFilter.isEcho(me("we'll launch the beta on friday", 10_400, 13_200), otherSide: theirs))
+        XCTAssertTrue(EchoFilter.isEcho(me("We will launch the beta on Friday.", 10_300, 13_100), otherSide: theirs))
+    }
+
+    func testAnEchoSplitAcrossTheirLinesIsStillEcho() {
+        let theirs = [them("We will launch the beta", 10_000, 11_500), them("on Friday after the review.", 11_600, 13_500)]
+        XCTAssertTrue(EchoFilter.isEcho(me("we will launch the beta on friday after the review", 10_200, 13_700),
+                                        otherSide: theirs))
+    }
+
+    func testWhatTheUserSaysStays() {
+        let theirs = [them("We will launch the beta on Friday.", 10_000, 13_000)]
+        XCTAssertFalse(EchoFilter.isEcho(me("I think we should wait for the design review first", 13_500, 16_000),
+                                         otherSide: theirs))
+        XCTAssertFalse(EchoFilter.isEcho(me("We will launch the beta on Friday.", 30_000, 33_000), otherSide: theirs),
+                       "the same words long after are the user repeating them, not echo")
+        XCTAssertFalse(EchoFilter.isEcho(me("We will launch the beta on Friday.", 10_000, 13_000), otherSide: []),
+                       "without system audio the mic is the only record")
+    }
+
+    func testTheUserTalkingOverTheEchoStays() {
+        let theirs = [them("the beta is on Friday", 10_000, 12_000)]
+        XCTAssertFalse(EchoFilter.isEcho(
+            me("sorry to cut in but can we move the beta because the pricing page is not ready", 10_200, 15_000),
+            otherSide: theirs))
+    }
+
+    func testShortLinesNeedAnExactMatch() {
+        XCTAssertTrue(EchoFilter.isEcho(me("Yes.", 5_000, 5_400), otherSide: [them("yes", 4_900, 5_300)]))
+        XCTAssertFalse(EchoFilter.isEcho(me("Okay.", 5_000, 5_400), otherSide: [them("okay so the plan is", 4_800, 6_000)]),
+                       "the user may answer with a word the other side also used")
+    }
+
+    func testWords() {
+        XCTAssertEqual(EchoFilter.words("Don't — launch, on FRIDAY!"), ["dont", "launch", "on", "friday"])
+        XCTAssertEqual(EchoFilter.words("कल मिलते हैं"), ["कल", "मिलते", "हैं"])
+    }
+}

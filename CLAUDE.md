@@ -95,7 +95,10 @@ on first-run vs. returning-user:
 finishing: audio is buffered until the socket opens (`connect(_:token:…)` runs once the login
 token is in hand), a failed handshake is retried once, and on key-up `closeStream(_:)` sends
 `CloseStream` *after* the buffered audio and returns when the server closes the socket (5 s
-safety timeout, 15 s if it never opened). Dictation needs sign-in. `DictationStreamTests`
+safety timeout, 15 s if it never opened). Each dictation logs `Dictation timing:` (category
+`hotkey`: words ready / AI Polish / pasted, in ms after key-up) and the socket logs
+`WebSocket opened in N ms` (category `deepgram`); read them with `log stream --level info`.
+Dictation needs sign-in. `DictationStreamTests`
 drive it against a local fake server. → optional `LLMService` (`/zibi/polish`: the server's DeepSeek on OpenRouter; no
 model or provider on the app side; post-processing:
 spelling/grammar/code-mix transliteration/translation) → `TextInjector` (writes to
@@ -141,7 +144,12 @@ hard-coded `commonWords` list.
 window (`MainWindowController` → `MainView` timeline / `NoteDetailView`; the app switches
 to `.regular` activation while that window is open). `MeetingRecorder` runs two
 `MeetingTranscriber` Deepgram streams: mic → "Me", system audio → "Them" via
-`SystemAudioCapture` (Core Audio process tap, macOS 14.2+; mic-only below). On stop,
+`SystemAudioCapture` (Core Audio process tap, macOS 14.2+; mic-only below). Without
+headphones the mic also hears the other side, so `EchoFilter` (pure, tested; ported to Windows)
+drops a "Me" line whose words mostly (≥60%, or an exact match for lines under 3 words) repeat
+"Them" lines within ±3 s. "Me" lines wait 6 s before being saved so a late "Them" line can still
+catch them. A refused handshake (401/403, which the server also returns when its auth backend
+hiccups) is retried 3 times with a fresh token before the stream gives up. On stop,
 `NoteEnhancer` (pure, tested prompt/parse) asks the configured LLM for titled Markdown
 notes. Storage is **on this Mac only**: `NotesStore` reads and writes
 `LocalNotesDatabase` (SQLite at `~/Library/Application Support/VocalFlow/notes.sqlite`).
