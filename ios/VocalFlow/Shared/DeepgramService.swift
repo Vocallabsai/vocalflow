@@ -22,6 +22,8 @@ final class DictationStream {
     fileprivate var request: URLRequest?
     fileprivate var task: URLSessionWebSocketTask?
     fileprivate var attempts = 0
+    /// When the current attempt started opening, for the "opened in N ms" log.
+    fileprivate var openStartedAt = Date()
     fileprivate var isOpen = false
     /// The server couldn't be reached (after a retry), or the socket dropped mid-recording.
     fileprivate var gaveUp = false
@@ -224,6 +226,7 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
             return
         }
         stream.attempts += 1
+        stream.openStartedAt = Date()
         stream.gaveUp = false
         let task = session.webSocketTask(with: request)
         stream.task = task
@@ -476,9 +479,10 @@ extension DeepgramService {
             webSocketTask.send(.string(Self.closeMessage)) { _ in }
         }
         let attempt = stream.attempts
+        let openMs = Int(Date().timeIntervalSince(stream.openStartedAt) * 1000)
         lock.unlock()
 
-        dgLogger.info("WebSocket opened (attempt \(attempt)) — flushed \(frames.count) buffered audio frames\(closeNow ? ", key already released" : "")")
+        dgLogger.info("WebSocket opened in \(openMs) ms (attempt \(attempt)) — flushed \(frames.count) buffered audio frames\(closeNow ? ", key already released" : "")")
         if closeNow { scheduleTimeout(stream, after: Self.finishTimeout) }
     }
 

@@ -15,6 +15,8 @@ class HotkeyManager {
     /// The latest press. An earlier one may still be finishing (server, AI Polish); only the
     /// latest one sets the recording state back to idle.
     private var activeStream: DictationStream?
+    /// When the latest press started, for the timing line logged after each dictation.
+    private var pressedAt = Date()
 
     /// Virtual key code for Esc (layout-independent).
     private static let escapeKeyCode: UInt16 = 53
@@ -77,6 +79,7 @@ class HotkeyManager {
                 return
             }
             self.appState.recordingState = .recording
+            self.pressedAt = Date()
 
             // Connect WebSocket and start capture immediately. DeepgramService
             // queues frames internally until the socket opens, so audio captured
@@ -164,6 +167,8 @@ class HotkeyManager {
             guard let self, let stream = self.activeStream,
                   case .recording = self.appState.recordingState else { return }
             self.appState.recordingState = .transcribing
+            let releasedAt = Date()
+            let heldSeconds = releasedAt.timeIntervalSince(self.pressedAt)
             self.appState.audioEngine.stopCapture()
             self.appState.audioMuter.unmute()
             // Play chime after unmuting so it goes through
@@ -171,6 +176,7 @@ class HotkeyManager {
 
             // Waits for the server too: if the socket was slow to open, the words still arrive.
             let finalTranscript = await self.appState.deepgramService.closeStream(stream)
+            let wordsReadyMs = Int(Date().timeIntervalSince(releasedAt) * 1000)
             // A newer press may be recording by now; only the latest one owns the state.
             let finishState = { [weak self] in
                 guard let self, self.activeStream === stream else { return }
@@ -178,6 +184,7 @@ class HotkeyManager {
                 self.appState.recordingState = .idle
             }
             guard !finalTranscript.isEmpty else {
+                hotkeyLogger.info("Dictation timing: no words (held \(heldSeconds, format: .fixed(precision: 1))s, waited \(wordsReadyMs) ms after key-up)")
                 finishState()
                 return
             }
@@ -195,7 +202,10 @@ class HotkeyManager {
             )
 
             var processed: String? = nil
+            var polishMs: Int? = nil
             if hasLLMConfig && options.hasAnyStep {
+                let polishStart = Date()
+                defer { polishMs = Int(Date().timeIntervalSince(polishStart) * 1000) }
                 do {
                     processed = try await self.appState.llmService.processText(finalTranscript, options: options)
                 } catch let error as APIError {
@@ -214,6 +224,9 @@ class HotkeyManager {
             self.appState.lastTranscript = typed
             self.appState.recordTranscript(raw: finalTranscript, processed: typed == finalTranscript ? nil : typed)
             self.appState.textInjector.inject(text: typed)
+            // How long the user waited, for checking latency in the log (no dictated text is logged).
+            let pastedMs = Int(Date().timeIntervalSince(releasedAt) * 1000)
+            hotkeyLogger.info("Dictation timing: held \(heldSeconds, format: .fixed(precision: 1))s; words ready \(wordsReadyMs) ms after key-up; AI Polish \(polishMs.map { "\($0) ms" } ?? "off", privacy: .public); pasted \(pastedMs) ms after key-up")
             // Watch the focused field: if the user fixes a word's spelling, learn it.
             self.appState.noteInjection(typed)
             finishState()

@@ -41,6 +41,11 @@ final class MeetingRecorder: ObservableObject {
     private var meStream: MeetingTranscriber?
     private var themStream: MeetingTranscriber?
     private var unsavedSegments: [TranscriptSegment] = []
+    /// When each unsaved "Me" line arrived. They wait `echoHoldSeconds` before being saved, so an
+    /// other-side line that arrives a little later can still show them to be echo (`EchoFilter`).
+    private var meArrivals: [UUID: Date] = [:]
+    private static let echoHoldSeconds: TimeInterval = 6
+    private var echoLinesRemoved = 0
     private var flushTimer: Timer?
     /// Offset added to this session's timestamps so a resumed recording continues
     /// after the note's existing transcript instead of restarting at 00:00.
@@ -88,6 +93,8 @@ final class MeetingRecorder: ObservableObject {
         segments = existing
         sessionOffsetMs = (existing.map(\.endMs).max() ?? 0) + (existing.isEmpty ? 0 : 1_000)
         unsavedSegments = []
+        meArrivals = [:]
+        echoLinesRemoved = 0
 
         let sessionStart = Date()
         recordingStartedAt = sessionStart
@@ -160,7 +167,8 @@ final class MeetingRecorder: ObservableObject {
         interimMe = ""
         interimThem = ""
 
-        await flush()
+        removeEchoes()
+        await flush(includingRecentMe: true)
         if var note = store.note(id: noteID) {
             note.endedAt = Date()
             await store.saveNow(note)
@@ -170,7 +178,7 @@ final class MeetingRecorder: ObservableObject {
         activeNoteID = nil
         recordingStartedAt = nil
         appState.isMeetingActive = false
-        recLogger.info("Meeting recording stopped; \(self.segments.count) transcript lines")
+        recLogger.info("Meeting recording stopped; \(self.segments.count) transcript lines, \(self.echoLinesRemoved) echo lines from the speakers removed")
 
         if appState.isLLMConfigured && appState.autoGenerateNotes {
             await enhance(noteID: noteID)
@@ -237,6 +245,11 @@ final class MeetingRecorder: ObservableObject {
                 endMs: self.sessionOffsetMs + Int(end * 1000),
                 speakerName: speaker == .them ? voice.map { "Speaker \($0 + 1)" } : nil
             )
+            // The mic heard the other side through the speakers: that's them, not the user.
+            if speaker == .me, EchoFilter.isEcho(segment, otherSide: self.segments) {
+                self.echoLinesRemoved += 1
+                return
+            }
             // Keep the list ordered: the two streams' finals can arrive slightly out of order.
             if let index = self.segments.lastIndex(where: { $0.startMs <= segment.startMs }) {
                 self.segments.insert(segment, at: index + 1)
@@ -244,6 +257,12 @@ final class MeetingRecorder: ObservableObject {
                 self.segments.insert(segment, at: 0)
             }
             self.unsavedSegments.append(segment)
+            if speaker == .me {
+                self.meArrivals[segment.id] = Date()
+            } else {
+                // An other-side line can arrive after the mic's echo of it.
+                self.removeEchoes()
+            }
         }
         stream.onError = { [weak self] message in
             self?.lastError = message
@@ -251,10 +270,30 @@ final class MeetingRecorder: ObservableObject {
         return stream
     }
 
-    private func flush() async {
-        guard !unsavedSegments.isEmpty else { return }
-        let batch = unsavedSegments
-        unsavedSegments.removeAll()
+    /// Drops unsaved "Me" lines that turn out to repeat the other side (`EchoFilter`).
+    private func removeEchoes() {
+        let echoes = Set(unsavedSegments.filter {
+            $0.speaker == .me && EchoFilter.isEcho($0, otherSide: segments)
+        }.map(\.id))
+        guard !echoes.isEmpty else { return }
+        segments.removeAll { echoes.contains($0.id) }
+        unsavedSegments.removeAll { echoes.contains($0.id) }
+        for id in echoes { meArrivals[id] = nil }
+        echoLinesRemoved += echoes.count
+    }
+
+    /// Saves finished lines. Recent "Me" lines wait a few seconds (see `meArrivals`) unless the
+    /// recording is over.
+    private func flush(includingRecentMe: Bool = false) async {
+        let cutoff = Date().addingTimeInterval(-Self.echoHoldSeconds)
+        let batch = unsavedSegments.filter { segment in
+            guard !includingRecentMe, segment.speaker == .me, let arrived = meArrivals[segment.id] else { return true }
+            return arrived <= cutoff
+        }
+        guard !batch.isEmpty else { return }
+        let ids = Set(batch.map(\.id))
+        unsavedSegments.removeAll { ids.contains($0.id) }
+        for id in ids { meArrivals[id] = nil }
         let saved = await store.insertSegments(batch)
         if !saved {
             // Put them back (ahead of anything new) and retry on the next tick.
