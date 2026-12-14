@@ -24,6 +24,13 @@ public sealed class MeetingRecorder : INotifyPropertyChanged
     private MeetingTranscriber? _meStream;
     private MeetingTranscriber? _themStream;
     private List<TranscriptSegment> _unsaved = new();
+    /// <summary>
+    /// When each unsaved "Me" line arrived. They wait <see cref="EchoHold"/> before being saved, so an
+    /// other-side line that arrives a little later can still show them to be echo (<see cref="EchoFilter"/>).
+    /// </summary>
+    private readonly Dictionary<Guid, DateTime> _meArrivals = new();
+    private static readonly TimeSpan EchoHold = TimeSpan.FromSeconds(6);
+    private int _echoLinesRemoved;
     private DispatcherTimer? _flushTimer;
     /// <summary>Added to this session's times so a resumed recording continues after the note's existing transcript.</summary>
     private int _sessionOffsetMs;
@@ -90,6 +97,8 @@ public sealed class MeetingRecorder : INotifyPropertyChanged
         _segments = existing;
         _sessionOffsetMs = existing.Count == 0 ? 0 : existing.Max(s => s.EndMs) + 1_000;
         _unsaved = new();
+        _meArrivals.Clear();
+        _echoLinesRemoved = 0;
         OnPropertyChanged(nameof(Segments));
 
         var sessionStart = DateTimeOffset.UtcNow;
@@ -156,14 +165,15 @@ public sealed class MeetingRecorder : INotifyPropertyChanged
         InterimMe = "";
         InterimThem = "";
 
-        Flush();
+        RemoveEchoes();
+        Flush(includingRecentMe: true);
         if (_store.Note(noteId) is { } note) _store.Save(note with { EndedAt = DateTimeOffset.UtcNow });
 
         State = RecorderState.Idle;
         ActiveNoteId = null;
         RecordingStartedAt = null;
         _appState.IsMeetingActive = false;
-        Debug.WriteLine($"[meeting] recording stopped; {_segments.Count} transcript lines");
+        Debug.WriteLine($"[meeting] recording stopped; {_segments.Count} transcript lines, {_echoLinesRemoved} echo lines from the speakers removed");
 
         if (_appState.IsLlmConfigured && _appState.AutoGenerateNotes) await EnhanceAsync(noteId);
     }
@@ -233,21 +243,47 @@ public sealed class MeetingRecorder : INotifyPropertyChanged
                 _sessionOffsetMs + (int)(start * 1000),
                 _sessionOffsetMs + (int)(end * 1000),
                 speaker == Speaker.Them && voice is { } v ? $"Speaker {v + 1}" : null);
+            // The mic heard the other side through the speakers: that's them, not the user.
+            if (speaker == Speaker.Me && EchoFilter.IsEcho(segment, _segments))
+            {
+                _echoLinesRemoved++;
+                return;
+            }
             // Keep the list ordered: the two streams' finals can arrive slightly out of order.
             var index = _segments.FindLastIndex(s => s.StartMs <= segment.StartMs);
             _segments.Insert(index + 1, segment);
             _unsaved.Add(segment);
+            if (speaker == Speaker.Me) _meArrivals[segment.Id] = DateTime.UtcNow;
+            else RemoveEchoes(); // an other-side line can arrive after the mic's echo of it
             OnPropertyChanged(nameof(Segments));
         });
         stream.OnError = message => AppState.OnUi(() => LastError = message);
         return stream;
     }
 
-    private void Flush()
+    /// <summary>Drops unsaved "Me" lines that turn out to repeat the other side (<see cref="EchoFilter"/>).</summary>
+    private void RemoveEchoes()
     {
-        if (_unsaved.Count == 0) return;
-        var batch = _unsaved;
-        _unsaved = new();
+        var echoes = _unsaved.Where(s => s.Speaker == Speaker.Me && EchoFilter.IsEcho(s, _segments))
+                             .Select(s => s.Id).ToHashSet();
+        if (echoes.Count == 0) return;
+        _segments.RemoveAll(s => echoes.Contains(s.Id));
+        _unsaved.RemoveAll(s => echoes.Contains(s.Id));
+        foreach (var id in echoes) _meArrivals.Remove(id);
+        _echoLinesRemoved += echoes.Count;
+        OnPropertyChanged(nameof(Segments));
+    }
+
+    /// <summary>Saves finished lines. Recent "Me" lines wait a few seconds unless the recording is over.</summary>
+    private void Flush(bool includingRecentMe = false)
+    {
+        var cutoff = DateTime.UtcNow - EchoHold;
+        var batch = _unsaved.Where(s => includingRecentMe || s.Speaker != Speaker.Me
+                                        || !_meArrivals.TryGetValue(s.Id, out var arrived) || arrived <= cutoff).ToList();
+        if (batch.Count == 0) return;
+        var ids = batch.Select(s => s.Id).ToHashSet();
+        _unsaved.RemoveAll(s => ids.Contains(s.Id));
+        foreach (var id in ids) _meArrivals.Remove(id);
         // On failure, put them back (ahead of anything new) and retry on the next tick.
         if (!_store.InsertSegments(batch)) _unsaved.InsertRange(0, batch);
     }

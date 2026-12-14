@@ -240,7 +240,10 @@ private struct MainSidebar: View {
         .frame(width: 220)
         .frame(maxHeight: .infinity)
         .background(Color.vlSidebarBg)
-        .overlay(alignment: .trailing) { Rectangle().fill(Color.vlCardBorder).frame(width: 1) }
+        .overlay(alignment: .trailing) {
+            // Up under the hidden titlebar too, like the sidebar's background.
+            Rectangle().fill(Color.vlCardBorder).frame(width: 1).ignoresSafeArea()
+        }
         .alert("Delete folder “\(folderPendingDelete?.name ?? "")”?",
                isPresented: Binding(get: { folderPendingDelete != nil },
                                     set: { if !$0 { folderPendingDelete = nil } })) {

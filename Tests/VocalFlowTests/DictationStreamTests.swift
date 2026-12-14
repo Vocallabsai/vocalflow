@@ -6,7 +6,9 @@ import Network
 /// A local stand-in for Zibi's `/zibi/listen`: counts each connection's audio bytes and, on
 /// `CloseStream`, answers "bytes N" as a final result and closes the socket, like Deepgram.
 private final class FakeListenServer {
-    enum Mode { case answer, interimOnly }
+    /// `answer`: the result comes on CloseStream, then the socket closes. `finalizeFirst`: like
+    /// Deepgram, `Finalize` gets the last result marked `from_finalize`, and the close comes late.
+    enum Mode { case answer, interimOnly, finalizeFirst }
 
     private var listener: NWListener!
     private let queue = DispatchQueue(label: "fake-listen")
@@ -82,8 +84,16 @@ private final class FakeListenServer {
             switch metadata?.opcode {
             case .binary:
                 count.bytes += data?.count ?? 0
+            case .text where self.mode == .finalizeFirst
+                    && data.map({ String(decoding: $0, as: UTF8.self) }) == #"{"type":"Finalize"}"#:
+                self.send(connection, #"{"channel":{"alternatives":[{"transcript":"bytes \#(count.bytes)"}]},"is_final":true,"from_finalize":true}"#, thenClose: false)
             case .text where data.map({ String(decoding: $0, as: UTF8.self) }) == #"{"type":"CloseStream"}"#:
                 switch self.mode {
+                case .finalizeFirst:
+                    // Deepgram's close comes ~0.5 s after the finalized result; make it slow here.
+                    self.queue.asyncAfter(deadline: .now() + 3) {
+                        self.send(connection, #"{"type":"Metadata"}"#, thenClose: true)
+                    }
                 case .answer:
                     self.send(connection, #"{"channel":{"alternatives":[{"transcript":"bytes \#(count.bytes)"}]},"is_final":true,"speech_final":true}"#, thenClose: true)
                 case .interimOnly:
@@ -218,6 +228,15 @@ final class DictationStreamTests: XCTestCase {
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { self.service.cancel(stream) }
         wait(for: [done], timeout: 5)
         XCTAssertEqual(words, "")
+    }
+
+    func testTheFinalizedResultIsDeliveredWithoutWaitingForTheClose() {
+        server.mode = .finalizeFirst
+        let stream = press(chunks: 4)
+        Thread.sleep(forTimeInterval: 0.4) // open by now
+        let started = Date()
+        XCTAssertEqual(release(stream), "bytes 12800")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5, "the 3 s close is not waited for")
     }
 
     func testAHungSocketStillDeliversTheLastGuess() {

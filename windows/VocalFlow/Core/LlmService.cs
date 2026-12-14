@@ -66,22 +66,25 @@ public sealed class LlmService
     {
         var systemPrompt = BuildSystemPrompt(options);
         if (systemPrompt == null) return Task.FromResult(text);
+        // No thinking: it makes the model spend seconds and most of its tokens on a one-line fix.
         return CompleteAsync(new[]
         {
             new ChatMessage("system", systemPrompt),
             new ChatMessage("user", text),
-        }, temperature: 0, RequestTimeout);
+        }, temperature: 0, RequestTimeout, reasoning: false);
     }
 
     /// <summary>General-purpose chat completion (meeting notes). The caller owns the whole prompt.</summary>
     public Task<string> ChatAsync(IReadOnlyList<ChatMessage> messages, double temperature = 0.2, TimeSpan? timeout = null)
         => CompleteAsync(messages, temperature, timeout ?? TimeSpan.FromSeconds(180));
 
-    private async Task<string> CompleteAsync(IReadOnlyList<ChatMessage> messages, double temperature, TimeSpan timeout)
+    /// <summary><paramref name="reasoning"/> false asks Zibi's server to turn the model's thinking off; null keeps its default.</summary>
+    private async Task<string> CompleteAsync(IReadOnlyList<ChatMessage> messages, double temperature, TimeSpan timeout,
+                                             bool? reasoning = null)
     {
         var token = await _backend.TokenAsync().ConfigureAwait(false) ?? throw ApiException.SignedOut();
         string json;
-        try { json = JsonSerializer.Serialize(new PolishRequest(messages, temperature)); }
+        try { json = JsonSerializer.Serialize(new PolishRequest(messages, temperature, reasoning)); }
         catch { throw ApiException.Encoding(); }
         return await SendAsync(token, json, timeout, allowRetry: true).ConfigureAwait(false);
     }
@@ -202,7 +205,8 @@ public sealed class LlmService
 
     private sealed record PolishRequest(
         [property: JsonPropertyName("messages")] IReadOnlyList<ChatMessage> Messages,
-        [property: JsonPropertyName("temperature")] double Temperature);
+        [property: JsonPropertyName("temperature")] double Temperature,
+        [property: JsonPropertyName("reasoning"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Reasoning);
 
     private sealed class ChatResponse
     {

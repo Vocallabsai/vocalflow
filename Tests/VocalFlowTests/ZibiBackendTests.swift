@@ -49,6 +49,8 @@ final class LLMServiceBackendTests: XCTestCase {
         XCTAssertEqual((call.body["messages"] as? [[String: String]])?.first?["content"], "hi")
         // The server picks the model; the app sends no model and no provider key.
         XCTAssertNil(call.body["model"])
+        // Meeting notes and chat keep the model's thinking.
+        XCTAssertNil(call.body["reasoning"])
     }
 
     func testDictationPolishSendsTheSystemPrompt() async throws {
@@ -58,6 +60,8 @@ final class LLMServiceBackendTests: XCTestCase {
         let messages = try XCTUnwrap(StubAuthServer.calls.first?.body["messages"] as? [[String: String]])
         XCTAssertEqual(messages.map { $0["role"] }, ["system", "user"])
         XCTAssertEqual(messages.last?["content"], "teh text")
+        // Dictation asks for no thinking: it cost ~2.5 s of a ~3.4 s clean-up on production.
+        XCTAssertEqual(StubAuthServer.calls.first?.body["reasoning"] as? Bool, false)
     }
 
     func testNoStepsMeansNoCall() async throws {

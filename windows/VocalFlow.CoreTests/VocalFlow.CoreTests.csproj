@@ -25,6 +25,7 @@
     <Compile Include="..\VocalFlow\Core\ApiError.cs" Link="Core\ApiError.cs" />
     <Compile Include="..\VocalFlow\Core\DeepgramService.cs" Link="Core\DeepgramService.cs" />
     <Compile Include="..\VocalFlow\Core\DeepgramSocket.cs" Link="Core\DeepgramSocket.cs" />
+    <Compile Include="..\VocalFlow\Core\EchoFilter.cs" Link="Core\EchoFilter.cs" />
     <Compile Include="..\VocalFlow\Core\FocusWordsDictionary.cs" Link="Core\FocusWordsDictionary.cs" />
     <Compile Include="..\VocalFlow\Core\LlmService.cs" Link="Core\LlmService.cs" />
     <Compile Include="..\VocalFlow\Core\LocalNotesDatabase.cs" Link="Core\LocalNotesDatabase.cs" />

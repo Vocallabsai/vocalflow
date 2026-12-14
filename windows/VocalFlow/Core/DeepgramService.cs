@@ -176,6 +176,7 @@ public sealed class DeepgramService
             gaveUp = stream.GaveUp;
             if (stream.IsOpen && stream.Outbox != null)
             {
+                stream.Outbox.Writer.TryWrite(OutFrame.Text(DeepgramSocket.FinalizeMessage));
                 stream.Outbox.Writer.TryWrite(OutFrame.Text(DeepgramSocket.CloseStreamMessage));
                 closeSent = true;
             }
@@ -259,7 +260,11 @@ public sealed class DeepgramService
             stream.Outbox = outbox;
             stream.IsOpen = true;
             closeNow = stream.CloseRequested;
-            if (closeNow) outbox.Writer.TryWrite(OutFrame.Text(DeepgramSocket.CloseStreamMessage));
+            if (closeNow)
+            {
+                outbox.Writer.TryWrite(OutFrame.Text(DeepgramSocket.FinalizeMessage));
+                outbox.Writer.TryWrite(OutFrame.Text(DeepgramSocket.CloseStreamMessage));
+            }
             attempt = stream.Attempts;
         }
         Debug.WriteLine($"[deepgram] opened (attempt {attempt}), flushed {flushed} buffered frames{(closeNow ? ", key already released" : "")}");
@@ -335,7 +340,7 @@ public sealed class DeepgramService
         var transcript = response.Channel.Alternatives is { Count: > 0 } alts ? alts[0].Transcript ?? "" : "";
 
         string live;
-        bool isCurrent;
+        bool isCurrent, done;
         lock (_lock)
         {
             if (stream.Finished) return;
@@ -352,10 +357,12 @@ public sealed class DeepgramService
             }
             live = stream.LiveText;
             isCurrent = ReferenceEquals(_current, stream);
+            // The key is up and Deepgram has transcribed the last of the audio: don't wait for the close.
+            // (Not speech_final: audio flushed after a slow open can hold several utterances.)
+            done = stream.CloseRequested && response.FromFinalize == true;
         }
-        // Deliberately not finishing on speech_final: audio flushed after a slow open can hold several
-        // utterances, and Deepgram closes the socket once it has sent the last of them.
         if (isCurrent) Emit(live);
+        if (done) Finish(stream);
     }
 
     // MARK: - Ending
@@ -498,6 +505,7 @@ public sealed class DeepgramService
         [JsonPropertyName("channel")] public DeepgramChannel? Channel { get; set; }
         [JsonPropertyName("is_final")] public bool? IsFinal { get; set; }
         [JsonPropertyName("speech_final")] public bool? SpeechFinal { get; set; }
+        [JsonPropertyName("from_finalize")] public bool? FromFinalize { get; set; }
     }
 
     private sealed class DeepgramChannel

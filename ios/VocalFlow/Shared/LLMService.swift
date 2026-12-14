@@ -41,10 +41,11 @@ class LLMService {
     /// Dictation clean-up: the system prompt the options call for, then the transcript.
     func processText(_ text: String, options: LLMProcessingOptions) async throws -> String {
         guard let systemPrompt = Self.buildSystemPrompt(for: options) else { return text }
+        // No thinking: it makes the model spend seconds and most of its tokens on a one-line fix.
         return try await complete(messages: [
             ["role": "system", "content": systemPrompt],
             ["role": "user", "content": text],
-        ], temperature: 0, timeout: requestTimeout)
+        ], temperature: 0, timeout: requestTimeout, reasoning: false)
     }
 
     /// General-purpose chat completion (meeting notes, chat-with-notes). The caller owns the
@@ -53,14 +54,17 @@ class LLMService {
         try await complete(messages: messages, temperature: temperature, timeout: timeout)
     }
 
-    private func complete(messages: [[String: String]], temperature: Double, timeout: TimeInterval) async throws -> String {
+    /// `reasoning: false` asks Zibi's server to turn the model's thinking off; nil keeps its default.
+    private func complete(messages: [[String: String]], temperature: Double, timeout: TimeInterval,
+                          reasoning: Bool? = nil) async throws -> String {
         guard let token = await backend.token() else { throw APIError.signedOut }
         var request = URLRequest(url: backend.polishURL)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = timeout
-        let body: [String: Any] = ["messages": messages, "temperature": temperature]
+        var body: [String: Any] = ["messages": messages, "temperature": temperature]
+        if let reasoning { body["reasoning"] = reasoning }
         guard let httpBody = try? JSONSerialization.data(withJSONObject: body) else {
             llmLogger.error("Failed to encode chat completion request body")
             throw APIError.encoding

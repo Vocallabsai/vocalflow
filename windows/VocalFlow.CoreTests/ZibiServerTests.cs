@@ -76,6 +76,8 @@ public class LlmServiceTests
         Assert.Equal("hi", call.Body["messages"]![0]!["content"]!.GetValue<string>());
         // The server picks the model; the app sends no model and no provider key.
         Assert.Null(call.Body["model"]);
+        // Meeting notes and chat keep the model's thinking.
+        Assert.Null(call.Body["reasoning"]);
     }
 
     [Fact]
@@ -86,6 +88,8 @@ public class LlmServiceTests
         Assert.Equal(new[] { "system", "user" }, messages.Select(m => m!["role"]!.GetValue<string>()));
         Assert.Equal("teh text", messages[1]!["content"]!.GetValue<string>());
         Assert.Equal(0, _server.Calls.Single().Body["temperature"]!.GetValue<double>());
+        // Dictation asks for no thinking: it cost ~2.5 s of a ~3.4 s clean-up on production.
+        Assert.False(_server.Calls.Single().Body["reasoning"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -217,6 +221,17 @@ public class DictationStreamTests : IDisposable
         await Task.Delay(500); // open by now
         for (var i = 0; i < 2; i++) _service.SendAudio(Chunk(), stream);
         Assert.Equal("bytes 16000", await Release(stream));
+    }
+
+    [Fact]
+    public async Task TheFinalizedResultIsDeliveredWithoutWaitingForTheClose()
+    {
+        _server.Behaviour = FakeListenServer.Mode.FinalizeFirst;
+        var stream = Press(4);
+        await Task.Delay(400); // open by now
+        var started = DateTime.UtcNow;
+        Assert.Equal("bytes 12800", await Release(stream));
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(1.5), "the 3 s close is not waited for");
     }
 
     [Fact]

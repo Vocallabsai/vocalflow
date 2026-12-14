@@ -15,6 +15,9 @@ struct LandingView: View {
 
     static let headerHeight: CGFloat = 74
     static let contentWidth: CGFloat = 1100
+    /// How far the page is scrolled, for the bee. A plain object the bee reads on every frame, so
+    /// scrolling doesn't re-render the page.
+    @State private var scroll = LandingScroll()
 
     var body: some View {
         GeometryReader { geo in
@@ -32,11 +35,22 @@ struct LandingView: View {
                         LandingFooter(onTop: { top(proxy) })
                     }
                     .padding(.top, Self.headerHeight)
+                    .background(GeometryReader { content in
+                        let top = content.frame(in: .named(LandingReveal.space)).minY
+                        Color.clear
+                            .onAppear { scroll.offset = max(0, -top) }
+                            .onChange(of: top) { scroll.offset = max(0, -$0) }
+                    })
                 }
                 .coordinateSpace(name: LandingReveal.space)
                 .scrollIndicators(.never)
                 .overlay(alignment: .top) {
                     LandingHeader(onJump: { jump(proxy, $0) }, onTop: { top(proxy) })
+                }
+                .overlay(alignment: .trailing) {
+                    // The bee flies in the margin beside the page (a narrow strip at least).
+                    LandingBee(hotkey: hotkey, scroll: scroll, onStart: onStart)
+                        .frame(width: min(340, max(170, (geo.size.width - Self.contentWidth) / 2 + 40)))
                 }
             }
         }
@@ -123,17 +137,18 @@ private struct LandingHero: View {
 
     var body: some View {
         let scale = min(1, max(0.7, (minHeight - 100) / 600))
-        VStack(spacing: 20 * scale) {
+        VStack(spacing: 24 * scale) {
             Spacer(minLength: 16)
-            BeeMark(size: 78 * scale, animated: true).rise(appeared, 0)
-            VStack(spacing: 0) {
+            // A big two-line headline with tight leading; it shrinks to fit a narrow window. The bee
+            // sits in the window's corner instead (`LandingBee`).
+            VStack(spacing: -16 * scale) {
                 Text("Think out loud.").foregroundStyle(Color.vlTextPrimary).rise(appeared, 0.08)
                 Text("Zibi does the typing.").foregroundStyle(Color.vlAccent).rise(appeared, 0.16)
             }
-            .font(.system(size: 54 * scale, weight: .regular, design: .serif))
+            .font(.system(size: 104 * scale, weight: .regular, design: .serif))
             .multilineTextAlignment(.center)
             .lineLimit(1)
-            .minimumScaleFactor(0.5)
+            .minimumScaleFactor(0.4)
 
             GetStartedButton(action: onStart)
                 .keyboardShortcut(.defaultAction)
@@ -154,6 +169,151 @@ private struct LandingHero: View {
         .frame(minHeight: minHeight)
         .padding(.horizontal, 32)
         .onAppear { appeared = true }
+    }
+}
+
+/// How far the landing page is scrolled.
+private final class LandingScroll {
+    var offset: CGFloat = 0
+}
+
+/// The landing page's pixel bee (`PixelBee`, flying `BeeFlightPath`). At the top of the page it
+/// sits on its flower in the bottom-right corner next to a speech bubble; clicking either starts,
+/// like "Get started". Scroll and it takes off and flies with the page, wings flapping, facing the
+/// way it flies and leaving a short dotted trail; back at the top it lands on the flower again.
+/// Reduce Motion keeps it on the flower.
+private struct LandingBee: View {
+    let hotkey: String
+    let scroll: LandingScroll
+    let onStart: () -> Void
+    @State private var flight = BeeFlight()
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
+                let pose = flight.pose(at: timeline.date.timeIntervalSinceReferenceDate,
+                                       offset: reduceMotion ? 0 : scroll.offset,
+                                       path: BeeFlightPath(column: geo.size),
+                                       hovering: hovering, still: reduceMotion)
+                Canvas { context, _ in pose.draw(&context) }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .overlay(alignment: .bottomTrailing) {
+                        startTargets
+                            .opacity(pose.bubble)
+                            .allowsHitTesting(pose.bubble > 0.5)
+                    }
+            }
+        }
+    }
+
+    /// The bubble and the resting bee (with its flower): both start, like "Get started".
+    private var startTargets: some View {
+        let bee = BeeFlightPath.beeSize
+        return HStack(alignment: .bottom, spacing: 2) {
+            Button(action: onStart) {
+                BeeBubble(symbol: symbol, lit: hovering)
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 50)
+            .accessibilityLabel("Get started with Zibi")
+            Button(action: onStart) {
+                Color.clear
+                    .frame(width: bee.width, height: bee.height + BeeFlightPath.flowerSize.height - 8)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+        }
+        .padding(.trailing, BeeFlightPath.flowerInset + BeeFlightPath.flowerSize.width / 2 + 2 * BeeFlightPath.cell
+                 - bee.width / 2)
+        .onHover { h in hovering = h }
+    }
+
+    /// "Right Option (⌥)" → "⌥"; a name without a symbol is used as it is.
+    private var symbol: String {
+        guard let open = hotkey.firstIndex(of: "("), let close = hotkey.lastIndex(of: ")"), open < close else { return hotkey }
+        return String(hotkey[hotkey.index(after: open)..<close])
+    }
+}
+
+/// The bee's speech bubble: dark, with a stepped pixel outline and a tail towards the bee.
+private struct BeeBubble: View {
+    let symbol: String
+    let lit: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Text("Hold")
+                Text(symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.vlAccent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(PixelBox().fill(Color.vlControlBg))
+                    .overlay(PixelBox().stroke(Color.vlAccent.opacity(0.6), lineWidth: 1))
+                Text("and talk")
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Color.vlTextPrimary)
+            Text("Click me to get started")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.vlTextSecondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .padding(.trailing, PixelBox.tail)
+        .background(PixelBox(withTail: true).fill(Color.vlCardBg))
+        .overlay(PixelBox(withTail: true).stroke(lit ? Color.vlAccent : Color.vlControlBorder, lineWidth: 2))
+        .fixedSize()
+        .animation(.easeOut(duration: 0.2), value: lit)
+    }
+}
+
+/// A box with stepped pixel corners and, optionally, a stepped tail on the right near the bottom.
+private struct PixelBox: Shape {
+    var withTail = false
+    static let tail: CGFloat = 9
+    private static let step: CGFloat = 3
+
+    func path(in rect: CGRect) -> Path {
+        let s = Self.step
+        let right = withTail ? rect.maxX - Self.tail : rect.maxX
+        let (left, top, bottom) = (rect.minX, rect.minY, rect.maxY)
+        var p = Path()
+        p.move(to: CGPoint(x: left + s, y: top))
+        p.addLine(to: CGPoint(x: right - s, y: top))
+        p.addLine(to: CGPoint(x: right - s, y: top + s))
+        p.addLine(to: CGPoint(x: right, y: top + s))
+        if withTail {
+            // ▶ in three steps, pointing at the bee.
+            let y = bottom - 24
+            p.addLine(to: CGPoint(x: right, y: y))
+            p.addLine(to: CGPoint(x: right + s, y: y))
+            p.addLine(to: CGPoint(x: right + s, y: y + s))
+            p.addLine(to: CGPoint(x: right + 2 * s, y: y + s))
+            p.addLine(to: CGPoint(x: right + 2 * s, y: y + 2 * s))
+            p.addLine(to: CGPoint(x: right + 3 * s, y: y + 2 * s))
+            p.addLine(to: CGPoint(x: right + 3 * s, y: y + 3 * s))
+            p.addLine(to: CGPoint(x: right + 2 * s, y: y + 3 * s))
+            p.addLine(to: CGPoint(x: right + 2 * s, y: y + 4 * s))
+            p.addLine(to: CGPoint(x: right + s, y: y + 4 * s))
+            p.addLine(to: CGPoint(x: right + s, y: y + 5 * s))
+            p.addLine(to: CGPoint(x: right, y: y + 5 * s))
+        }
+        p.addLine(to: CGPoint(x: right, y: bottom - s))
+        p.addLine(to: CGPoint(x: right - s, y: bottom - s))
+        p.addLine(to: CGPoint(x: right - s, y: bottom))
+        p.addLine(to: CGPoint(x: left + s, y: bottom))
+        p.addLine(to: CGPoint(x: left + s, y: bottom - s))
+        p.addLine(to: CGPoint(x: left, y: bottom - s))
+        p.addLine(to: CGPoint(x: left, y: top + s))
+        p.addLine(to: CGPoint(x: left + s, y: top + s))
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -179,6 +339,9 @@ private struct ScrollHint: View {
 private struct ShowcaseSection: View {
     let hotkey: String
     let viewport: CGFloat
+    /// The section's top edge in the scroll view, for the cards' scroll-linked motion.
+    @State private var top: CGFloat = .infinity
+    private static let height: CGFloat = 860
 
     var body: some View {
         GeometryReader { geo in
@@ -186,54 +349,85 @@ private struct ShowcaseSection: View {
             let cardWidth = min(300, max(220, w * 0.24))
             ZStack {
                 VStack(spacing: 14) {
-                    Text("Every app.\nEvery word.")
-                        .font(.system(size: 50, weight: .regular, design: .serif))
-                        .foregroundStyle(Color.vlTextPrimary)
-                        .multilineTextAlignment(.center)
+                    VStack(spacing: 0) {
+                        Text("Every app.").reveal(viewport)
+                        Text("Every word.").reveal(viewport, delay: 0.12)
+                    }
+                    .font(.system(size: 50, weight: .regular, design: .serif))
+                    .foregroundStyle(Color.vlTextPrimary)
                     Text("Hold \(hotkey) and talk in any app on your Mac. Zibi tidies it up as it types.")
                         .font(.system(size: 15))
                         .foregroundStyle(Color.vlTextSecondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 360)
+                        .reveal(viewport, delay: 0.24)
                 }
                 .position(x: w * 0.5, y: h * 0.5)
-                .reveal(viewport)
 
-                ShowcaseCards(size: geo.size, cardWidth: cardWidth, viewport: viewport)
+                ShowcaseCards(size: geo.size, cardWidth: cardWidth, progress: progress)
             }
         }
-        .frame(height: 860)
+        .frame(height: Self.height)
         .frame(maxWidth: LandingView.contentWidth + 120)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 30)
+        .trackTop($top)
+    }
+
+    /// 0 while the section's top is still below the window, ½ when the section is centred, 1 once
+    /// it has scrolled away at the top.
+    private var progress: CGFloat {
+        guard top.isFinite else { return 0 }
+        return min(1, max(0, (viewport - top) / (viewport + Self.height + 60)))
     }
 }
 
-/// The cards, each bobbing gently on its own rhythm off one shared timeline.
+/// The cards. Scrolling in, they gather round the headline from further out (and turned a little
+/// more), then drift at different speeds as the page moves, as if they floated at different
+/// depths. Zibi "dictates" into one card at a time: the spoken words come in under it with a live
+/// waveform, then its text types itself out. Each card also bobs gently on its own rhythm.
 private struct ShowcaseCards: View {
     let size: CGSize
     let cardWidth: CGFloat
-    let viewport: CGFloat
+    /// `ShowcaseSection.progress`.
+    let progress: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The order Zibi dictates into the cards, and how long each card's turn lasts.
+    private static let order = [2, 0, 4, 1, 6, 3, 5]
+    private static let turn = 3.4
+    /// How far each card drifts with the scroll (nearer cards drift more).
+    private static let depth: [CGFloat] = [0.6, 0.3, 0.8, 0.5, 0.9, 0.4, 0.7]
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 30)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
+            let turns = Int(t / Self.turn)
+            let live = Self.order[turns % Self.order.count]
+            let into = t - Double(turns) * Self.turn
             ZStack {
                 ForEach(0..<ShowcaseCard.all.count, id: \.self) { i in
-                    card(i, time: t)
+                    card(i, time: t, live: i == live ? into : nil)
                 }
             }
             .frame(width: size.width, height: size.height)
         }
     }
 
-    private func card(_ i: Int, time t: Double) -> some View {
+    private func card(_ i: Int, time t: Double, live: Double?) -> some View {
         let card = ShowcaseCard.all[i]
-        let phase: Double = t * (0.9 + 0.13 * Double(i % 4)) + Double(i) * 1.3
-        let bob = CGFloat(6 * sin(phase))
-        return FloatingCard(card: card, width: cardWidth, float: bob)
-            .position(x: size.width * card.x, y: size.height * card.y)
-            .reveal(viewport, delay: 0.05 * Double(i))
+        let enter: CGFloat = reduceMotion ? 1 : min(1, max(0, (progress - 0.04) / 0.34))
+        let gathered: CGFloat = 1 - pow(1 - enter, 3)
+        let spread: CGFloat = (1 - gathered) * 0.5
+        let drift: CGFloat = reduceMotion ? 0 : (0.5 - progress) * Self.depth[i] * 150
+        let bob: CGFloat = reduceMotion ? 0 : CGFloat(6 * sin(t * (0.9 + 0.13 * Double(i % 4)) + Double(i) * 1.3))
+        let x: CGFloat = size.width * card.x
+        let y: CGFloat = size.height * card.y
+        let turn: Double = Double(1 - gathered) * card.tilt * 4
+        return FloatingCard(card: card, width: cardWidth, float: bob, live: live, time: t)
+            .rotationEffect(.degrees(turn))
+            .opacity(Double(gathered))
+            .position(x: x + (x - size.width / 2) * spread, y: y + (y - size.height / 2) * spread + drift)
     }
 }
 
@@ -296,77 +490,106 @@ private struct FloatingCard: View {
     let width: CGFloat
     /// Vertical bob from the section's timeline.
     let float: CGFloat
+    /// Seconds into this card's turn while Zibi dictates into it; nil otherwise.
+    let live: Double?
+    /// The section's timeline, for the live waveform.
+    let time: Double
     @State private var hovering = false
 
     private var ink: Color { card.dark ? Color.vlTextPrimary : Paper.ink }
     private var inkSoft: Color { card.dark ? Color.vlTextSecondary : Paper.inkSoft }
     private var line: Color { card.dark ? Color(hex: 0x37322A) : Paper.line }
 
+    // A turn: 1.1 s of listening (the spoken words come in), 0.9 s of typing, then a pause.
+    private var listening: Bool { live.map { $0 < 1.1 } ?? false }
+    private var heard: Double { live.map { min(1, $0 / 1.0) } ?? 1 }
+    private var typed: Double { live.map { min(1, max(0, ($0 - 1.1) / 0.9)) } ?? 1 }
+    private var lit: Bool { hovering || (live.map { $0 < 2.6 } ?? false) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 7) {
-                Image(systemName: card.icon)
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 18, height: 18)
-                    .background(card.tint, in: RoundedRectangle(cornerRadius: 5))
-                Text(card.app).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(ink)
-                Text("·").foregroundStyle(inkSoft)
-                Text(card.context).font(.system(size: 12)).foregroundStyle(inkSoft).lineLimit(1)
-                Spacer(minLength: 4)
-                if let badge = card.badge {
-                    Text(badge)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Paper.honeyInk)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Capsule().fill(Color.vlAccent.opacity(0.22)))
-                }
-            }
-            .padding(.horizontal, 13).padding(.vertical, 10)
+            header
             Rectangle().fill(line).frame(height: 1)
             content
                 .padding(13)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Rectangle().fill(line).frame(height: 1)
             HStack(spacing: 6) {
-                Image(systemName: "waveform").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.vlAccent)
-                Text("“\(card.spoken)”")
+                if listening {
+                    LiveBars(time: time)
+                } else {
+                    Image(systemName: "waveform").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.vlAccent)
+                }
+                Text("“\(typedPart(card.spoken, heard))”")
                     .font(.system(size: 11))
                     .foregroundStyle(inkSoft)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            .frame(height: 13)
             .padding(.horizontal, 13).padding(.vertical, 8)
         }
         .frame(width: width)
         .background(card.dark ? Color(hex: 0x1D1A14) : Paper.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(hovering ? Color.vlAccent.opacity(0.7) : line, lineWidth: 1))
-        .shadow(color: .black.opacity(hovering ? 0.5 : 0.35), radius: hovering ? 26 : 16, y: 8)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(lit ? Color.vlAccent.opacity(0.75) : line, lineWidth: lit ? 1.5 : 1))
+        .shadow(color: .black.opacity(lit ? 0.5 : 0.35), radius: lit ? 26 : 16, y: 8)
         .rotationEffect(.degrees(hovering ? 0 : card.tilt))
-        .scaleEffect(hovering ? 1.04 : 1)
+        .scaleEffect(hovering ? 1.04 : lit ? 1.02 : 1)
         .offset(y: hovering ? -4 : float)
         .zIndex(hovering ? 1 : 0)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: lit)
         .onHover { h in withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { hovering = h } }
+    }
+
+    private var header: some View {
+        HStack(spacing: 7) {
+            Image(systemName: card.icon)
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 18, height: 18)
+                .background(card.tint, in: RoundedRectangle(cornerRadius: 5))
+            Text(card.app).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(ink)
+            Text("·").foregroundStyle(inkSoft)
+            Text(card.context).font(.system(size: 12)).foregroundStyle(inkSoft).lineLimit(1)
+            Spacer(minLength: 4)
+            if let badge = card.badge {
+                Text(badge)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Paper.honeyInk)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.vlAccent.opacity(0.22)))
+            }
+        }
+        .padding(.horizontal, 13).padding(.vertical, 10)
     }
 
     @ViewBuilder private var content: some View {
         switch card.body {
         case .text(let text):
-            Text(text).font(.system(size: 13.5)).foregroundStyle(ink).fixedSize(horizontal: false, vertical: true)
+            typing(text, size: 13.5)
         case .bubble(let text):
-            Text(text)
-                .font(.system(size: 13.5))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Color(hex: 0x2F80ED), in: RoundedRectangle(cornerRadius: 14))
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            ZStack(alignment: .topLeading) {
+                Text(text).opacity(0)
+                Text(typedPart(text, typed))
+            }
+            .font(.system(size: 13.5))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Color(hex: 0x2F80ED), in: RoundedRectangle(cornerRadius: 14))
+            .scaleEffect(typed > 0 ? 1 : 0.6, anchor: .bottomTrailing)
+            .opacity(typed > 0 ? 1 : 0)
+            .animation(.spring(response: 0.35, dampingFraction: 0.65), value: typed > 0)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         case .checklist(let items):
             VStack(alignment: .leading, spacing: 7) {
-                ForEach(items, id: \.self) { item in
+                ForEach(items.indices, id: \.self) { i in
                     HStack(spacing: 8) {
                         Circle().stroke(inkSoft, lineWidth: 1.2).frame(width: 13, height: 13)
-                        Text(item).font(.system(size: 13.5)).foregroundStyle(ink)
+                        Text(items[i]).font(.system(size: 13.5)).foregroundStyle(ink)
                     }
+                    .opacity(appeared(i, of: items.count) ? 1 : 0)
+                    .offset(x: appeared(i, of: items.count) ? 0 : -8)
+                    .animation(.easeOut(duration: 0.25), value: appeared(i, of: items.count))
                 }
             }
         case .code(let text):
@@ -376,58 +599,128 @@ private struct FloatingCard: View {
                 }
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(inkSoft.opacity(0.7))
-                Text(text).font(.system(size: 13)).foregroundStyle(ink).fixedSize(horizontal: false, vertical: true)
+                typing(text, size: 13)
             }
         case .bullets(let title, let items):
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(ink)
-                ForEach(items, id: \.self) { item in
+                    .opacity(typed > 0 ? 1 : 0)
+                ForEach(items.indices, id: \.self) { i in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("•").foregroundStyle(ink)
-                        Text(item).font(.system(size: 13.5)).foregroundStyle(ink)
+                        Text(items[i]).font(.system(size: 13.5)).foregroundStyle(ink)
                     }
+                    .opacity(appeared(i, of: items.count) ? 1 : 0)
+                    .offset(x: appeared(i, of: items.count) ? 0 : -8)
+                    .animation(.easeOut(duration: 0.25), value: appeared(i, of: items.count))
                 }
             }
         }
+    }
+
+    /// Text typing itself out, with a caret. The whole text, invisible, keeps the card's size.
+    private func typing(_ text: String, size: CGFloat) -> some View {
+        let caret: Text = live != nil && typed < 1 ? Text("▍").foregroundColor(Color.vlAccent) : Text("")
+        return ZStack(alignment: .topLeading) {
+            Text(text).opacity(0)
+            Text(typedPart(text, typed)) + caret
+        }
+        .font(.system(size: size))
+        .foregroundStyle(ink)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func typedPart(_ text: String, _ fraction: Double) -> String {
+        fraction >= 1 ? text : String(text.prefix(Int(Double(text.count) * fraction)))
+    }
+
+    /// Lists come in item by item as the typing goes.
+    private func appeared(_ i: Int, of count: Int) -> Bool {
+        typed >= Double(i + 1) / Double(count + 1)
+    }
+}
+
+/// A small live waveform: Zibi is listening.
+private struct LiveBars: View {
+    let time: Double
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 1.5) {
+            ForEach(0..<4, id: \.self) { i in
+                Capsule()
+                    .fill(Color.vlAccent)
+                    .frame(width: 2, height: CGFloat(3 + 7 * abs(sin(time * 9 + Double(i) * 1.3))))
+            }
+        }
+        .frame(width: 13, height: 11)
     }
 }
 
 // MARK: - Cream panels
 
-/// A light panel inset in the dark page.
+/// A light panel inset in the dark page. As it scrolls up into view it opens out to its full width
+/// (it starts a little narrower and rounder), and its content gets how far along that is (0...1)
+/// to move with it.
 private struct PaperPanel<Content: View>: View {
-    @ViewBuilder var content: Content
+    let viewport: CGFloat
+    @ViewBuilder let content: (CGFloat) -> Content
+    @State private var top: CGFloat = .infinity
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        content
+        let open = opened
+        content(open)
             .padding(.horizontal, 56)
             .padding(.vertical, 80)
             .frame(maxWidth: .infinity)
-            .background(Paper.bg, in: RoundedRectangle(cornerRadius: 28))
+            .background(
+                RoundedRectangle(cornerRadius: 28 + 12 * (1 - open))
+                    .fill(Paper.bg)
+                    .padding(.horizontal, 24 * (1 - open))
+                    .padding(.vertical, 10 * (1 - open))
+            )
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
+            .trackTop($top)
+    }
+
+    /// 0 while the panel's top is below the window, 1 once it's 60% of the way up.
+    private var opened: CGFloat {
+        if reduceMotion { return 1 }
+        guard top.isFinite else { return 0 }
+        let progress: CGFloat = min(1, max(0, (viewport - top) / (viewport * 0.6)))
+        return 1 - pow(1 - progress, 3)
     }
 }
 
+/// Eyebrow, serif title and text, coming in one after another (the title line by line).
 private struct PaperHeading: View {
     let eyebrow: String
     let title: String
     let text: String
+    let viewport: CGFloat
+    var delay: Double = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(eyebrow.uppercased())
                 .font(.system(size: 11, weight: .semibold)).tracking(1.6)
                 .foregroundStyle(Paper.honeyInk)
-            Text(title)
-                .font(.system(size: 40, weight: .regular, design: .serif))
-                .foregroundStyle(Paper.ink)
-                .fixedSize(horizontal: false, vertical: true)
+                .reveal(viewport, delay: delay)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(title.components(separatedBy: "\n").enumerated()), id: \.offset) { i, line in
+                    Text(line).reveal(viewport, delay: delay + 0.08 + 0.1 * Double(i))
+                }
+            }
+            .font(.system(size: 40, weight: .regular, design: .serif))
+            .foregroundStyle(Paper.ink)
+            .fixedSize(horizontal: false, vertical: true)
             Text(text)
                 .font(.system(size: 16))
                 .foregroundStyle(Paper.inkSoft)
                 .frame(maxWidth: 420, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
+                .reveal(viewport, delay: delay + 0.3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -467,23 +760,25 @@ private struct DictionarySection: View {
     let viewport: CGFloat
 
     var body: some View {
-        PaperPanel {
+        PaperPanel(viewport: viewport) { open in
             HStack(alignment: .center, spacing: 56) {
                 PaperWindow(title: "Notes", subtitle: "Weekly plan") {
                     DictionaryDemo()
                 }
                 .frame(maxWidth: 480)
+                .rotationEffect(.degrees(-2 * Double(1 - open)))
+                .offset(x: -30 * (1 - open))
                 .reveal(viewport)
 
                 PaperHeading(eyebrow: "Your dictionary",
                              title: "Your words,\nspelled your way.",
-                             text: "Names, places, team jargon. Correct a word right after Zibi types it, and the new spelling goes into your dictionary.")
-                    .reveal(viewport, delay: 0.1)
+                             text: "Names, places, team jargon. Correct a word right after Zibi types it, and the new spelling goes into your dictionary.",
+                             viewport: viewport, delay: 0.1)
+                    .offset(x: 20 * (1 - open))
             }
             .frame(maxWidth: LandingView.contentWidth)
         }
     }
-
 }
 
 /// "Kunal" gets corrected to "Kunaal", the spelling is saved, and it joins the dictionary — on a loop.
@@ -497,11 +792,11 @@ private struct DictionaryDemo: View {
             let fixed = struck ? min(6, max(0, Int((t - 1.4) * 9))) : 0
             let saved = t > 2.5
             let added = t > 3.0
+            let name: Text = struck ? Text("Kunal").strikethrough(color: Paper.inkSoft).foregroundColor(Paper.inkSoft) : Text("Kunal")
+            let fix: Text = fixed > 0 ? Text(" " + String("Kunaal".prefix(fixed))).bold().underline(color: Color.vlAccent) : Text("")
+            let caret: Text = struck && fixed < 6 ? Text("▍").foregroundColor(Color.vlAccent) : Text("")
             VStack(alignment: .leading, spacing: 16) {
-                (Text("Lunch with ")
-                 + (struck ? Text("Kunal").strikethrough(color: Paper.inkSoft).foregroundColor(Paper.inkSoft) : Text("Kunal"))
-                 + (fixed > 0 ? Text(" " + String("Kunaal".prefix(fixed))).bold().underline(color: Color.vlAccent) : Text(""))
-                 + Text(" at Toit on Friday."))
+                (Text("Lunch with ") + name + fix + caret + Text(" at Toit on Friday."))
                     .font(.system(size: 16))
                     .foregroundStyle(Paper.ink)
                     .frame(height: 22, alignment: .leading)
@@ -552,24 +847,27 @@ private struct MeetingsSection: View {
     let viewport: CGFloat
 
     var body: some View {
-        PaperPanel {
+        PaperPanel(viewport: viewport) { open in
             HStack(alignment: .center, spacing: 56) {
                 VStack(alignment: .leading, spacing: 22) {
                     PaperHeading(eyebrow: "Meetings",
                                  title: "Meetings that\nwrite themselves.",
-                                 text: "Start a meeting and keep talking. Zibi listens to both sides and writes the notes when you're done.")
+                                 text: "Start a meeting and keep talking. Zibi listens to both sides and writes the notes when you're done.",
+                                 viewport: viewport)
                     VStack(alignment: .leading, spacing: 10) {
-                        check("Works with Zoom, Google Meet and Teams")
-                        check("A reminder from your calendar before each call")
-                        check("Ask your notes anything, later")
+                        check("Works with Zoom, Google Meet and Teams").reveal(viewport, delay: 0.42)
+                        check("A reminder from your calendar before each call").reveal(viewport, delay: 0.5)
+                        check("Ask your notes anything, later").reveal(viewport, delay: 0.58)
                     }
                 }
-                .reveal(viewport)
+                .offset(x: -20 * (1 - open))
 
                 PaperWindow(title: "Weekly sync", subtitle: "24 min") {
                     MeetingDemo()
                 }
                 .frame(maxWidth: 480)
+                .rotationEffect(.degrees(2 * Double(1 - open)))
+                .offset(x: 30 * (1 - open))
                 .reveal(viewport, delay: 0.1)
             }
             .frame(maxWidth: LandingView.contentWidth)
@@ -586,7 +884,6 @@ private struct MeetingsSection: View {
             Text(text).font(.system(size: 14.5)).foregroundStyle(Paper.ink)
         }
     }
-
 }
 
 /// Lines of a call appear one by one while recording, then the notes write themselves — on a loop.
@@ -609,6 +906,7 @@ private struct MeetingDemo: View {
                     } else {
                         Circle().fill(Color(hex: 0xE5484D)).frame(width: 8, height: 8).opacity(pulse)
                         Text("Recording").foregroundStyle(Paper.ink)
+                        LiveBars(time: time)
                     }
                 }
                 .font(.system(size: 11.5, weight: .semibold))
@@ -665,139 +963,195 @@ private struct MeetingDemo: View {
 
 // MARK: - Languages
 
+/// Languages as type rather than chips. Left: the headline and Zibi's three ways with language,
+/// the one in the current example marked. Right: the example, said and then typed. Below: every
+/// language in its own script, then the mixes, with the example's one lit up. Examples take turns.
 private struct LanguagesSection: View {
     let viewport: CGFloat
 
-    // The same lists Settings offers (AI Polish → translate, code-mix).
-    private let languages = ["English", "Hindi", "Spanish", "French", "German", "Portuguese", "Japanese", "Korean",
-                             "Arabic", "Bengali", "Tamil", "Telugu", "Kannada", "Marathi", "Punjabi", "Russian",
-                             "Chinese", "Italian", "Dutch", "Swahili"]
-    private let mixes = ["Hinglish", "Tanglish", "Benglish", "Kanglish", "Tenglish", "Minglish", "Punglish",
-                         "Spanglish", "Franglais", "Portuñol", "Chinglish", "Japlish", "Konglish", "Arabizi", "Sheng"]
-
-    var body: some View {
-        VStack(spacing: 36) {
-            VStack(spacing: 12) {
-                Text("MULTILINGUAL").font(.system(size: 11, weight: .semibold)).tracking(1.6)
-                    .foregroundStyle(Color.vlAccent)
-                Text("Speak the way you think.")
-                    .font(.system(size: 40, weight: .regular, design: .serif))
-                    .foregroundStyle(Color.vlTextPrimary)
-                Text("Pick your language, mix two in one sentence, or have Zibi translate as you speak.")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color.vlTextSecondary)
-                    .multilineTextAlignment(.center)
-            }
-            .reveal(viewport)
-            TranslateTicker()
-                .reveal(viewport, delay: 0.05)
-            VStack(spacing: 12) {
-                Marquee(items: languages, reversed: false, highlight: false)
-                Marquee(items: mixes, reversed: true, highlight: true)
-            }
-            .reveal(viewport, delay: 0.1)
-        }
-        .padding(.vertical, 100)
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity)
-    }
-}
-
-/// An endless row of pills drifting sideways, fading out at both edges. Driven by a timeline so
-/// it always moves (an implicit repeat-forever animation didn't start reliably in a ScrollView).
-private struct Marquee: View {
-    let items: [String]
-    let reversed: Bool
-    let highlight: Bool
-    /// Points per second.
-    var speed: Double = 28
-    @State private var rowWidth: CGFloat = 0
-
-    var body: some View {
-        GeometryReader { geo in
-            TimelineView(.periodic(from: .now, by: 1.0 / 30)) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                let shift = rowWidth > 0 ? CGFloat((t * speed).truncatingRemainder(dividingBy: Double(rowWidth))) : 0
-                HStack(spacing: 10) {
-                    row.background(GeometryReader { g in
-                        Color.clear
-                            .onAppear { rowWidth = g.size.width + 10 }
-                            .onChange(of: g.size.width) { rowWidth = $0 + 10 }
-                    })
-                    row
-                }
-                .offset(x: reversed ? shift - rowWidth : -shift)
-                .frame(width: geo.size.width, alignment: .leading)
-            }
-        }
-        .frame(height: 36)
-        .clipped()
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08),
-                                     .init(color: .black, location: 0.92), .init(color: .clear, location: 1)],
-                             startPoint: .leading, endPoint: .trailing))
-    }
-
-    private var row: some View {
-        HStack(spacing: 10) {
-            ForEach(items, id: \.self) { item in
-                Text(item)
-                    .font(.system(size: 14, weight: highlight ? .semibold : .regular))
-                    .foregroundStyle(highlight ? Color.vlAccent : Color.vlTextPrimary)
-                    .padding(.horizontal, 15).padding(.vertical, 7)
-                    .background(Capsule().fill(highlight ? Color.vlAccent.opacity(0.10) : Color.vlCardBg.opacity(0.9)))
-                    .overlay(Capsule().stroke(highlight ? Color.vlAccent.opacity(0.4) : Color.vlControlBorder, lineWidth: 1))
-                    .fixedSize()
-            }
-        }
-        .fixedSize()
-    }
-}
-
-/// Cycles through examples: what was said, then what Zibi typed, typing itself out.
-private struct TranslateTicker: View {
-    private let examples: [(said: String, typed: String, tag: String)] = [
-        ("kal subah das baje call karte hain", "Let's call tomorrow at 10 am.", "Hinglish → English"),
-        ("ये रिपोर्ट शुक्रवार तक भेज देना", "Please send this report by Friday.", "Hindi → English"),
-        ("¿podemos mover la reunión al lunes?", "Can we move the meeting to Monday?", "Spanish → English"),
-        ("bhai deck ready hai bas review baaki hai", "Bhai, deck ready hai, bas review baaki hai.", "Hinglish, as you said it"),
-    ]
-    private let period = 3.6
+    /// The languages Settings offers for translation, each written in its own script.
+    private static let names = ["English", "हिन्दी", "Español", "Français", "Deutsch", "Português", "日本語", "한국어",
+                                "العربية", "বাংলা", "தமிழ்", "తెలుగు", "ಕನ್ನಡ", "मराठी", "ਪੰਜਾਬੀ", "Русский",
+                                "中文", "Italiano", "Nederlands", "Kiswahili"]
+    /// The code-mix styles Settings offers.
+    private static let mixes = ["Hinglish", "Tanglish", "Benglish", "Kanglish", "Tenglish", "Minglish", "Punglish",
+                                "Spanglish", "Franglais", "Portuñol", "Chinglish", "Japlish", "Konglish", "Arabizi", "Sheng"]
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 30)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            let index = Int(t / period) % examples.count
-            let local = t.truncatingRemainder(dividingBy: period)
-            let example = examples[index]
-            let typedCount = min(example.typed.count, max(0, Int((local - 0.5) * 34)))
-            let caretOn = Int(t * 2.5).isMultiple(of: 2)
-            VStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "waveform").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.vlAccent)
-                    Text("“\(example.said)”").font(.system(size: 14)).italic().foregroundStyle(Color.vlTextSecondary)
+            let turns = Int(t / LanguageExample.turn)
+            let example = LanguageExample.all[turns % LanguageExample.all.count]
+            let into = t - Double(turns) * LanguageExample.turn
+            VStack(alignment: .leading, spacing: 64) {
+                HStack(alignment: .top, spacing: 72) {
+                    intro(example)
+                        .frame(width: 400, alignment: .leading)
+                    LanguageDemo(example: example, into: into, time: t)
+                        .id(turns)
+                        .transition(.opacity)
+                        .reveal(viewport, delay: 0.25)
                 }
-                .id("said\(index)")
-                .transition(.opacity)
-                Image(systemName: "arrow.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.vlTextSecondary)
-                HStack(spacing: 0) {
-                    Text(String(example.typed.prefix(typedCount)))
-                        .font(.system(size: 19, weight: .regular, design: .serif))
-                        .foregroundStyle(Color.vlTextPrimary)
-                    Rectangle().fill(Color.vlAccent).frame(width: 2, height: 20).opacity(caretOn ? 1 : 0)
-                }
-                .frame(height: 26)
-                Text(example.tag)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.vlAccent)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(Capsule().fill(Color.vlAccent.opacity(0.12)))
+                specimen(example)
+                    .reveal(viewport, delay: 0.35)
             }
-            .padding(.horizontal, 30).padding(.vertical, 20)
-            .frame(width: 560)
-            .background(Color.vlCardBg.opacity(0.9), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.vlCardBorder, lineWidth: 1))
-            .animation(.easeInOut(duration: 0.35), value: index)
+            .frame(maxWidth: LandingView.contentWidth, alignment: .leading)
+            .animation(.easeInOut(duration: 0.35), value: turns)
         }
+        .padding(.vertical, 120)
+        .padding(.horizontal, 80) // the cream panels' content inset (24 + 56), so the columns line up
+        .frame(maxWidth: .infinity)
+    }
+
+    private func intro(_ example: LanguageExample) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Speak the way").reveal(viewport)
+                Text("you think.").reveal(viewport, delay: 0.1)
+            }
+            .font(.system(size: 46, weight: .regular, design: .serif))
+            .foregroundStyle(Color.vlTextPrimary)
+            Text("Pick a language, mix two in one sentence, or have Zibi translate as you speak.")
+                .font(.system(size: 16))
+                .foregroundStyle(Color.vlTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .reveal(viewport, delay: 0.18)
+            VStack(spacing: 0) {
+                ForEach(LanguageExample.Mode.allCases, id: \.self) { mode in
+                    modeRow(mode, active: mode == example.mode)
+                        .reveal(viewport, delay: 0.26 + 0.08 * Double(mode.rawValue))
+                }
+            }
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.vlCardBorder).frame(height: 1) }
+            .padding(.top, 6)
+        }
+    }
+
+    private func modeRow(_ mode: LanguageExample.Mode, active: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(String(format: "%02d", mode.rawValue + 1))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(active ? Color.vlAccent : Color.vlTextSecondary.opacity(0.6))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(mode.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(active ? Color.vlAccent : Color.vlTextPrimary)
+                Text(mode.detail)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.vlTextSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 14)
+        .overlay(alignment: .top) { Rectangle().fill(Color.vlCardBorder).frame(height: 1) }
+    }
+
+    /// Every language, then the mixes, as running text with the example's one lit up.
+    private func specimen(_ example: LanguageExample) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Self.list(Self.names, lit: example.lit, separator: "  ·  ")
+                .font(.system(size: 26, weight: .regular, design: .serif))
+                .lineSpacing(8)
+            (Text("And the mixes:  ").font(.system(size: 13, weight: .semibold)).foregroundColor(Color.vlTextSecondary)
+             + Self.list(Self.mixes, lit: example.lit, separator: ", ").font(.system(size: 17, design: .serif).italic()))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private static func list(_ items: [String], lit: String, separator: String) -> Text {
+        var text = Text("")
+        for (i, item) in items.enumerated() {
+            if i > 0 { text = text + Text(separator).foregroundColor(Color.vlTextSecondary.opacity(0.35)) }
+            // The left-to-right mark keeps the separators in place round right-to-left names.
+            text = text + Text(item + "\u{200E}").foregroundColor(item == lit ? Color.vlAccent : Color.vlTextPrimary.opacity(0.5))
+        }
+        return text
+    }
+}
+
+/// One turn of the languages section: what was said, what Zibi typed, and which way it went.
+private struct LanguageExample {
+    enum Mode: Int, CaseIterable {
+        case asSaid, translated, yourLanguage
+
+        var title: String {
+            switch self {
+            case .asSaid: return "As you said it"
+            case .translated: return "Translated"
+            case .yourLanguage: return "In your language"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .asSaid: return "Mix two in one sentence. Hinglish stays Hinglish."
+            case .translated: return "Speak one language, type another."
+            case .yourLanguage: return "Dictate in your own language, tidied up."
+            }
+        }
+    }
+
+    let said: String
+    let typed: String
+    let label: String
+    let mode: Mode
+    /// The name lit up below (from the languages or the mixes).
+    let lit: String
+
+    static let turn = 3.8
+    static let all: [LanguageExample] = [
+        .init(said: "bhai deck ready hai bas review baaki hai", typed: "Bhai, deck ready hai, bas review baaki hai.",
+              label: "Hinglish, as you said it", mode: .asSaid, lit: "Hinglish"),
+        .init(said: "ये रिपोर्ट शुक्रवार तक भेज देना", typed: "Please send this report by Friday.",
+              label: "Hindi → English", mode: .translated, lit: "हिन्दी"),
+        .init(said: "¿podemos mover la reunión al lunes?", typed: "¿Podemos mover la reunión al lunes?",
+              label: "Spanish", mode: .yourLanguage, lit: "Español"),
+        .init(said: "kal subah das baje call karte hain", typed: "Let's call tomorrow at 10 am.",
+              label: "Hinglish → English", mode: .translated, lit: "Hinglish"),
+        .init(said: "let's meet tomorrow at ten", typed: "चलो कल दस बजे मिलते हैं।",
+              label: "English → Hindi", mode: .translated, lit: "हिन्दी"),
+    ]
+}
+
+/// The example: the words coming in as they're said (with a live waveform), a rule, then Zibi's
+/// text typing itself out in large type.
+private struct LanguageDemo: View {
+    let example: LanguageExample
+    /// Seconds into this example's turn.
+    let into: Double
+    let time: Double
+
+    var body: some View {
+        let listening = into < 1.2
+        let heard = min(1, into / 1.1)
+        let typed = min(1, max(0, (into - 1.25) / 1.0))
+        let caret: Text = typed < 1 && Int(time * 2.5) % 2 == 0 ? Text("▍").foregroundColor(Color.vlAccent) : Text("")
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                if listening {
+                    LiveBars(time: time)
+                } else {
+                    Image(systemName: "waveform").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.vlAccent)
+                }
+                Text(example.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.vlAccent)
+            }
+            Text("“\(part(example.said, heard))”")
+                .font(.system(size: 18, design: .serif).italic())
+                .foregroundStyle(Color.vlTextSecondary)
+                .frame(height: 26, alignment: .leading)
+            Rectangle().fill(Color.vlCardBorder).frame(height: 1)
+            (Text(part(example.typed, typed)) + caret)
+                .font(.system(size: 30, weight: .regular, design: .serif))
+                .foregroundStyle(Color.vlTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 80, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 10)
+    }
+
+    private func part(_ text: String, _ fraction: Double) -> String {
+        fraction >= 1 ? text : String(text.prefix(Int(Double(text.count) * fraction)))
     }
 }
 
@@ -914,17 +1268,22 @@ private struct Pill: View {
     }
 }
 
-/// Fades and lifts into place when the view scrolls into sight (once).
+/// Comes into place when the view scrolls into sight (once): it fades in, rises, sharpens from a
+/// slight blur and settles to full size, on a soft spring. Reduce Motion keeps only the fade.
 private struct LandingReveal: ViewModifier {
     static let space = "landingScroll"
     let viewport: CGFloat
     let delay: Double
     @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content
+        let moving = !shown && !reduceMotion
+        return content
             .opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : 24)
+            .blur(radius: moving ? 6 : 0)
+            .scaleEffect(moving ? 0.97 : 1)
+            .offset(y: moving ? 28 : 0)
             .background(GeometryReader { geo in
                 let top = geo.frame(in: .named(Self.space)).minY
                 Color.clear
@@ -935,7 +1294,7 @@ private struct LandingReveal: ViewModifier {
 
     private func check(_ top: CGFloat) {
         guard !shown, top < viewport - 60 else { return }
-        withAnimation(.easeOut(duration: 0.7).delay(delay)) { shown = true }
+        withAnimation(.spring(response: 0.85, dampingFraction: 0.88).delay(delay)) { shown = true }
     }
 }
 
@@ -949,5 +1308,16 @@ private extension View {
 
     func reveal(_ viewport: CGFloat, delay: Double = 0) -> some View {
         modifier(LandingReveal(viewport: viewport, delay: delay))
+    }
+
+    /// Keeps `top` at this view's top edge in the landing scroll view (0 = the top of the scroll
+    /// area), to the nearest point so small moves don't re-render.
+    func trackTop(_ top: Binding<CGFloat>) -> some View {
+        background(GeometryReader { geo in
+            let y = geo.frame(in: .named(LandingReveal.space)).minY.rounded()
+            Color.clear
+                .onAppear { top.wrappedValue = y }
+                .onChange(of: y) { top.wrappedValue = $0 }
+        })
     }
 }
