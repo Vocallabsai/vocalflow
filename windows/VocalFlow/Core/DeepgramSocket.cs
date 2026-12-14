@@ -22,6 +22,12 @@ internal readonly record struct OutFrame(ReadOnlyMemory<byte> Data, bool IsText)
 internal static class DeepgramSocket
 {
     public const string CloseStreamMessage = "{\"type\":\"CloseStream\"}";
+    /// <summary>
+    /// Sent just before <see cref="CloseStreamMessage"/> at key-up: Deepgram marks the result for the last of
+    /// the audio <c>from_finalize</c>, which is delivered at once (~0.7 s on production) instead of waiting
+    /// for the socket to close (~0.5 s later).
+    /// </summary>
+    public const string FinalizeMessage = "{\"type\":\"Finalize\"}";
     public const string KeepAliveMessage = "{\"type\":\"KeepAlive\"}";
 
     /// <summary>

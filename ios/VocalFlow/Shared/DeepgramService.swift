@@ -75,6 +75,10 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
     static var finishTimeout: TimeInterval = 5
     /// After the key is released while the socket is still opening (token, sign-in check, retry).
     static var connectTimeout: TimeInterval = 15
+    /// Sent together at key-up, after the buffered audio. `Finalize` makes Deepgram mark the result
+    /// for the last of the audio `from_finalize`, which is delivered at once (~0.7 s on production);
+    /// `CloseStream` then ends the socket (~0.5 s later), the fallback if that mark never comes.
+    private static let finalizeMessage = #"{"type":"Finalize"}"#
     private static let closeMessage = #"{"type":"CloseStream"}"#
 
     init(backend: ZibiBackend = .shared) {
@@ -190,6 +194,7 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
             let gaveUp = stream.gaveUp
             var closeSent = false
             if stream.isOpen, let task = stream.task {
+                task.send(.string(Self.finalizeMessage)) { _ in }
                 task.send(.string(Self.closeMessage)) { _ in }
                 closeSent = true
             }
@@ -324,10 +329,13 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         }
         let live = stream.liveText
         let isCurrent = current === stream
+        // The key is up and Deepgram has transcribed the last of the audio: no need to wait for
+        // the socket to close. (Not `speech_final`: audio flushed after a slow open can hold
+        // several utterances, each ending in one.)
+        let done = stream.closeRequested && response.fromFinalize == true
         lock.unlock()
-        // Deliberately not finishing on `speech_final`: audio flushed after a slow open can hold
-        // several utterances, and Deepgram closes the socket once it has sent the last of them.
         if isCurrent { emit(live) }
+        if done { finish(stream) }
     }
 
     // MARK: - Ending
@@ -476,6 +484,7 @@ extension DeepgramService {
         }
         let closeNow = stream.closeRequested
         if closeNow {
+            webSocketTask.send(.string(Self.finalizeMessage)) { _ in }
             webSocketTask.send(.string(Self.closeMessage)) { _ in }
         }
         let attempt = stream.attempts
@@ -507,11 +516,13 @@ private struct DeepgramResponse: Codable {
     let channel: DeepgramChannel?
     let isFinal: Bool?
     let speechFinal: Bool?
+    let fromFinalize: Bool?
 
     enum CodingKeys: String, CodingKey {
         case channel
-        case isFinal     = "is_final"
-        case speechFinal = "speech_final"
+        case isFinal      = "is_final"
+        case speechFinal  = "speech_final"
+        case fromFinalize = "from_finalize"
     }
 }
 

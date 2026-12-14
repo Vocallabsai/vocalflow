@@ -170,10 +170,14 @@ struct SettingsView: View {
         }
     }
 
+    /// Inside the main window's settings (next to Preferences, Profile…): same title, column and
+    /// spacing as those pages. The standalone settings window keeps its compact layout.
+    private var isEmbedded: Bool { embeddedSection != nil }
+
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                pageHeader
+                if isEmbedded { embeddedHeader } else { pageHeader }
 
                 switch section {
                 case .dictation:
@@ -194,23 +198,39 @@ struct SettingsView: View {
                     aboutSection
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 34)
-            .padding(.bottom, 20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, isEmbedded ? 40 : 20)
+            .padding(.top, isEmbedded ? 40 : 34)
+            .padding(.bottom, isEmbedded ? 40 : 20)
+            .frame(maxWidth: isEmbedded ? 740 : .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
             .id(section)                 // new identity per page → crossfade on switch
             .transition(.opacity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Soft accent glow bleeding in from the top-right gives the content pane depth.
         .background(alignment: .topTrailing) {
-            Circle()
-                .fill(Color.vlAccent.opacity(0.13))
-                .frame(width: 380, height: 380)
-                .blur(radius: 100)
-                .offset(x: 110, y: -150)
-                .allowsHitTesting(false)
+            if !isEmbedded {
+                Circle()
+                    .fill(Color.vlAccent.opacity(0.13))
+                    .frame(width: 380, height: 380)
+                    .blur(radius: 100)
+                    .offset(x: 110, y: -150)
+                    .allowsHitTesting(false)
+            }
         }
+    }
+
+    /// Like the main window's other settings pages: large serif title, plain subtitle.
+    private var embeddedHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(section.title)
+                .font(.system(size: 34, weight: .regular, design: .serif))
+                .foregroundStyle(Color.vlTextPrimary)
+            Text(section.subtitle)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.vlTextSecondary)
+        }
+        .padding(.bottom, 16)
     }
 
     private var pageHeader: some View {
