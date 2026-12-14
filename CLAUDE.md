@@ -94,13 +94,16 @@ on first-run vs. returning-user:
 `DictationStream` (`beginSession()`), so a press can start while the last one is still
 finishing: audio is buffered until the socket opens (`connect(_:token:…)` runs once the login
 token is in hand), a failed handshake is retried once, and on key-up `closeStream(_:)` sends
-`CloseStream` *after* the buffered audio and returns when the server closes the socket (5 s
-safety timeout, 15 s if it never opened). Each dictation logs `Dictation timing:` (category
+`Finalize` + `CloseStream` *after* the buffered audio and returns as soon as Deepgram's
+`from_finalize` result arrives (~0.7 s on production; else when the socket closes, ~0.5 s later;
+5 s safety timeout, 15 s if it never opened). Each dictation logs `Dictation timing:` (category
 `hotkey`: words ready / AI Polish / pasted, in ms after key-up) and the socket logs
 `WebSocket opened in N ms` (category `deepgram`); read them with `log stream --level info`.
 Dictation needs sign-in. `DictationStreamTests`
 drive it against a local fake server. → optional `LLMService` (`/zibi/polish`: the server's DeepSeek on OpenRouter; no
-model or provider on the app side; post-processing:
+model or provider on the app side; dictation clean-up sends `"reasoning": false`, which the
+server turns into OpenRouter's `reasoning: {enabled: false}` — thinking took ~2.5 s of a ~3.4 s
+clean-up — while meeting notes and chat keep it; post-processing:
 spelling/grammar/code-mix transliteration/translation) → `TextInjector` (writes to
 pasteboard, posts synthetic Cmd+V, then restores the old clipboard).
 
@@ -125,6 +128,12 @@ template menu-bar icon; `scripts/make-app-icon.swift` renders `Resources/AppIcon
 that same file (build command in its header). `HiveBackground` is the animated pixel-art
 hive (with a faint honeycomb lit under the mouse when given `pointer`) behind the landing
 page / setup flow and inside the Home banner; the dashboard and settings pages are plain.
+The landing page's mascot is a pixel-art version of the same bee (`PixelBee.swift`, on the
+hive's 4-pt grid; `LandingBee` in `LandingView.swift` draws it): it sits on a flower in the
+bottom-right corner next to a "Hold ⌥ and talk" bubble (click either to start) and, as the
+page scrolls, flies a figure-of-eight down the right margin with a fading dotted trail
+(`BeeFlightPath` / `BeeFlight`, pure and tested in `LandingBeeTests`). It replaced a peeking
+bee with a tilted paper note, which the user felt looked copied from Kivi and "vibe coded".
 Home (`NotesListPage` with no folder) = `HomeBanner` + `QuickAccessRow` (`HomeDashboard.swift`)
 above the meetings timeline. The settings window uses a hidden titlebar
 (`.fullSizeContentView`), so the sidebar owns the full window height. The **Dictionary**
@@ -170,7 +179,11 @@ not set up (`AppState.onboardingCompleted`, which defaults to false), `MainView`
 Microphone → Accessibility → practice → ready (done steps are skipped); then the
 dashboard (`router.route = .home`). Signing out or an ended session goes back to the landing
 page. Landing sections animate off `TimelineView`s, not implicit repeat-forever animations
-(those didn't start inside the ScrollView). `MainWindowController.requireSignIn()` makes
+(those didn't start inside the ScrollView). Scroll-linked motion (showcase cards gathering and
+drifting, cream panels opening out) reads a section's position with `trackTop` (a
+GeometryReader in the named `landingScroll` space), since `scrollTransition`/`visualEffect`
+need macOS 14. The Languages section is type (native-script names, a said→typed example), not
+chips or marquees: the user found those "vibe coded". `MainWindowController.requireSignIn()` makes
 new-note / start-meeting / open-meeting commands (menu bar, calendar notifications) show the
 flow instead; stopping a recording never needs an account, but hotkey dictation does (it goes
 through Zibi's server): pressing it signed out posts `ZibiBackend.signInNeeded`, which opens

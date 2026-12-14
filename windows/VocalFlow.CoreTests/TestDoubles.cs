@@ -95,7 +95,11 @@ public static class TestTokens
 /// </summary>
 public sealed class FakeListenServer : IDisposable
 {
-    public enum Mode { Answer, InterimOnly }
+    /// <summary>
+    /// Answer: the result comes on CloseStream, then the socket closes. FinalizeFirst: like Deepgram,
+    /// Finalize gets the last result marked from_finalize, and the close comes late.
+    /// </summary>
+    public enum Mode { Answer, InterimOnly, FinalizeFirst }
 
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _cts = new();
@@ -170,7 +174,18 @@ public sealed class FakeListenServer : IDisposable
                     continue;
                 }
                 var text = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                if (Behaviour == Mode.FinalizeFirst && text == "{\"type\":\"Finalize\"}")
+                {
+                    await SendText(ws, $"{{\"channel\":{{\"alternatives\":[{{\"transcript\":\"bytes {bytes}\"}}]}},\"is_final\":true,\"from_finalize\":true}}");
+                    continue;
+                }
                 if (text != "{\"type\":\"CloseStream\"}") continue;
+                if (Behaviour == Mode.FinalizeFirst)
+                {
+                    await Task.Delay(3000); // Deepgram's close comes after the finalized result; make it slow
+                    await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+                    return;
+                }
                 if (Behaviour == Mode.Answer)
                 {
                     await SendText(ws, $"{{\"channel\":{{\"alternatives\":[{{\"transcript\":\"bytes {bytes}\"}}]}},\"is_final\":true,\"speech_final\":true}}");

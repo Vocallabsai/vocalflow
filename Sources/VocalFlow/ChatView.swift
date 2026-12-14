@@ -11,7 +11,7 @@ struct ChatPage: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Chat")
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.system(size: 34, weight: .regular, design: .serif)) // like Home and the settings pages
                     .foregroundStyle(Color.vlTextPrimary)
                 Spacer()
                 Button {
@@ -22,7 +22,7 @@ struct ChatPage: View {
                 .buttonStyle(VLSecondaryButtonStyle())
                 .disabled(chat.messages.isEmpty || chat.isThinking)
             }
-            .padding(.horizontal, 32)
+            .padding(.horizontal, 28)
             .padding(.top, 40)
             .padding(.bottom, 12)
             .frame(maxWidth: 820)
@@ -42,7 +42,7 @@ struct ChatPage: View {
                     Task { await chat.ask(question) }
                 }
             }
-            .padding(.horizontal, 32)
+            .padding(.horizontal, 28)
             .padding(.vertical, 18)
             .frame(maxWidth: 820)
         }
@@ -83,7 +83,7 @@ struct ChatPage: View {
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(.horizontal, 32)
+                .padding(.horizontal, 28)
                 .padding(.vertical, 8)
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)

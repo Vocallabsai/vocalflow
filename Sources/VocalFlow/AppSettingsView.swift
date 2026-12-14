@@ -108,7 +108,10 @@ struct AppSettingsView: View {
         .frame(width: 220)
         .frame(maxHeight: .infinity)
         .background(Color.vlSidebarBg)
-        .overlay(alignment: .trailing) { Rectangle().fill(Color.vlCardBorder).frame(width: 1) }
+        .overlay(alignment: .trailing) {
+            // Up under the hidden titlebar too, like the sidebar's background.
+            Rectangle().fill(Color.vlCardBorder).frame(width: 1).ignoresSafeArea()
+        }
     }
 
     private var profileHeader: some View {
@@ -200,7 +203,7 @@ private struct SettingsPageScaffold<Content: View>: View {
                 content
             }
             .padding(.horizontal, 40)
-            .padding(.top, 46)
+            .padding(.top, 40) // same as Home and Chat
             .padding(.bottom, 40)
             .frame(maxWidth: 740, alignment: .leading)
             .frame(maxWidth: .infinity)
