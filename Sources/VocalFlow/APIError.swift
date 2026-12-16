@@ -30,7 +30,10 @@ enum APIError: Error, Equatable {
             case 404:
                 return "Not found (404). The endpoint or model may be wrong."
             case 429:
-                return "Rate limited (429). Slow down or upgrade your plan."
+                if body?.contains("daily limit") == true {
+                    return "Today's Panda limit is used up. It resets at midnight (India time)."
+                }
+                return "Too many requests at once (429). Try again in a moment."
             case 500..<600:
                 return "Server error (\(status)). Try again shortly."
             default:

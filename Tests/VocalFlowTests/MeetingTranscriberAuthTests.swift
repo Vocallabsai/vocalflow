@@ -13,11 +13,16 @@ private final class FlakyAuthServer {
     private var _handshakes = 0
     private var connections: [NWConnection] = []
     let refusals: Int
+    /// The whole HTTP response a refused handshake gets.
+    let refusal: String
     var handshakes: Int { lock.withLock { _handshakes } }
     let port: UInt16
 
-    init(refusals: Int) throws {
+    static let unauthorized = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+
+    init(refusals: Int, refusal: String = FlakyAuthServer.unauthorized) throws {
         self.refusals = refusals
+        self.refusal = refusal
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback
         listener = try NWListener(using: parameters, on: .any)
@@ -55,8 +60,7 @@ private final class FlakyAuthServer {
             }
             let number = self.lock.withLock { () -> Int in self._handshakes += 1; return self._handshakes }
             if number <= self.refusals {
-                let refusal = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
-                connection.send(content: Data(refusal.utf8), completion: .contentProcessed { _ in connection.cancel() })
+                connection.send(content: Data(self.refusal.utf8), completion: .contentProcessed { _ in connection.cancel() })
                 return
             }
             let key = text.components(separatedBy: "\r\n")
@@ -125,5 +129,22 @@ final class MeetingTranscriberAuthTests: XCTestCase {
         wait(for: [toldToSignIn], timeout: 20)
         stream.cancel()
         XCTAssertEqual(server.handshakes, 4, "the first try plus three retries")
+    }
+
+    /// The day's streaming is used up (429 with Retry-After): stop and say so, no reconnects.
+    func testAUsedUpDayStopsWithoutRetrying() throws {
+        let body = #"{"error":"daily limit reached"}"#
+        let dailyLimit = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 3600\r\nContent-Type: application/json\r\n"
+            + "Content-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        let server = try FlakyAuthServer(refusals: 100, refusal: dailyLimit)
+        defer { server.stop() }
+        let stream = transcriber(port: server.port)
+        let told = expectation(description: "daily limit message")
+        stream.onError = { if $0.contains("used up") { told.fulfill() } }
+        stream.start(sessionStart: Date())
+        wait(for: [told], timeout: 10)
+        Thread.sleep(forTimeInterval: 2.5) // a reconnect would have come by now
+        stream.cancel()
+        XCTAssertEqual(server.handshakes, 1)
     }
 }

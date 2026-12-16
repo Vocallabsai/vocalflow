@@ -248,7 +248,7 @@ final class ZibiNotesSync {
 
     /// The most transcript JSON one row carries, in bytes (about five hours of talk). The column's
     /// own check allows 1,000,000. Longer meetings are cut (the mentor asked for truncation).
-    static let transcriptByteLimit = 500_000
+    nonisolated static let transcriptByteLimit = 500_000
 
     /// The transcript as the `transcript` column's JSON, or nil when nothing was said:
     ///
