@@ -70,7 +70,7 @@ final class AppModel: ObservableObject {
             .sink { [weak recorder] _ in Task { await recorder?.stop() } }
             .store(in: &cancellables)
 
-        // Meetings' AI notes → the account's karlo_zibi_notes (Oplo reads them; its team owns the table).
+        // Meetings' AI notes → the account's karlo_panda_notes (Oplo reads them; its team owns the table).
         let notesSync = ZibiNotesSync(account: account,
                                       isEnabled: { [weak settings] in settings?.syncNotesToAccount ?? false },
                                       loadNote: { [weak store] id in store?.note(id: id) })

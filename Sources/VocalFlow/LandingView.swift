@@ -2,9 +2,10 @@ import AppKit
 import SwiftUI
 
 /// The first step of `OnboardingFlow` while signed out: a scrolling landing page — header,
-/// hero, a wall of app cards, cream feature panels, languages, a final call to action and a
-/// footer. It draws no background of its own; the flow's pixel hive (lit by the mouse) shows
-/// through. "Get started" moves on to sign-in.
+/// hero, a wall of app cards, feature panels, languages, a final call to action and a footer.
+/// It draws no background of its own; the flow's `JungleBackdrop` (a torch follows the mouse) shows
+/// through. "Get started" moves on to sign-in. A panda climbs a bamboo stalk on the right as the
+/// page scrolls (`LandingPanda`).
 struct LandingView: View {
     @ObservedObject var appState: AppState
     let onStart: () -> Void
@@ -15,8 +16,8 @@ struct LandingView: View {
 
     static let headerHeight: CGFloat = 74
     static let contentWidth: CGFloat = 1100
-    /// How far the page is scrolled, for the bee. A plain object the bee reads on every frame, so
-    /// scrolling doesn't re-render the page.
+    /// How far the page is scrolled, for the panda. A plain object the panda reads on every frame,
+    /// so scrolling doesn't re-render the page.
     @State private var scroll = LandingScroll()
 
     var body: some View {
@@ -37,9 +38,11 @@ struct LandingView: View {
                     .padding(.top, Self.headerHeight)
                     .background(GeometryReader { content in
                         let top = content.frame(in: .named(LandingReveal.space)).minY
+                        let scrollable = max(1, content.size.height - geo.size.height)
                         Color.clear
-                            .onAppear { scroll.offset = max(0, -top) }
+                            .onAppear { scroll.offset = max(0, -top); scroll.maxOffset = scrollable }
                             .onChange(of: top) { scroll.offset = max(0, -$0) }
+                            .onChange(of: scrollable) { scroll.maxOffset = $0 }
                     })
                 }
                 .coordinateSpace(name: LandingReveal.space)
@@ -48,9 +51,9 @@ struct LandingView: View {
                     LandingHeader(onJump: { jump(proxy, $0) }, onTop: { top(proxy) })
                 }
                 .overlay(alignment: .trailing) {
-                    // The bee flies in the margin beside the page (a narrow strip at least).
-                    LandingBee(hotkey: hotkey, scroll: scroll, onStart: onStart)
-                        .frame(width: min(340, max(170, (geo.size.width - Self.contentWidth) / 2 + 40)))
+                    // The bamboo stands in the margin beside the page (a narrow strip at least).
+                    LandingPanda(hotkey: hotkey, scroll: scroll, onStart: onStart)
+                        .frame(width: min(300, max(190, (geo.size.width - Self.contentWidth) / 2 + 40)))
                 }
             }
         }
@@ -67,14 +70,16 @@ struct LandingView: View {
     }
 }
 
-/// Light "paper" colours for the cream panels and the app cards.
+/// Colours for the feature panels and the app cards: warm dark surfaces a step above the page,
+/// with hairline borders (the theme's agentropic.ai palette).
 private enum Paper {
-    static let bg = Color(hex: 0xF7F1E3)
-    static let card = Color(hex: 0xFFFBF3)
-    static let ink = Color(hex: 0x1B160C)
-    static let inkSoft = Color(hex: 0x6E624C)
-    static let line = Color(hex: 0xE7DDC8)
-    static let honeyInk = Color(hex: 0xB37400)
+    static let bg = Color(hex: 0x191917)
+    static let card = Color(hex: 0x1F1F1C)
+    static let ink = Color(hex: 0xF3EFE4)
+    static let inkSoft = Color(hex: 0xB5AF9F)
+    static let line = Color(hex: 0x2F2E2A)
+    /// Accent text (eyebrows, the new word, bullets): green, light enough for small type.
+    static let accentInk = Color(hex: 0x6FC28E)
 }
 
 // MARK: - Header
@@ -87,8 +92,8 @@ private struct LandingHeader: View {
         HStack(spacing: 4) {
             Button(action: onTop) {
                 HStack(spacing: 9) {
-                    BeeMark(size: 26)
-                    Text("Zibi").font(.system(size: 22, weight: .regular, design: .serif))
+                    PandaMark(size: 26)
+                    Text("Panda").vlHeading(22, weight: .medium)
                         .foregroundStyle(Color.vlTextPrimary)
                 }
             }
@@ -114,7 +119,7 @@ private struct NavLink: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .vlLabel(12)
                 .foregroundStyle(hovering ? Color.vlTextPrimary : Color.vlTextSecondary)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 5)
@@ -139,13 +144,13 @@ private struct LandingHero: View {
         let scale = min(1, max(0.7, (minHeight - 100) / 600))
         VStack(spacing: 24 * scale) {
             Spacer(minLength: 16)
-            // A big two-line headline with tight leading; it shrinks to fit a narrow window. The bee
-            // sits in the window's corner instead (`LandingBee`).
+            // A big two-line headline with tight leading; it shrinks to fit a narrow window. The panda
+            // sits in the window's corner instead (`LandingPanda`).
             VStack(spacing: -16 * scale) {
                 Text("Think out loud.").foregroundStyle(Color.vlTextPrimary).rise(appeared, 0.08)
-                Text("Zibi does the typing.").foregroundStyle(Color.vlAccent).rise(appeared, 0.16)
+                Text("Panda does the typing.").foregroundStyle(Color.vlAccent).rise(appeared, 0.16)
             }
-            .font(.system(size: 104 * scale, weight: .regular, design: .serif))
+            .vlHeading(88 * scale)
             .multilineTextAlignment(.center)
             .lineLimit(1)
             .minimumScaleFactor(0.4)
@@ -172,36 +177,38 @@ private struct LandingHero: View {
     }
 }
 
-/// How far the landing page is scrolled.
+/// How far the landing page is scrolled, and how far it can scroll.
 private final class LandingScroll {
     var offset: CGFloat = 0
+    var maxOffset: CGFloat = 1
 }
 
-/// The landing page's pixel bee (`PixelBee`, flying `BeeFlightPath`). At the top of the page it
-/// sits on its flower in the bottom-right corner next to a speech bubble; clicking either starts,
-/// like "Get started". Scroll and it takes off and flies with the page, wings flapping, facing the
-/// way it flies and leaving a short dotted trail; back at the top it lands on the flower again.
-/// Reduce Motion keeps it on the flower.
-private struct LandingBee: View {
+/// The landing page's panda (`PandaClimb.swift`). At the top of the page it sits at the foot of a
+/// bamboo stalk in the bottom-right corner next to a speech bubble; clicking either starts, like
+/// "Get started". As the page scrolls down it climbs the stalk, a stride at a time, to the top
+/// by the end of the page; scrolling back up brings it down again. Reduce Motion keeps it sitting.
+private struct LandingPanda: View {
     let hotkey: String
     let scroll: LandingScroll
     let onStart: () -> Void
-    @State private var flight = BeeFlight()
+    @State private var climb = PandaClimb()
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
+            let path = PandaClimbPath(column: geo.size)
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
-                let pose = flight.pose(at: timeline.date.timeIntervalSinceReferenceDate,
-                                       offset: reduceMotion ? 0 : scroll.offset,
-                                       path: BeeFlightPath(column: geo.size),
-                                       hovering: hovering, still: reduceMotion)
-                Canvas { context, _ in pose.draw(&context) }
+                let pose = climb.pose(at: timeline.date.timeIntervalSinceReferenceDate,
+                                      offset: reduceMotion ? 0 : scroll.offset, maxOffset: scroll.maxOffset,
+                                      path: path, still: reduceMotion)
+                Canvas { context, _ in PandaClimber.draw(&context, pose: pose, path: path) }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .overlay(alignment: .bottomTrailing) {
                         startTargets
+                            .padding(.trailing, max(0, geo.size.width - (path.rest.x + PandaClimbPath.pandaSize.width)))
+                            .padding(.bottom, max(0, geo.size.height - (path.rest.y + PandaClimbPath.pandaSize.height)))
                             .opacity(pose.bubble)
                             .allowsHitTesting(pose.bubble > 0.5)
                     }
@@ -209,26 +216,23 @@ private struct LandingBee: View {
         }
     }
 
-    /// The bubble and the resting bee (with its flower): both start, like "Get started".
+    /// The bubble and the sitting panda: both start, like "Get started".
     private var startTargets: some View {
-        let bee = BeeFlightPath.beeSize
-        return HStack(alignment: .bottom, spacing: 2) {
+        HStack(alignment: .bottom, spacing: 0) {
             Button(action: onStart) {
-                BeeBubble(symbol: symbol, lit: hovering)
+                PandaBubble(symbol: symbol, lit: hovering)
             }
             .buttonStyle(.plain)
-            .padding(.bottom, 50)
-            .accessibilityLabel("Get started with Zibi")
+            .padding(.bottom, 44)
+            .accessibilityLabel("Get started with Panda")
             Button(action: onStart) {
                 Color.clear
-                    .frame(width: bee.width, height: bee.height + BeeFlightPath.flowerSize.height - 8)
+                    .frame(width: PandaClimbPath.pandaSize.width, height: PandaClimbPath.pandaSize.height)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityHidden(true)
         }
-        .padding(.trailing, BeeFlightPath.flowerInset + BeeFlightPath.flowerSize.width / 2 + 2 * BeeFlightPath.cell
-                 - bee.width / 2)
         .onHover { h in hovering = h }
     }
 
@@ -239,8 +243,8 @@ private struct LandingBee: View {
     }
 }
 
-/// The bee's speech bubble: dark, with a stepped pixel outline and a tail towards the bee.
-private struct BeeBubble: View {
+/// The panda's speech bubble: a dark card with a hairline border and a small tail towards it.
+private struct PandaBubble: View {
     let symbol: String
     let lit: Bool
 
@@ -249,70 +253,45 @@ private struct BeeBubble: View {
             HStack(spacing: 5) {
                 Text("Hold")
                 Text(symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.vlAccent)
+                    .font(.vl(11, .semibold))
+                    .foregroundStyle(Color.vlTextPrimary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
-                    .background(PixelBox().fill(Color.vlControlBg))
-                    .overlay(PixelBox().stroke(Color.vlAccent.opacity(0.6), lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.vlControlBg))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.vlControlBorder, lineWidth: 1))
                 Text("and talk")
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.vl(13, .semibold))
             .foregroundStyle(Color.vlTextPrimary)
             Text("Click me to get started")
-                .font(.system(size: 11))
+                .font(.vl(11))
                 .foregroundStyle(Color.vlTextSecondary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .padding(.trailing, PixelBox.tail)
-        .background(PixelBox(withTail: true).fill(Color.vlCardBg))
-        .overlay(PixelBox(withTail: true).stroke(lit ? Color.vlAccent : Color.vlControlBorder, lineWidth: 2))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.vlCardBg))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(lit ? Color.vlAccent.opacity(0.8) : Color.vlCardBorder, lineWidth: 1))
+        .overlay(alignment: .trailing) {
+            BubbleTail()
+                .fill(Color.vlCardBg)
+                .overlay(BubbleTail().stroke(lit ? Color.vlAccent.opacity(0.8) : Color.vlCardBorder, lineWidth: 1))
+                .frame(width: 7, height: 12)
+                .offset(x: 6, y: 6)
+        }
+        .padding(.trailing, 8)
         .fixedSize()
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
         .animation(.easeOut(duration: 0.2), value: lit)
     }
 }
 
-/// A box with stepped pixel corners and, optionally, a stepped tail on the right near the bottom.
-private struct PixelBox: Shape {
-    var withTail = false
-    static let tail: CGFloat = 9
-    private static let step: CGFloat = 3
-
+/// ▶, open on the left so it joins the bubble.
+private struct BubbleTail: Shape {
     func path(in rect: CGRect) -> Path {
-        let s = Self.step
-        let right = withTail ? rect.maxX - Self.tail : rect.maxX
-        let (left, top, bottom) = (rect.minX, rect.minY, rect.maxY)
         var p = Path()
-        p.move(to: CGPoint(x: left + s, y: top))
-        p.addLine(to: CGPoint(x: right - s, y: top))
-        p.addLine(to: CGPoint(x: right - s, y: top + s))
-        p.addLine(to: CGPoint(x: right, y: top + s))
-        if withTail {
-            // ▶ in three steps, pointing at the bee.
-            let y = bottom - 24
-            p.addLine(to: CGPoint(x: right, y: y))
-            p.addLine(to: CGPoint(x: right + s, y: y))
-            p.addLine(to: CGPoint(x: right + s, y: y + s))
-            p.addLine(to: CGPoint(x: right + 2 * s, y: y + s))
-            p.addLine(to: CGPoint(x: right + 2 * s, y: y + 2 * s))
-            p.addLine(to: CGPoint(x: right + 3 * s, y: y + 2 * s))
-            p.addLine(to: CGPoint(x: right + 3 * s, y: y + 3 * s))
-            p.addLine(to: CGPoint(x: right + 2 * s, y: y + 3 * s))
-            p.addLine(to: CGPoint(x: right + 2 * s, y: y + 4 * s))
-            p.addLine(to: CGPoint(x: right + s, y: y + 4 * s))
-            p.addLine(to: CGPoint(x: right + s, y: y + 5 * s))
-            p.addLine(to: CGPoint(x: right, y: y + 5 * s))
-        }
-        p.addLine(to: CGPoint(x: right, y: bottom - s))
-        p.addLine(to: CGPoint(x: right - s, y: bottom - s))
-        p.addLine(to: CGPoint(x: right - s, y: bottom))
-        p.addLine(to: CGPoint(x: left + s, y: bottom))
-        p.addLine(to: CGPoint(x: left + s, y: bottom - s))
-        p.addLine(to: CGPoint(x: left, y: bottom - s))
-        p.addLine(to: CGPoint(x: left, y: top + s))
-        p.addLine(to: CGPoint(x: left + s, y: top + s))
-        p.closeSubpath()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
         return p
     }
 }
@@ -324,8 +303,8 @@ private struct ScrollHint: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Text("Scroll to explore").font(.system(size: 12))
-                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).offset(y: bob ? 4 : 0)
+                Text("Scroll to explore").font(.vl(12))
+                Image(systemName: "chevron.down").font(.vl(11, .semibold)).offset(y: bob ? 4 : 0)
             }
             .foregroundStyle(Color.vlTextSecondary)
         }
@@ -353,10 +332,10 @@ private struct ShowcaseSection: View {
                         Text("Every app.").reveal(viewport)
                         Text("Every word.").reveal(viewport, delay: 0.12)
                     }
-                    .font(.system(size: 50, weight: .regular, design: .serif))
+                    .vlHeading(50)
                     .foregroundStyle(Color.vlTextPrimary)
-                    Text("Hold \(hotkey) and talk in any app on your Mac. Zibi tidies it up as it types.")
-                        .font(.system(size: 15))
+                    Text("Hold \(hotkey) and talk in any app on your Mac. Panda tidies it up as it types.")
+                        .font(.vl(15))
                         .foregroundStyle(Color.vlTextSecondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 360)
@@ -384,7 +363,7 @@ private struct ShowcaseSection: View {
 
 /// The cards. Scrolling in, they gather round the headline from further out (and turned a little
 /// more), then drift at different speeds as the page moves, as if they floated at different
-/// depths. Zibi "dictates" into one card at a time: the spoken words come in under it with a live
+/// depths. Panda "dictates" into one card at a time: the spoken words come in under it with a live
 /// waveform, then its text types itself out. Each card also bobs gently on its own rhythm.
 private struct ShowcaseCards: View {
     let size: CGSize
@@ -393,7 +372,7 @@ private struct ShowcaseCards: View {
     let progress: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The order Zibi dictates into the cards, and how long each card's turn lasts.
+    /// The order Panda dictates into the cards, and how long each card's turn lasts.
     private static let order = [2, 0, 4, 1, 6, 3, 5]
     private static let turn = 3.4
     /// How far each card drifts with the scroll (nearer cards drift more).
@@ -431,7 +410,7 @@ private struct ShowcaseCards: View {
     }
 }
 
-/// One example: an app, what was said, what Zibi typed.
+/// One example: an app, what was said, what Panda typed.
 private struct ShowcaseCard {
     enum Body {
         case text(String)
@@ -490,7 +469,7 @@ private struct FloatingCard: View {
     let width: CGFloat
     /// Vertical bob from the section's timeline.
     let float: CGFloat
-    /// Seconds into this card's turn while Zibi dictates into it; nil otherwise.
+    /// Seconds into this card's turn while Panda dictates into it; nil otherwise.
     let live: Double?
     /// The section's timeline, for the live waveform.
     let time: Double
@@ -498,7 +477,7 @@ private struct FloatingCard: View {
 
     private var ink: Color { card.dark ? Color.vlTextPrimary : Paper.ink }
     private var inkSoft: Color { card.dark ? Color.vlTextSecondary : Paper.inkSoft }
-    private var line: Color { card.dark ? Color(hex: 0x37322A) : Paper.line }
+    private var line: Color { card.dark ? Color(hex: 0x2F2E2A) : Paper.line }
 
     // A turn: 1.1 s of listening (the spoken words come in), 0.9 s of typing, then a pause.
     private var listening: Bool { live.map { $0 < 1.1 } ?? false }
@@ -518,10 +497,10 @@ private struct FloatingCard: View {
                 if listening {
                     LiveBars(time: time)
                 } else {
-                    Image(systemName: "waveform").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.vlAccent)
+                    Image(systemName: "waveform").font(.vl(9, .semibold)).foregroundStyle(Color.vlAccent)
                 }
                 Text("“\(typedPart(card.spoken, heard))”")
-                    .font(.system(size: 11))
+                    .font(.vl(11))
                     .foregroundStyle(inkSoft)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -530,7 +509,7 @@ private struct FloatingCard: View {
             .padding(.horizontal, 13).padding(.vertical, 8)
         }
         .frame(width: width)
-        .background(card.dark ? Color(hex: 0x1D1A14) : Paper.card, in: RoundedRectangle(cornerRadius: 14))
+        .background(card.dark ? Color(hex: 0x141412) : Paper.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(lit ? Color.vlAccent.opacity(0.75) : line, lineWidth: lit ? 1.5 : 1))
         .shadow(color: .black.opacity(lit ? 0.5 : 0.35), radius: lit ? 26 : 16, y: 8)
         .rotationEffect(.degrees(hovering ? 0 : card.tilt))
@@ -544,18 +523,18 @@ private struct FloatingCard: View {
     private var header: some View {
         HStack(spacing: 7) {
             Image(systemName: card.icon)
-                .font(.system(size: 9, weight: .bold))
+                .font(.vl(9, .bold))
                 .foregroundStyle(.white)
                 .frame(width: 18, height: 18)
                 .background(card.tint, in: RoundedRectangle(cornerRadius: 5))
-            Text(card.app).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(ink)
+            Text(card.app).font(.vl(12.5, .semibold)).foregroundStyle(ink)
             Text("·").foregroundStyle(inkSoft)
-            Text(card.context).font(.system(size: 12)).foregroundStyle(inkSoft).lineLimit(1)
+            Text(card.context).font(.vl(12)).foregroundStyle(inkSoft).lineLimit(1)
             Spacer(minLength: 4)
             if let badge = card.badge {
                 Text(badge)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Paper.honeyInk)
+                    .font(.vl(10, .semibold))
+                    .foregroundStyle(Paper.accentInk)
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Capsule().fill(Color.vlAccent.opacity(0.22)))
             }
@@ -572,7 +551,7 @@ private struct FloatingCard: View {
                 Text(text).opacity(0)
                 Text(typedPart(text, typed))
             }
-            .font(.system(size: 13.5))
+            .font(.vl(13.5))
             .foregroundStyle(.white)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Color(hex: 0x2F80ED), in: RoundedRectangle(cornerRadius: 14))
@@ -585,7 +564,7 @@ private struct FloatingCard: View {
                 ForEach(items.indices, id: \.self) { i in
                     HStack(spacing: 8) {
                         Circle().stroke(inkSoft, lineWidth: 1.2).frame(width: 13, height: 13)
-                        Text(items[i]).font(.system(size: 13.5)).foregroundStyle(ink)
+                        Text(items[i]).font(.vl(13.5)).foregroundStyle(ink)
                     }
                     .opacity(appeared(i, of: items.count) ? 1 : 0)
                     .offset(x: appeared(i, of: items.count) ? 0 : -8)
@@ -597,18 +576,18 @@ private struct FloatingCard: View {
                 VStack(alignment: .trailing, spacing: 3) {
                     ForEach(["41", "42", "43"], id: \.self) { Text($0) }
                 }
-                .font(.system(size: 11, design: .monospaced))
+                .font(.vlMono(11))
                 .foregroundStyle(inkSoft.opacity(0.7))
                 typing(text, size: 13)
             }
         case .bullets(let title, let items):
             VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(ink)
+                Text(title).font(.vl(13.5, .semibold)).foregroundStyle(ink)
                     .opacity(typed > 0 ? 1 : 0)
                 ForEach(items.indices, id: \.self) { i in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("•").foregroundStyle(ink)
-                        Text(items[i]).font(.system(size: 13.5)).foregroundStyle(ink)
+                        Text(items[i]).font(.vl(13.5)).foregroundStyle(ink)
                     }
                     .opacity(appeared(i, of: items.count) ? 1 : 0)
                     .offset(x: appeared(i, of: items.count) ? 0 : -8)
@@ -625,7 +604,7 @@ private struct FloatingCard: View {
             Text(text).opacity(0)
             Text(typedPart(text, typed)) + caret
         }
-        .font(.system(size: size))
+        .font(.vl(size))
         .foregroundStyle(ink)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -640,7 +619,7 @@ private struct FloatingCard: View {
     }
 }
 
-/// A small live waveform: Zibi is listening.
+/// A small live waveform: Panda is listening.
 private struct LiveBars: View {
     let time: Double
 
@@ -656,7 +635,7 @@ private struct LiveBars: View {
     }
 }
 
-// MARK: - Cream panels
+// MARK: - Feature panels
 
 /// A light panel inset in the dark page. As it scrolls up into view it opens out to its full width
 /// (it starts a little narrower and rounder), and its content gets how far along that is (0...1)
@@ -674,8 +653,9 @@ private struct PaperPanel<Content: View>: View {
             .padding(.vertical, 80)
             .frame(maxWidth: .infinity)
             .background(
-                RoundedRectangle(cornerRadius: 28 + 12 * (1 - open))
+                RoundedRectangle(cornerRadius: 24 + 12 * (1 - open))
                     .fill(Paper.bg)
+                    .overlay(RoundedRectangle(cornerRadius: 24 + 12 * (1 - open)).stroke(Paper.line, lineWidth: 1))
                     .padding(.horizontal, 24 * (1 - open))
                     .padding(.vertical, 10 * (1 - open))
             )
@@ -693,7 +673,7 @@ private struct PaperPanel<Content: View>: View {
     }
 }
 
-/// Eyebrow, serif title and text, coming in one after another (the title line by line).
+/// Eyebrow, title and text, coming in one after another (the title line by line).
 private struct PaperHeading: View {
     let eyebrow: String
     let title: String
@@ -704,19 +684,19 @@ private struct PaperHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(eyebrow.uppercased())
-                .font(.system(size: 11, weight: .semibold)).tracking(1.6)
-                .foregroundStyle(Paper.honeyInk)
+                .font(.vlMono(11, .medium)).tracking(1.6)
+                .foregroundStyle(Paper.accentInk)
                 .reveal(viewport, delay: delay)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(title.components(separatedBy: "\n").enumerated()), id: \.offset) { i, line in
                     Text(line).reveal(viewport, delay: delay + 0.08 + 0.1 * Double(i))
                 }
             }
-            .font(.system(size: 40, weight: .regular, design: .serif))
+            .vlHeading(40)
             .foregroundStyle(Paper.ink)
             .fixedSize(horizontal: false, vertical: true)
             Text(text)
-                .font(.system(size: 16))
+                .font(.vl(16))
                 .foregroundStyle(Paper.inkSoft)
                 .frame(maxWidth: 420, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -740,8 +720,8 @@ private struct PaperWindow<Content: View>: View {
                 }
                 Spacer()
                 VStack(spacing: 1) {
-                    Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Paper.ink)
-                    Text(subtitle).font(.system(size: 10.5)).foregroundStyle(Paper.inkSoft)
+                    Text(title).font(.vl(12.5, .semibold)).foregroundStyle(Paper.ink)
+                    Text(subtitle).font(.vl(10.5)).foregroundStyle(Paper.inkSoft)
                 }
                 Spacer()
                 Color.clear.frame(width: 47, height: 1)
@@ -752,7 +732,7 @@ private struct PaperWindow<Content: View>: View {
         }
         .background(Paper.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Paper.line, lineWidth: 1))
-        .shadow(color: Color(hex: 0x6E5A2E).opacity(0.18), radius: 24, y: 10)
+        .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
     }
 }
 
@@ -772,7 +752,7 @@ private struct DictionarySection: View {
 
                 PaperHeading(eyebrow: "Your dictionary",
                              title: "Your words,\nspelled your way.",
-                             text: "Names, places, team jargon. Correct a word right after Zibi types it, and the new spelling goes into your dictionary.",
+                             text: "Names, places, team jargon. Correct a word right after Panda types it, and the new spelling goes into your dictionary.",
                              viewport: viewport, delay: 0.1)
                     .offset(x: 20 * (1 - open))
             }
@@ -797,17 +777,17 @@ private struct DictionaryDemo: View {
             let caret: Text = struck && fixed < 6 ? Text("▍").foregroundColor(Color.vlAccent) : Text("")
             VStack(alignment: .leading, spacing: 16) {
                 (Text("Lunch with ") + name + fix + caret + Text(" at Toit on Friday."))
-                    .font(.system(size: 16))
+                    .font(.vl(16))
                     .foregroundStyle(Paper.ink)
                     .frame(height: 22, alignment: .leading)
                 HStack(spacing: 8) {
-                    BeeMark(size: 18)
-                    Text("Saved to your dictionary").font(.system(size: 12, weight: .semibold)).foregroundStyle(Paper.ink)
-                    Text("Kunaal").font(.system(size: 12)).foregroundStyle(Paper.inkSoft)
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(hex: 0x2E9E5B))
+                    PandaMark(size: 18)
+                    Text("Saved to your dictionary").font(.vl(12, .semibold)).foregroundStyle(Paper.ink)
+                    Text("Kunaal").font(.vl(12)).foregroundStyle(Paper.inkSoft)
+                    Image(systemName: "checkmark").font(.vl(10, .bold)).foregroundStyle(Color(hex: 0x2E9E5B))
                 }
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(Capsule().fill(Color.white))
+                .background(Capsule().fill(Paper.card))
                 .overlay(Capsule().stroke(Paper.line, lineWidth: 1))
                 .opacity(saved ? 1 : 0)
                 .scaleEffect(saved ? 1 : 0.85, anchor: .leading)
@@ -815,7 +795,7 @@ private struct DictionaryDemo: View {
 
                 HStack(spacing: 10) {
                     Rectangle().fill(Paper.line).frame(height: 1)
-                    Text("YOUR DICTIONARY").font(.system(size: 10, weight: .semibold)).tracking(1.4)
+                    Text("YOUR DICTIONARY").font(.vlMono(10, .medium)).tracking(1.4)
                         .foregroundStyle(Paper.inkSoft).fixedSize()
                     Rectangle().fill(Paper.line).frame(height: 1)
                 }
@@ -835,10 +815,10 @@ private struct DictionaryDemo: View {
 
     private func word(_ text: String, new: Bool = false) -> some View {
         Text(text)
-            .font(.system(size: 12.5, weight: new ? .semibold : .regular))
-            .foregroundStyle(new ? Paper.honeyInk : Paper.ink)
+            .font(.vl(12.5, new ? .semibold : .regular))
+            .foregroundStyle(new ? Paper.accentInk : Paper.ink)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Capsule().fill(new ? Color.vlAccent.opacity(0.22) : Color.white))
+            .background(Capsule().fill(new ? Color.vlAccent.opacity(0.16) : Paper.card))
             .overlay(Capsule().stroke(new ? Color.vlAccent.opacity(0.6) : Paper.line, lineWidth: 1))
     }
 }
@@ -852,7 +832,7 @@ private struct MeetingsSection: View {
                 VStack(alignment: .leading, spacing: 22) {
                     PaperHeading(eyebrow: "Meetings",
                                  title: "Meetings that\nwrite themselves.",
-                                 text: "Start a meeting and keep talking. Zibi listens to both sides and writes the notes when you're done.",
+                                 text: "Start a meeting and keep talking. Panda listens to both sides and writes the notes when you're done.",
                                  viewport: viewport)
                     VStack(alignment: .leading, spacing: 10) {
                         check("Works with Zoom, Google Meet and Teams").reveal(viewport, delay: 0.42)
@@ -877,11 +857,11 @@ private struct MeetingsSection: View {
     private func check(_ text: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark")
-                .font(.system(size: 9, weight: .bold))
+                .font(.vl(9, .bold))
                 .foregroundStyle(Color.vlOnAccent)
                 .frame(width: 18, height: 18)
                 .background(Circle().fill(Color.vlAccent))
-            Text(text).font(.system(size: 14.5)).foregroundStyle(Paper.ink)
+            Text(text).font(.vl(14.5)).foregroundStyle(Paper.ink)
         }
     }
 }
@@ -909,7 +889,7 @@ private struct MeetingDemo: View {
                         LiveBars(time: time)
                     }
                 }
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.vl(11.5, .semibold))
                 .padding(.bottom, 2)
                 ForEach(0..<3, id: \.self) { i in
                     let (speaker, text, me) = [("Me", "Can we move the launch to Friday?", true),
@@ -922,8 +902,8 @@ private struct MeetingDemo: View {
                 }
                 HStack(spacing: 10) {
                     Rectangle().fill(Paper.line).frame(height: 1)
-                    Text("ZIBI NOTES").font(.system(size: 10, weight: .semibold)).tracking(1.4)
-                        .foregroundStyle(Paper.honeyInk).fixedSize()
+                    Text("PANDA NOTES").font(.vlMono(10, .medium)).tracking(1.4)
+                        .foregroundStyle(Paper.accentInk).fixedSize()
                     Rectangle().fill(Paper.line).frame(height: 1)
                 }
                 .padding(.vertical, 4)
@@ -944,26 +924,26 @@ private struct MeetingDemo: View {
     private func line(_ speaker: String, _ text: String, me: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(speaker)
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.vl(10.5, .semibold))
                 .foregroundStyle(me ? Color.vlOnAccent : Paper.ink)
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(Capsule().fill(me ? Color.vlAccent : Paper.line))
                 .frame(width: 48, alignment: .leading)
-            Text(text).font(.system(size: 13.5)).foregroundStyle(Paper.ink)
+            Text(text).font(.vl(13.5)).foregroundStyle(Paper.ink)
         }
     }
 
     private func bullet(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text("•").foregroundStyle(Paper.honeyInk)
-            Text(text).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Paper.ink)
+            Text("•").foregroundStyle(Paper.accentInk)
+            Text(text).font(.vl(13.5, .medium)).foregroundStyle(Paper.ink)
         }
     }
 }
 
 // MARK: - Languages
 
-/// Languages as type rather than chips. Left: the headline and Zibi's three ways with language,
+/// Languages as type rather than chips. Left: the headline and Panda's three ways with language,
 /// the one in the current example marked. Right: the example, said and then typed. Below: every
 /// language in its own script, then the mixes, with the example's one lit up. Examples take turns.
 private struct LanguagesSection: View {
@@ -999,7 +979,7 @@ private struct LanguagesSection: View {
             .animation(.easeInOut(duration: 0.35), value: turns)
         }
         .padding(.vertical, 120)
-        .padding(.horizontal, 80) // the cream panels' content inset (24 + 56), so the columns line up
+        .padding(.horizontal, 80) // the feature panels' content inset (24 + 56), so the columns line up
         .frame(maxWidth: .infinity)
     }
 
@@ -1009,10 +989,10 @@ private struct LanguagesSection: View {
                 Text("Speak the way").reveal(viewport)
                 Text("you think.").reveal(viewport, delay: 0.1)
             }
-            .font(.system(size: 46, weight: .regular, design: .serif))
+            .vlHeading(46)
             .foregroundStyle(Color.vlTextPrimary)
-            Text("Pick a language, mix two in one sentence, or have Zibi translate as you speak.")
-                .font(.system(size: 16))
+            Text("Pick a language, mix two in one sentence, or have Panda translate as you speak.")
+                .font(.vl(16))
                 .foregroundStyle(Color.vlTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .reveal(viewport, delay: 0.18)
@@ -1030,14 +1010,14 @@ private struct LanguagesSection: View {
     private func modeRow(_ mode: LanguageExample.Mode, active: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Text(String(format: "%02d", mode.rawValue + 1))
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .font(.vlMono(11, .semibold))
                 .foregroundStyle(active ? Color.vlAccent : Color.vlTextSecondary.opacity(0.6))
             VStack(alignment: .leading, spacing: 3) {
                 Text(mode.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.vl(15, .semibold))
                     .foregroundStyle(active ? Color.vlAccent : Color.vlTextPrimary)
                 Text(mode.detail)
-                    .font(.system(size: 13))
+                    .font(.vl(13))
                     .foregroundStyle(Color.vlTextSecondary)
             }
             Spacer(minLength: 0)
@@ -1050,10 +1030,10 @@ private struct LanguagesSection: View {
     private func specimen(_ example: LanguageExample) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             Self.list(Self.names, lit: example.lit, separator: "  ·  ")
-                .font(.system(size: 26, weight: .regular, design: .serif))
+                .vlHeading(26, weight: .medium)
                 .lineSpacing(8)
-            (Text("And the mixes:  ").font(.system(size: 13, weight: .semibold)).foregroundColor(Color.vlTextSecondary)
-             + Self.list(Self.mixes, lit: example.lit, separator: ", ").font(.system(size: 17, design: .serif).italic()))
+            (Text("And the mixes:  ").font(.vl(13, .semibold)).foregroundColor(Color.vlTextSecondary)
+             + Self.list(Self.mixes, lit: example.lit, separator: ", ").font(.vl(17)))
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -1069,7 +1049,7 @@ private struct LanguagesSection: View {
     }
 }
 
-/// One turn of the languages section: what was said, what Zibi typed, and which way it went.
+/// One turn of the languages section: what was said, what Panda typed, and which way it went.
 private struct LanguageExample {
     enum Mode: Int, CaseIterable {
         case asSaid, translated, yourLanguage
@@ -1113,7 +1093,7 @@ private struct LanguageExample {
     ]
 }
 
-/// The example: the words coming in as they're said (with a live waveform), a rule, then Zibi's
+/// The example: the words coming in as they're said (with a live waveform), a rule, then Panda's
 /// text typing itself out in large type.
 private struct LanguageDemo: View {
     let example: LanguageExample
@@ -1131,17 +1111,17 @@ private struct LanguageDemo: View {
                 if listening {
                     LiveBars(time: time)
                 } else {
-                    Image(systemName: "waveform").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.vlAccent)
+                    Image(systemName: "waveform").font(.vl(10, .semibold)).foregroundStyle(Color.vlAccent)
                 }
-                Text(example.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.vlAccent)
+                Text(example.label).font(.vl(12, .semibold)).foregroundStyle(Color.vlAccent)
             }
             Text("“\(part(example.said, heard))”")
-                .font(.system(size: 18, design: .serif).italic())
+                .font(.vl(18))
                 .foregroundStyle(Color.vlTextSecondary)
                 .frame(height: 26, alignment: .leading)
             Rectangle().fill(Color.vlCardBorder).frame(height: 1)
             (Text(part(example.typed, typed)) + caret)
-                .font(.system(size: 30, weight: .regular, design: .serif))
+                .vlHeading(30, weight: .medium)
                 .foregroundStyle(Color.vlTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: 80, alignment: .topLeading)
@@ -1166,14 +1146,14 @@ private struct ReadySection: View {
         VStack(spacing: 22) {
             TimelineView(.periodic(from: .now, by: 1.0 / 30)) { timeline in
                 let t = timeline.date.timeIntervalSinceReferenceDate
-                ZibiAppIcon(size: 120)
+                PandaAppIcon(size: 120)
                     .scaleEffect(1 + 0.025 * sin(t * 1.6))
                     .offset(y: 4 * sin(t * 1.1))
                     .shadow(color: Color.vlAccent.opacity(0.18 + 0.14 * (1 + sin(t * 1.6)) / 2), radius: 26 + 12 * (1 + sin(t * 1.6)) / 2)
             }
             .frame(width: 140, height: 140)
-            Text("Start talking.\nZibi's listening.")
-                .font(.system(size: 46, weight: .regular, design: .serif))
+            Text("Start talking.\nPanda's listening.")
+                .vlHeading(46)
                 .foregroundStyle(Color.vlTextPrimary)
                 .multilineTextAlignment(.center)
             GetStartedButton(action: onStart)
@@ -1182,7 +1162,7 @@ private struct ReadySection: View {
                     if i > 0 { Text("·").foregroundStyle(Color.vlTextSecondary) }
                     Button(anchor.rawValue) { onJump(anchor) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 13))
+                        .font(.vl(13))
                         .foregroundStyle(Color.vlAccent)
                 }
             }
@@ -1203,19 +1183,19 @@ private struct LandingFooter: View {
         HStack(alignment: .center) {
             Button(action: onTop) {
                 HStack(spacing: 8) {
-                    BeeMark(size: 22, animated: true)
-                    Text("Zibi").font(.system(size: 18, weight: .regular, design: .serif))
+                    PandaMark(size: 22, animated: true)
+                    Text("Panda").vlHeading(18, weight: .medium)
                         .foregroundStyle(Color.vlTextPrimary)
                 }
             }
             .buttonStyle(.plain)
-            Text("Think out loud. Zibi does the typing.")
-                .font(.system(size: 13, design: .serif).italic())
+            Text("Think out loud. Panda does the typing.")
+                .font(.vl(13))
                 .foregroundStyle(Color.vlTextSecondary)
                 .padding(.leading, 10)
             Spacer()
-            Text("© \(String(Calendar.current.component(.year, from: Date()))) Zibi · Made with 🐝 for Mac")
-                .font(.system(size: 12))
+            Text("© \(String(Calendar.current.component(.year, from: Date()))) Panda · Made for Mac")
+                .font(.vl(12))
                 .foregroundStyle(Color.vlTextSecondary)
         }
         .padding(.horizontal, 36)
@@ -1235,9 +1215,9 @@ private struct GetStartedButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                Image(systemName: "waveform").font(.system(size: 13, weight: .bold))
-                Text("Get started").font(.system(size: 16, weight: .semibold))
-                Image(systemName: "arrow.right").font(.system(size: 13, weight: .bold)).offset(x: hovering ? 3 : 0)
+                Image(systemName: "waveform").font(.vl(13, .bold))
+                Text("Get started").font(.vlMono(14, .medium)).textCase(.uppercase).tracking(1)
+                Image(systemName: "arrow.right").font(.vl(13, .bold)).offset(x: hovering ? 3 : 0)
             }
             .foregroundStyle(Color.vlOnAccent)
             .padding(.horizontal, 28)
@@ -1258,8 +1238,8 @@ private struct Pill: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Color.vlAccent)
-            Text(text).font(.system(size: 12.5)).foregroundStyle(Color.vlTextPrimary)
+            Image(systemName: icon).font(.vl(10.5, .semibold)).foregroundStyle(Color.vlAccent)
+            Text(text).font(.vl(12.5)).foregroundStyle(Color.vlTextPrimary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

@@ -1,35 +1,34 @@
 import SwiftUI
 
-// The top of the dashboard's Home: a pixel-art banner with a greeting, then quick-access cards
-// for asking your notes, your dictionary and AI Polish.
+// The top of the dashboard's Home: a banner with a greeting, then quick-access cards for asking
+// your notes, your dictionary and AI Polish.
 
-/// Banner: the pixel hive scene, a flying bee and a greeting.
+/// Banner: graphite with the backdrop's grid and glow, the panda, and a greeting.
 struct HomeBanner: View {
     @ObservedObject var appState: AppState
 
     var body: some View {
         ZStack(alignment: .leading) {
-            LinearGradient(colors: [Color(hex: 0x2A2010), Color(hex: 0x15110A)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            HiveBackground(pixel: 3)
-            LinearGradient(colors: [Color.black.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
-            // The bee hovers by the hive on the right, like the banner's mascot.
+            LinearGradient(colors: [Color(hex: 0x1B1B19), Color(hex: 0x121210)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            JungleBackdrop(pixel: 2)
+            // The panda on the right, like the landing page's mascot.
             GeometryReader { geo in
-                BeeMark(size: 84, animated: true)
-                    .position(x: geo.size.width * 0.70, y: geo.size.height * 0.66)
+                PandaMark(size: 96, animated: true)
+                    .position(x: geo.size.width * 0.78, y: geo.size.height * 0.56)
             }
             VStack(alignment: .leading, spacing: 14) {
                 Text(greeting)
-                    .font(.system(size: 46, weight: .regular, design: .serif))
+                    .vlHeading(46)
                     .foregroundStyle(Color.vlTextPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
             .padding(.horizontal, 32)
-            .frame(maxWidth: 560, alignment: .leading) // clear of the bee and the hive
+            .frame(maxWidth: 560, alignment: .leading) // clear of the panda
         }
         .frame(height: 270)
         .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.vlAccent.opacity(0.22), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.vlCardBorder, lineWidth: 1))
     }
 
     private var greeting: String {
@@ -48,7 +47,7 @@ struct QuickAccessRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Quick access")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.vl(13, .semibold))
                 .foregroundStyle(Color.vlTextPrimary)
             HStack(alignment: .top, spacing: 14) {
                 QuickCard(eyebrow: "Chat", title: "Ask your notes",
@@ -60,12 +59,12 @@ struct QuickAccessRow: View {
                     let words = Array(appState.focusWordTerms.prefix(4))
                     if words.isEmpty {
                         Text("No words yet")
-                            .font(.system(size: 12)).foregroundStyle(Color.vlTextSecondary)
+                            .font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
                     } else {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(words, id: \.self) { word in
                                 Text(word)
-                                    .font(.system(size: 12, weight: .medium))
+                                    .font(.vl(12, .medium))
                                     .foregroundStyle(Color.vlTextPrimary)
                                     .padding(.horizontal, 9).padding(.vertical, 4)
                                     .background(Capsule().fill(Color.vlControlBg))
@@ -91,9 +90,9 @@ struct QuickAccessRow: View {
     private func setting(_ name: String, _ value: String, on: Bool) -> some View {
         HStack(spacing: 7) {
             Circle().fill(on ? Color.vlAccent : Color.vlControlBorder).frame(width: 7, height: 7)
-            Text(name).font(.system(size: 12.5)).foregroundStyle(Color.vlTextPrimary)
+            Text(name).font(.vl(12.5)).foregroundStyle(Color.vlTextPrimary)
             Spacer(minLength: 6)
-            Text(value).font(.system(size: 12)).foregroundStyle(Color.vlTextSecondary).lineLimit(1)
+            Text(value).font(.vl(12)).foregroundStyle(Color.vlTextSecondary).lineLimit(1)
         }
     }
 }
@@ -107,15 +106,15 @@ private struct QuickCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(eyebrow).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.vlTextSecondary)
-            Text(title).font(.system(size: 24, weight: .regular, design: .serif))
+            Text(eyebrow).font(.vl(12, .medium)).foregroundStyle(Color.vlTextSecondary)
+            Text(title).vlHeading(24)
                 .foregroundStyle(Color.vlTextPrimary)
                 .padding(.top, 6)
             content.padding(.top, 12)
             Spacer(minLength: 14)
             Button(action: action.1) {
                 Text(action.0)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.vl(12, .medium))
                     .foregroundStyle(Color.vlTextPrimary)
                     .padding(.horizontal, 11).padding(.vertical, 6)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.vlControlBg))

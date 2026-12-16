@@ -1,13 +1,13 @@
 import SwiftUI
 
 // ============================================================
-// Zibi brand theme for macOS — bee colours.
-//
-// Warm near-black ground, cream text and a honey accent, with charcoal text on
-// honey surfaces (white on yellow doesn't read). The mascot lives in BeeMark.swift.
-//
-// We reuse stock SwiftUI controls (Toggle, Picker, TextField) and SF Pro, and only
-// restyle the surfaces around them (cards, headers, buttons, colors).
+// Panda brand theme for macOS: colours and type taken from agentropic.ai (the user's pick):
+// a warm near-black ground (#141412), warm off-white text (#F3EFE4), muted stone secondary
+// text (#B5AF9F), hairline borders, and one green accent with near-black text on it.
+// Type: Space Grotesk for headings and text, IBM Plex Mono (uppercase, spaced) for labels and
+// buttons. Both are bundled (Resources/Fonts, SIL OFL) and loaded through Info.plist's
+// ATSApplicationFontsPath; without them (tests, `swift run`) SwiftUI falls back to SF.
+// The mascot lives in PandaMark.swift.
 // ============================================================
 
 extension Color {
@@ -20,38 +20,94 @@ extension Color {
                   opacity: 1)
     }
 
-    static let vlWindowBg      = Color(hex: 0x12100B)
-    static let vlSidebarBg     = Color(hex: 0x17140D)
-    static let vlCardBg        = Color(hex: 0x1E1A11)
-    static let vlControlBg     = Color(hex: 0x29231A)
-    static let vlControlBorder = Color(hex: 0x43392A)
-    static let vlCardBorder    = Color(hex: 0x30291B)
-    static let vlTextPrimary   = Color(hex: 0xFFF6E3)
-    static let vlTextSecondary = Color(hex: 0xBDB198)
-    static let vlAccent        = Color(hex: 0xFFB800)
-    static let vlAccentHover   = Color(hex: 0xFFCB3D)
-    static let vlError         = Color(hex: 0xFF6B5E)
-    static let vlSuccess       = Color(hex: 0x7DDB8F)
-    /// Text and icons on honey (accent) surfaces.
-    static let vlOnAccent      = Color(hex: 0x1B160C)
+    static let vlWindowBg      = Color(hex: 0x141412)
+    static let vlSidebarBg     = Color(hex: 0x171715)
+    static let vlCardBg        = Color(hex: 0x191917)
+    static let vlControlBg     = Color(hex: 0x201F1C)
+    static let vlControlBorder = Color(hex: 0x2F2E2A)
+    static let vlCardBorder    = Color(hex: 0x252420)
+    static let vlTextPrimary   = Color(hex: 0xF3EFE4)
+    static let vlTextSecondary = Color(hex: 0xB5AF9F)
+    static let vlAccent        = Color(hex: 0x5DB57C)
+    static let vlAccentHover   = Color(hex: 0x70C28E)
+    static let vlError         = Color(hex: 0xE5675A)
+    static let vlSuccess       = Color(hex: 0x5DB57C)
+    /// Text and icons on green (accent) surfaces.
+    static let vlOnAccent      = Color(hex: 0x141412)
 }
 
 extension LinearGradient {
-    /// Primary-button gradient: honey to amber.
+    /// Primary-button fill: flat green.
     static let vlAccent = LinearGradient(
-        colors: [Color(hex: 0xFFD23F), Color(hex: 0xF5A300)],
-        startPoint: .topLeading, endPoint: .bottomTrailing
+        colors: [Color.vlAccent, Color.vlAccent],
+        startPoint: .top, endPoint: .bottom
     )
+}
+
+// MARK: - Page layout
+
+/// One set of margins for every page in the main window (Home, folders, My notes, Chat, the
+/// settings pages, a note), so content starts at the same place wherever you go.
+enum VLPage {
+    static let horizontal: CGFloat = 40
+    static let top: CGFloat = 40
+    static let bottom: CGFloat = 40
+    /// Lists, chat and settings.
+    static let width: CGFloat = 820
+    /// A note's text, a little narrower for reading.
+    static let readingWidth: CGFloat = 760
+}
+
+// MARK: - Type
+
+extension Font {
+    /// Space Grotesk at a weight (it ships Light, Regular, Medium and Bold; semibold maps to
+    /// Medium). Falls back to SF when the font isn't loaded.
+    static func vl(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        let face: String
+        switch weight {
+        case .ultraLight, .thin, .light: face = "SpaceGrotesk-Light"
+        case .medium, .semibold: face = "SpaceGrotesk-Medium"
+        case .bold, .heavy, .black: face = "SpaceGrotesk-Bold"
+        default: face = "SpaceGrotesk-Regular"
+        }
+        return .custom(face, size: size)
+    }
+
+    /// IBM Plex Mono, for labels, buttons and code.
+    static func vlMono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font {
+        let face: String
+        switch weight {
+        case .semibold, .bold, .heavy, .black: face = "IBMPlexMono-SemiBold"
+        case .medium: face = "IBMPlexMono-Medium"
+        default: face = "IBMPlexMono-Regular"
+        }
+        return .custom(face, size: size)
+    }
+}
+
+extension View {
+    /// A heading: Space Grotesk, regular by default, slightly tight.
+    func vlHeading(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
+        font(.vl(size, weight)).tracking(-size * 0.012)
+    }
+
+    /// A small label in the mono face, uppercase and spaced ("APPLIED AI").
+    func vlLabel(_ size: CGFloat = 11) -> some View {
+        font(.vlMono(size, .medium)).textCase(.uppercase).tracking(size * 0.12)
+    }
 }
 
 // MARK: - Buttons
 
-/// Primary / accent button — honey gradient, charcoal semibold.
+/// Primary / accent button — green, near-black uppercase mono.
 struct VLAccentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .semibold))
+            .font(.vlMono(11.5, .medium))
+            .textCase(.uppercase)
+            .tracking(0.8)
             .foregroundStyle(Color.vlOnAccent)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
@@ -66,7 +122,9 @@ struct VLSecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12))
+            .font(.vlMono(11.5, .regular))
+            .textCase(.uppercase)
+            .tracking(0.8)
             .foregroundStyle(Color.vlTextPrimary)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
@@ -93,14 +151,14 @@ struct VLCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .background(
-                LinearGradient(colors: [Color(hex: 0x231E13), Color(hex: 0x1A160E)],
+                LinearGradient(colors: [Color(hex: 0x1B1B19), Color(hex: 0x171715)],
                                startPoint: .top, endPoint: .bottom),
                 in: RoundedRectangle(cornerRadius: 12)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(
-                        LinearGradient(colors: [Color(hex: 0x4A3E25), Color.vlCardBorder],
+                        LinearGradient(colors: [Color(hex: 0x33322D), Color.vlCardBorder],
                                        startPoint: .top, endPoint: .bottom),
                         lineWidth: 1
                     )
@@ -120,7 +178,7 @@ struct VLCardHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.vl(14, .semibold))
                 .foregroundStyle(Color.vlTextPrimary)
             Spacer(minLength: 8)
             if let actionLabel, let action {
@@ -157,7 +215,7 @@ struct VLField<Control: View>: View {
 extension View {
     /// Muted, wrapping caption text (WPF Caption style).
     func vlCaption() -> some View {
-        self.font(.system(size: 11))
+        self.font(.vl(11))
             .foregroundStyle(Color.vlTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

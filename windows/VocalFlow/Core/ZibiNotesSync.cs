@@ -10,13 +10,13 @@ using System.Text.RegularExpressions;
 namespace VocalFlow.Core;
 
 /// <summary>
-/// Sends each meeting's AI notes to the signed-in account's <c>karlo_zibi_notes</c> table on the
+/// Sends each meeting's AI notes to the signed-in account's <c>karlo_panda_notes</c> table on the
 /// Subspace Hasura (the database Oplo/Karlo uses), so Oplo's MCP can read a day's meeting notes.
 /// Port of the macOS ZibiNotesSync.
 ///
 /// - Only the title, meeting time and AI notes (Markdown) leave the PC: never the transcript, the
 ///   user's own typed notes or audio.
-/// - Writes only to <c>karlo_zibi_notes</c>, only with the user's own login token (Hasura sets
+/// - Writes only to <c>karlo_panda_notes</c>, only with the user's own login token (Hasura sets
 ///   <c>user_id</c> from it). No admin secret, no other table.
 /// - One row per Zibi note (<c>id</c> = the note's id): (re)generating or editing the AI notes updates
 ///   that row; deleting the note soft-deletes it (<c>deleted_at</c>).
@@ -27,7 +27,7 @@ namespace VocalFlow.Core;
 public sealed class ZibiNotesSync
 {
     public static readonly Uri DefaultEndpoint = new("https://db.subspace.money/v1/graphql");
-    public const string Table = "karlo_zibi_notes";
+    public const string Table = "karlo_panda_notes";
 
     private enum Op { Upsert, Delete }
 
@@ -185,18 +185,18 @@ public sealed class ZibiNotesSync
     private async Task UpsertAsync(Note note)
     {
         var data = await GqlAsync("""
-            mutation UpsertZibiNote($object: karlo_zibi_notes_insert_input!) {
-              insert_karlo_zibi_notes_one(
+            mutation UpsertZibiNote($object: karlo_panda_notes_insert_input!) {
+              insert_karlo_panda_notes_one(
                 object: $object,
                 on_conflict: {
-                  constraint: karlo_zibi_notes_pkey,
+                  constraint: karlo_panda_notes_pkey,
                   update_columns: [title, body_md, body_text, meeting_started_at, meeting_ended_at, duration_seconds, deleted_at, updated_at]
                 }
               ) { id }
             }
             """, new JsonObject { ["object"] = Row(note, DateTimeOffset.UtcNow) }).ConfigureAwait(false);
         // null: the row exists but isn't this account's (Hasura's check refused it).
-        if (data["insert_karlo_zibi_notes_one"]?["id"] == null)
+        if (data["insert_karlo_panda_notes_one"]?["id"] == null)
             throw new GraphQLRequestException("The note wasn't saved");
     }
 
@@ -205,7 +205,7 @@ public sealed class ZibiNotesSync
         var now = Timestamp(DateTimeOffset.UtcNow);
         await GqlAsync("""
             mutation SoftDeleteZibiNote($id: uuid!, $now: timestamptz!) {
-              update_karlo_zibi_notes(where: {id: {_eq: $id}}, _set: {deleted_at: $now, updated_at: $now}) { affected_rows }
+              update_karlo_panda_notes(where: {id: {_eq: $id}}, _set: {deleted_at: $now, updated_at: $now}) { affected_rows }
             }
             """, new JsonObject { ["id"] = IdString(id), ["now"] = now }).ConfigureAwait(false);
     }

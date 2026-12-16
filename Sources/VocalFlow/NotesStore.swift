@@ -29,8 +29,13 @@ final class NotesStore: ObservableObject {
         } catch {
             storeLogger.error("Couldn't open local notes database: \(error.localizedDescription, privacy: .public)")
             database = nil
-            lastError = "Couldn't open the notes database on this Mac — notes will only last until Zibi quits."
+            lastError = "Couldn't open the notes database on this Mac — notes will only last until Panda quits."
         }
+    }
+
+    /// A store on another database file (tests and previews), never the user's notes.
+    init(databaseURL: URL) {
+        database = try? LocalNotesDatabase(url: databaseURL)
     }
 
     func note(id: UUID) -> Note? { notes.first { $0.id == id } }
@@ -106,6 +111,18 @@ final class NotesStore: ObservableObject {
             return true
         } catch {
             report(error, context: "save the transcript on this Mac")
+            return false
+        }
+    }
+
+    /// Renames the speaker of lines already stored. Returns false only if the write failed.
+    func updateSpeakerNames(_ names: [UUID: String?]) async -> Bool {
+        guard !names.isEmpty, let database else { return true }
+        do {
+            try database.updateSpeakerNames(names)
+            return true
+        } catch {
+            report(error, context: "save speaker names on this Mac")
             return false
         }
     }

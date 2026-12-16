@@ -39,7 +39,7 @@ class MenuBarController {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = statusItem.button else { return }
 
-        button.image = BeeMenuBarIcon.image()
+        button.image = PandaMenuBarIcon.image()
 
         let menu = NSMenu()
 
@@ -62,7 +62,7 @@ class MenuBarController {
         historySeparator.isHidden = true
         menu.addItem(historySeparator)
 
-        let openItem = NSMenuItem(title: "Open Zibi", action: #selector(openMainWindow), keyEquivalent: "")
+        let openItem = NSMenuItem(title: "Open Panda", action: #selector(openMainWindow), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
 
@@ -99,7 +99,7 @@ class MenuBarController {
         menu.addItem(resetItem)
 
         let quitItem = NSMenuItem(
-            title: "Quit Zibi",
+            title: "Quit Panda",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
@@ -157,7 +157,7 @@ class MenuBarController {
         let symbolName: String
         switch appState.recordingState {
         case .idle where appState.isMeetingActive: symbolName = "record.circle"
-        case .idle:          symbolName = BeeMenuBarIcon.name
+        case .idle:          symbolName = PandaMenuBarIcon.name
         case .recording:     symbolName = "mic.fill"
         case .transcribing:  symbolName = "ellipsis.circle"
         case .error:         symbolName = "exclamationmark.triangle"
@@ -166,12 +166,12 @@ class MenuBarController {
     }
 
     private func applyIcon(symbol: String) {
-        let image = symbol == BeeMenuBarIcon.name
-            ? BeeMenuBarIcon.image()
-            : NSImage(systemSymbolName: symbol, accessibilityDescription: "Zibi")
+        let image = symbol == PandaMenuBarIcon.name
+            ? PandaMenuBarIcon.image()
+            : NSImage(systemSymbolName: symbol, accessibilityDescription: "Panda")
         image?.isTemplate = true
         statusItem.button?.image = image
-        statusItem.button?.toolTip = appState.transientError ?? "Zibi"
+        statusItem.button?.toolTip = appState.transientError ?? "Panda"
     }
 
     private func updateErrorIndicator(message: String?) {
@@ -269,13 +269,13 @@ class MenuBarController {
 
     @objc private func resetPermissions() {
         let alert = NSAlert()
-        alert.messageText = "Reset Zibi Permissions?"
+        alert.messageText = "Reset Panda Permissions?"
         alert.informativeText = """
-        This clears Microphone and Accessibility grants for Zibi, then quits the app.
+        This clears Microphone and Accessibility grants for Panda, then quits the app.
 
         Use this when the hotkey or text injection stops working after reinstalling — old grants from previous builds become invalid even if the toggle in System Settings still shows on.
 
-        After quitting, re-launch Zibi and grant permissions again when prompted.
+        After quitting, re-launch Panda and grant permissions again when prompted.
         """
         alert.addButton(withTitle: "Reset and Quit")
         alert.addButton(withTitle: "Cancel")

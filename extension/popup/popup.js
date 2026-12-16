@@ -1,0 +1,80 @@
+'use strict';
+// Panda for Google Meet: the toolbar popup. Shows whether Panda and the Meet tab are talking, and
+// "Copy report" copies what the extension can see on the Meet page (names and counts, never
+// caption text), for fixing it when Meet changes.
+
+function row(id, state, detail) {
+  const el = document.getElementById(id);
+  el.className = state; // 'ok' | 'warn' | ''
+  el.querySelector('small').textContent = detail;
+}
+
+async function activeMeetTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+async function pageReport(tab) {
+  if (!tab?.id) return null;
+  try {
+    return await chrome.tabs.sendMessage(tab.id, { type: 'report' });
+  } catch {
+    return null; // not a Meet tab, or the page was open before the extension was installed
+  }
+}
+
+function ago(ms) {
+  const seconds = Math.round((Date.now() - ms) / 1000);
+  return seconds < 60 ? `${seconds}s ago` : `${Math.round(seconds / 60)} min ago`;
+}
+
+async function refresh() {
+  const [status, page] = await Promise.all([
+    chrome.runtime.sendMessage({ type: 'status' }).catch(() => null),
+    activeMeetTab().then(pageReport),
+  ]);
+  document.getElementById('version').textContent = status ? `v${status.version}` : '';
+
+  const linked = status?.link === 'connected';
+  row('app', linked ? 'ok' : '', linked
+    ? (status.recording ? 'Connected · recording this meeting' : 'Connected · start a meeting in Panda to record')
+    : status?.link === 'connecting' ? 'Connecting…' : 'Not running. Open Panda on this Mac.');
+
+  const meeting = status?.meeting;
+  const inCall = Boolean(page?.joined || meeting);
+  row('meet', inCall ? 'ok' : '', inCall
+    ? `In ${meeting?.title || meeting?.code || 'a call'}`
+    : page ? 'Not in a call yet' : 'Open this popup on a Google Meet tab');
+
+  const names = (page?.participants || []).filter((p) => p.name && !p.self).map((p) => p.name);
+  row('names', names.length ? 'ok' : inCall ? 'warn' : '', names.length
+    ? names.slice(0, 4).join(', ') + (names.length > 4 ? ` +${names.length - 4}` : '')
+    : inCall ? 'No one else found yet' : '—');
+
+  const stats = page?.stats || status?.stats;
+  const now = page?.speakingNow?.length ? `${page.speakingNow.join(', ')} now` : null;
+  row('speaking', stats?.speakingEvents ? 'ok' : inCall ? 'warn' : '', stats?.speakingEvents
+    ? now || `${stats.lastSpeaker || 'Someone'}, ${ago(stats.lastSpeakerAt)}`
+    : inCall ? 'Waiting for someone to talk' : '—');
+
+  const captionsOn = Boolean(page?.captions);
+  row('captions', captionsOn ? 'ok' : '', captionsOn
+    ? `On · ${stats?.captionLines || 0} lines read`
+    : 'Off (optional: press c in Meet for even better names)');
+
+  let hint = '';
+  if (!linked) hint = 'Panda listens only on this Mac (127.0.0.1). Start the Panda app and this turns green.';
+  else if (inCall && !status.recording) hint = 'Names go into the transcript while Panda records the meeting.';
+  document.getElementById('hint').textContent = hint;
+  return { status, page };
+}
+
+document.getElementById('report').addEventListener('click', async () => {
+  const { status, page } = await refresh();
+  const report = { extension: status, page, userAgent: navigator.userAgent, at: new Date().toISOString() };
+  await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+  document.getElementById('copied').textContent = 'Copied';
+});
+
+refresh();
+setInterval(refresh, 1000);

@@ -358,7 +358,7 @@ public sealed class AppState : INotifyPropertyChanged
     }
 
     private bool _syncNotesToAccount;
-    /// <summary>Send meetings' AI notes to the signed-in account (<c>karlo_zibi_notes</c>, read by Oplo).</summary>
+    /// <summary>Send meetings' AI notes to the signed-in account (<c>karlo_panda_notes</c>, read by Oplo).</summary>
     public bool SyncNotesToAccount
     {
         get => _syncNotesToAccount;

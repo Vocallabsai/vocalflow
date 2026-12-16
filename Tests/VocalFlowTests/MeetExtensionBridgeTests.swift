@@ -1,0 +1,141 @@
+import XCTest
+@testable import VocalFlow
+
+/// The local link to the browser extension: who may connect, and what its messages add up to.
+@MainActor
+final class MeetExtensionBridgeTests: XCTestCase {
+    private let extensionOrigin = "chrome-extension://jegnofpmgnfllifpdpkhcokaopeocpbb"
+
+    // MARK: - Server
+
+    private func startBridge() async throws -> (MeetExtensionBridge, UInt16) {
+        let bridge = MeetExtensionBridge(port: 0)
+        bridge.start()
+        let deadline = Date().addingTimeInterval(5)
+        while bridge.port == nil && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        let port = try XCTUnwrap(bridge.port, "the server never started")
+        return (bridge, port)
+    }
+
+    private func socket(port: UInt16, origin: String?) -> URLSessionWebSocketTask {
+        var request = URLRequest(url: URL(string: "ws://127.0.0.1:\(port)")!)
+        if let origin { request.setValue(origin, forHTTPHeaderField: "Origin") }
+        let task = URLSession.shared.webSocketTask(with: request)
+        task.resume()
+        return task
+    }
+
+    private func waitUntil(_ condition: @MainActor () -> Bool, timeout: TimeInterval = 5) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+    }
+
+    func testTheExtensionIsWelcomedAndHeard() async throws {
+        let (bridge, port) = try await startBridge()
+        defer { bridge.stop() }
+        let task = socket(port: port, origin: extensionOrigin)
+        defer { task.cancel(with: .goingAway, reason: nil) }
+
+        try await task.send(.string(#"{"type":"hello","v":1,"version":"0.1.0"}"#))
+        guard case .string(let welcome) = try await task.receive() else { return XCTFail("expected text") }
+        XCTAssertTrue(welcome.contains("\"welcome\""), welcome)
+        XCTAssertTrue(welcome.contains("\"recording\":false"), welcome)
+        try await task.send(.string(#"{"type":"roster","at":1000000,"self":{"id":"me","name":"Sneha"},"people":[{"id":"me","name":"Sneha (You)"},{"id":"p2","name":"Riya"}]}"#))
+        await waitUntil { bridge.extensionVersion != nil && bridge.participantCount == 1 }
+        XCTAssertEqual(bridge.extensionVersion, "0.1.0")
+        XCTAssertEqual(bridge.participantCount, 1, "the user isn't counted")
+        XCTAssertTrue(bridge.isConnected)
+
+        bridge.setRecording(true)
+        guard case .string(let status) = try await task.receive() else { return XCTFail("expected text") }
+        XCTAssertTrue(status.contains("\"recording\":true"), status)
+    }
+
+    /// A web page's WebSocket carries the page's own origin, so a site can't reach Zibi.
+    func testAWebsiteIsRefused() async throws {
+        let (bridge, port) = try await startBridge()
+        defer { bridge.stop() }
+        for origin in ["https://evil.example", "chrome-extension://someotherextensionid", nil] {
+            let task = socket(port: port, origin: origin)
+            try? await task.send(.string(#"{"type":"hello","v":1,"version":"6.6.6"}"#))
+            let started = Date()
+            do {
+                _ = try await task.receive()
+                XCTFail("\(origin ?? "no origin") was let in")
+            } catch {
+                // Refused: the server closes the socket instead of letting it hang.
+                XCTAssertLessThan(Date().timeIntervalSince(started), 10, "\(origin ?? "no origin") hung")
+            }
+            XCTAssertEqual(bridge.connectionCount, 0)
+            task.cancel()
+        }
+        XCTAssertNil(bridge.extensionVersion)
+    }
+
+    // MARK: - Timeline
+
+    private func apply(_ timeline: inout MeetTimeline, _ json: String) {
+        let object = try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
+        XCTAssertTrue(timeline.apply(object), json)
+    }
+
+    func testSpeakingBecomesSpansWithoutTheUser() {
+        var t = MeetTimeline()
+        apply(&t, #"{"type":"meeting","state":"joined","code":"abc-defg-hij","title":"Weekly sync","at":1000000}"#)
+        apply(&t, #"{"type":"roster","at":1000000,"self":{"id":"me","name":"Sneha"},"people":[{"id":"p2","name":"Riya"},{"id":"p3","name":"Aman"}]}"#)
+        apply(&t, #"{"type":"speaking","at":1001000,"id":"p2","name":"Riya","on":true}"#)
+        apply(&t, #"{"type":"speaking","at":1004000,"id":"p2","name":"Riya","on":false}"#)
+        apply(&t, #"{"type":"speaking","at":1002000,"id":"me","name":"Sneha","on":true}"#)
+        apply(&t, #"{"type":"speaking","at":1003000,"id":"me","name":"Sneha","on":false}"#)
+        apply(&t, #"{"type":"speaking","at":1005000,"id":"p3","name":"Aman","on":true}"#)
+
+        let spans = t.speakingSpans(from: 1000, to: 1010, now: 1006)
+        XCTAssertEqual(spans, [SpeakerNamer.Span(name: "Riya", start: 1001, end: 1004),
+                               SpeakerNamer.Span(name: "Aman", start: 1005, end: 1006)])
+        XCTAssertEqual(t.remoteNames(from: 1000, to: 1010), ["Aman", "Riya"])
+        XCTAssertEqual(t.meetingTitle, "Weekly sync")
+        XCTAssertTrue(t.inMeeting)
+
+        // Leaving closes Aman's span.
+        apply(&t, #"{"type":"meeting","state":"left","at":1007000}"#)
+        XCTAssertFalse(t.inMeeting)
+        XCTAssertEqual(t.speakingSpans(from: 1000, to: 1010, now: 1009).last,
+                       SpeakerNamer.Span(name: "Aman", start: 1005, end: 1007))
+    }
+
+    /// The user's own tile (doubled by extension 0.1.0, in another case than the account name)
+    /// is still the user: not a remote name, and their speaking isn't a span.
+    func testTheUserIsRecognisedDespiteADoubledNameInAnotherCase() {
+        var t = MeetTimeline()
+        apply(&t, #"{"type":"meeting","state":"joined","code":"abc-defg-hij","at":1000000}"#)
+        apply(&t, #"{"type":"roster","at":1000000,"self":{"id":"","name":"Sneha Mishra"},"people":[{"id":"p1","name":"SNEHA MISHRASNEHA MISHRA"},{"id":"p2","name":"KRISH KUMARKRISH KUMAR"}]}"#)
+        apply(&t, #"{"type":"speaking","at":1001000,"id":"p1","on":true}"#)
+        apply(&t, #"{"type":"speaking","at":1002000,"id":"p1","on":false}"#)
+        XCTAssertEqual(t.me?.name, "Sneha Mishra")
+        XCTAssertEqual(t.remoteNames(from: 1000, to: 1010), ["KRISH KUMAR"])
+        XCTAssertEqual(t.speakingSpans(from: 1000, to: 1010, now: 1005), [])
+    }
+
+    func testCaptionsAreKeptWithTheirTimes() {
+        var t = MeetTimeline()
+        apply(&t, #"{"type":"roster","at":1000000,"self":{"id":"me","name":"Sneha"},"people":[]}"#)
+        apply(&t, #"{"type":"caption","at":1003000,"name":"Riya","text":"Friday works.","start":1001000,"end":1003000}"#)
+        apply(&t, #"{"type":"caption","at":1004000,"name":"Sneha","text":"Great.","start":1003500,"end":1004000}"#)
+        XCTAssertEqual(t.captions(from: 1000, to: 1010),
+                       [SpeakerNamer.Caption(name: "Riya", text: "Friday works.", start: 1001, end: 1003)])
+    }
+
+    func testOldHistoryIsForgotten() {
+        var t = MeetTimeline()
+        apply(&t, #"{"type":"speaking","at":1000000,"id":"p2","name":"Riya","on":true}"#)
+        apply(&t, #"{"type":"speaking","at":1002000,"id":"p2","name":"Riya","on":false}"#)
+        t.prune(before: 1005)
+        XCTAssertTrue(t.speakingSpans(from: 0, to: 2000, now: 2000).isEmpty)
+    }
+
+    func testUnknownMessagesAreIgnored() {
+        var t = MeetTimeline()
+        XCTAssertFalse(t.apply(["type": "something-new"]))
+        XCTAssertFalse(t.apply(["no": "type"]))
+    }
+}

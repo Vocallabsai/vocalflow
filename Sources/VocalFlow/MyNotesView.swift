@@ -17,7 +17,7 @@ struct MyNotesPage: View {
         ScrollView {
             VStack(spacing: 0) {
                 header
-                    .padding(.top, 54)
+                    .padding(.top, VLPage.top)
                     .padding(.bottom, 26)
 
                 if !introDismissed {
@@ -38,7 +38,7 @@ struct MyNotesPage: View {
 
                 HStack {
                     Label("Notes", systemImage: "doc.text")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.vl(12, .medium))
                         .foregroundStyle(Color.vlTextPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -70,9 +70,9 @@ struct MyNotesPage: View {
 
                 notesList
             }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 40)
-            .frame(maxWidth: 760)
+            .padding(.horizontal, VLPage.horizontal)
+            .padding(.bottom, VLPage.bottom)
+            .frame(maxWidth: VLPage.width)
             .frame(maxWidth: .infinity)
         }
         .alert("Delete “\(notePendingDelete?.displayTitle ?? "")”?",
@@ -96,20 +96,20 @@ struct MyNotesPage: View {
                 RoundedRectangle(cornerRadius: 9).fill(Color.vlControlBg)
                 RoundedRectangle(cornerRadius: 9).stroke(Color.vlControlBorder, lineWidth: 1)
                 Image(systemName: "lock.fill")
-                    .font(.system(size: 14))
+                    .font(.vl(14))
                     .foregroundStyle(Color.vlTextSecondary)
             }
             .frame(width: 36, height: 36)
             .padding(.bottom, 6)
 
             Text("My notes")
-                .font(.system(size: 40, weight: .regular, design: .serif))
+                .vlHeading(40)
                 .foregroundStyle(Color.vlTextPrimary)
             Text("All your meeting notes, in one place.")
-                .font(.system(size: 14))
+                .font(.vl(14))
                 .foregroundStyle(Color.vlTextSecondary)
             Label("Private to you", systemImage: "lock.fill")
-                .font(.system(size: 13))
+                .font(.vl(13))
                 .foregroundStyle(Color.vlTextSecondary)
         }
         .frame(maxWidth: .infinity)
@@ -119,10 +119,10 @@ struct MyNotesPage: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Your private space")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.vl(14, .semibold))
                     .foregroundStyle(Color.vlTextPrimary)
                 Text("Notes are saved only on this Mac. Audio is never stored — only the transcript and notes.")
-                    .font(.system(size: 13))
+                    .font(.vl(13))
                     .foregroundStyle(Color.vlTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -130,7 +130,7 @@ struct MyNotesPage: View {
             Button {
                 withAnimation { introDismissed = true }
             } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+                Image(systemName: "xmark").font(.vl(12, .semibold))
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.vlTextSecondary)
@@ -149,10 +149,10 @@ struct MyNotesPage: View {
         if notes.isEmpty {
             VStack(spacing: 8) {
                 Text("No notes yet")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.vl(15, .semibold))
                     .foregroundStyle(Color.vlTextPrimary)
                 Text("Start a meeting and your notes show up here.")
-                    .font(.system(size: 13))
+                    .font(.vl(13))
                     .foregroundStyle(Color.vlTextSecondary)
             }
             .frame(maxWidth: .infinity)
@@ -162,7 +162,7 @@ struct MyNotesPage: View {
                 ForEach(Self.groupByDay(notes), id: \.day) { group in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(Self.dayTitle(group.day))
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.vl(13, .medium))
                             .foregroundStyle(Color.vlTextSecondary)
                             .padding(.leading, 10)
                             .padding(.bottom, 6)
@@ -238,24 +238,24 @@ private struct MyNotesRow: View {
                 RoundedRectangle(cornerRadius: 8).fill(Color.vlControlBg)
                 RoundedRectangle(cornerRadius: 8).stroke(Color.vlControlBorder, lineWidth: 1)
                 Image(systemName: isRecording ? "record.circle" : "doc")
-                    .font(.system(size: 14))
+                    .font(.vl(14))
                     .foregroundStyle(isRecording ? Color.vlError : Color.vlTextSecondary)
             }
             .frame(width: 34, height: 34)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(note.displayTitle)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.vl(15, .medium))
                     .foregroundStyle(Color.vlTextPrimary)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.system(size: 12))
+                    .font(.vl(12))
                     .foregroundStyle(Color.vlTextSecondary)
                     .lineLimit(1)
             }
             Spacer()
             Text(Self.timeFormatter.string(from: note.listDate))
-                .font(.system(size: 13))
+                .font(.vl(13))
                 .foregroundStyle(Color.vlTextSecondary)
         }
         .padding(.horizontal, 10)
@@ -283,7 +283,7 @@ struct AskBar: View {
             HStack(spacing: 12) {
                 TextField(placeholder, text: $text)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 15))
+                    .font(.vl(15))
                     .foregroundStyle(Color.vlTextPrimary)
                     .focused($focused)
                     .onSubmit(submit)
@@ -294,7 +294,7 @@ struct AskBar: View {
                     showDictationHint = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { showDictationHint = false }
                 } label: {
-                    Image(systemName: "mic").font(.system(size: 14))
+                    Image(systemName: "mic").font(.vl(14))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.vlTextSecondary)
@@ -306,7 +306,7 @@ struct AskBar: View {
                         if isBusy {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
+                            Image(systemName: "arrow.up").font(.vl(13, .bold))
                                 .foregroundStyle(canSubmit ? Color.vlOnAccent : Color.vlTextSecondary)
                         }
                     }
@@ -322,8 +322,8 @@ struct AskBar: View {
             .overlay(Capsule().stroke(focused ? Color.vlAccent.opacity(0.6) : Color.vlControlBorder, lineWidth: 1))
 
             if showDictationHint {
-                Text("Hold \(appState.selectedHotkey.displayName) and speak — Zibi types your question here.")
-                    .font(.system(size: 11))
+                Text("Hold \(appState.selectedHotkey.displayName) and speak — Panda types your question here.")
+                    .font(.vl(11))
                     .foregroundStyle(Color.vlTextSecondary)
                     .padding(.leading, 22)
                     .transition(.opacity)
@@ -358,7 +358,7 @@ struct RecipeChips: View {
                     onSelect(recipe)
                 } label: {
                     Label(recipe.title, systemImage: recipe.icon)
-                        .font(.system(size: 12))
+                        .font(.vl(12))
                         .foregroundStyle(Color.vlTextSecondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
