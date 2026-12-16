@@ -35,3 +35,8 @@ __MACOSX/
 *.key
 *.p12
 *.mobileprovision
+
+# Docs and SQL stay on this Mac (the repo is public); only the root README goes up
+*.md
+!/README.md
+scripts/sql/
