@@ -6,7 +6,9 @@ final class ZibiNotesSyncTests: XCTestCase {
     private var defaults: UserDefaults!
     private var account: AccountManager!
     private var notes: [UUID: Note] = [:]
+    private var transcripts: [UUID: [TranscriptSegment]] = [:]
     private var enabled = true
+    private var profileName = ""
 
     override func setUp() async throws {
         StubAuthServer.reset()
@@ -17,15 +19,19 @@ final class ZibiNotesSyncTests: XCTestCase {
         account.completeSignIn(AuthSession(authToken: "tok-A", refreshToken: "rt", userId: "user-A",
                                            phone: "+919876543210", tokenExpiry: Date().addingTimeInterval(3600)))
         notes = [:]
+        transcripts = [:]
         enabled = true
-        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"data":{"insert_karlo_zibi_notes_one":{"id":"x"}}}"#)
-        StubAuthServer.responses["SoftDeleteZibiNote"] = (200, #"{"data":{"update_karlo_zibi_notes":{"affected_rows":1}}}"#)
+        profileName = ""
+        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}"#)
+        StubAuthServer.responses["SoftDeleteZibiNote"] = (200, #"{"data":{"update_karlo_panda_notes":{"affected_rows":1}}}"#)
     }
 
     private func makeSync() -> ZibiNotesSync {
         ZibiNotesSync(account: account, endpoint: URL(string: "https://db.test/v1/graphql")!,
                       session: StubAuthServer.session(), defaults: defaults, debounce: 0,
-                      isEnabled: { [unowned self] in self.enabled }, loadNote: { [unowned self] in self.notes[$0] })
+                      isEnabled: { [unowned self] in self.enabled }, loadNote: { [unowned self] in self.notes[$0] },
+                      loadTranscript: { [unowned self] in self.transcripts[$0] ?? [] },
+                      myName: { [unowned self] in self.profileName })
     }
 
     private func note(ai: String? = "## Decisions\n- **Launch** moves to Friday", title: String = "Weekly sync") -> Note {
@@ -56,7 +62,8 @@ final class ZibiNotesSyncTests: XCTestCase {
         XCTAssertEqual(object["body_text"] as? String, "Weekly sync\nDecisions\nLaunch moves to Friday")
         XCTAssertEqual(object["duration_seconds"] as? Int, 1440)
         XCTAssertNotNil(object["meeting_started_at"] as? String)
-        // Only the AI notes leave the Mac: no user_id (Hasura sets it), no typed notes, no calendar id.
+        XCTAssertTrue(object["transcript"] is NSNull, "no transcript recorded")
+        // No user_id (Hasura sets it), no typed notes, no calendar id.
         XCTAssertNil(object["user_id"])
         XCTAssertFalse("\(object)".contains("my own typing"))
         XCTAssertFalse("\(object)".contains("cal-1"))
@@ -79,6 +86,98 @@ final class ZibiNotesSyncTests: XCTestCase {
         XCTAssertEqual(calls("UpsertZibiNote").count, 2)
     }
 
+    private func line(_ note: Note, _ speaker: Speaker, _ text: String, at seconds: Int, name: String? = nil) -> TranscriptSegment {
+        TranscriptSegment(id: UUID(), noteID: note.id, speaker: speaker, text: text,
+                          startMs: seconds * 1000, endMs: seconds * 1000 + 2000, speakerName: name)
+    }
+
+    func testTheTranscriptGoesUpWithTheNotes() async throws {
+        let sync = makeSync()
+        let n = note()
+        transcripts[n.id] = [line(n, .me, "Can we move the launch to Friday?", at: 3),
+                             line(n, .them, "Friday works.", at: 65, name: "Riya"),
+                             line(n, .them, "Priya will finish the pricing page.", at: 66, name: "Riya")]
+        sync.noteSaved(n)
+        await sync.waitForScheduledFlush()
+
+        let object = try XCTUnwrap(calls("UpsertZibiNote").first?.variables["object"] as? [String: Any])
+        let transcript = try XCTUnwrap(object["transcript"] as? [String: Any])
+        XCTAssertEqual(transcript["version"] as? Int, 1)
+        XCTAssertEqual(transcript["speakers"] as? [String], ["Me", "Riya"])
+        XCTAssertEqual(transcript["participants"] as? [String], [], "not a Google Meet call")
+        XCTAssertEqual(transcript["truncated"] as? Bool, false)
+        let turns = try XCTUnwrap(transcript["turns"] as? [[String: String]])
+        XCTAssertEqual(turns, [["at": "00:03", "speaker": "Me", "text": "Can we move the launch to Friday?"],
+                               ["at": "01:05", "speaker": "Riya", "text": "Friday works. Priya will finish the pricing page."]])
+    }
+
+    /// In a Google Meet call the extension's names go up: the user's own name instead of "Me",
+    /// and everyone Meet listed, the user first.
+    func testAMeetCallSendsTheUsersNameAndTheParticipants() async throws {
+        let sync = makeSync()
+        profileName = "Profile Name"
+        var n = note()
+        n.selfName = "Sneha Mishra"
+        n.participants = ["Riya", "Amit"]
+        notes[n.id] = n
+        transcripts[n.id] = [line(n, .me, "Shall we start?", at: 1),
+                             line(n, .them, "Yes.", at: 4, name: "Riya")]
+        sync.noteSaved(n)
+        await sync.waitForScheduledFlush()
+
+        let object = try XCTUnwrap(calls("UpsertZibiNote").first?.variables["object"] as? [String: Any])
+        let transcript = try XCTUnwrap(object["transcript"] as? [String: Any])
+        XCTAssertEqual(transcript["speakers"] as? [String], ["Sneha Mishra", "Riya"])
+        XCTAssertEqual(transcript["participants"] as? [String], ["Sneha Mishra", "Riya", "Amit"])
+        let turns = try XCTUnwrap(transcript["turns"] as? [[String: String]])
+        XCTAssertEqual(turns.map { $0["speaker"] }, ["Sneha Mishra", "Riya"])
+    }
+
+    /// Without Meet, the name from Settings → Profile says who "Me" was.
+    func testTheProfileNameStandsInForMeOutsideMeet() throws {
+        let n = note()
+        let json = try XCTUnwrap(ZibiNotesSync.transcriptJSON([line(n, .me, "Hello.", at: 0),
+                                                               line(n, .them, "Hi.", at: 9)],
+                                                              me: "  Asha  "))
+        XCTAssertEqual(json["speakers"] as? [String], ["Asha", "Them"])
+        XCTAssertNil(ZibiNotesSync.transcriptJSON([line(n, .me, "   ", at: 0)]), "nothing was said")
+    }
+
+    /// A transcript over the limit is cut: what fits, the cut turn ending in "…", and `truncated`.
+    func testALongTranscriptIsCutToTheLimit() throws {
+        let n = note()
+        let lines = (0..<200).map { i in
+            line(n, i % 2 == 0 ? .me : .them, String(repeating: "word\(i) ", count: 40), at: i * 10)
+        }
+        let json = try XCTUnwrap(ZibiNotesSync.transcriptJSON(lines, limit: 20_000))
+        let size = try JSONSerialization.data(withJSONObject: json).count
+        XCTAssertLessThanOrEqual(size, 20_000)
+        XCTAssertGreaterThan(size, 19_000, "fills the room it has")
+        XCTAssertEqual(json["truncated"] as? Bool, true)
+        let turns = try XCTUnwrap(json["turns"] as? [[String: String]])
+        XCTAssertLessThan(turns.count, 200)
+        XCTAssertTrue(turns.last?["text"]?.hasSuffix("…") ?? false)
+        XCTAssertEqual(turns.first?["text"], lines[0].text.trimmingCharacters(in: .whitespaces))
+
+        let whole = try XCTUnwrap(ZibiNotesSync.transcriptJSON(lines))
+        XCTAssertEqual(whole["truncated"] as? Bool, false)
+        XCTAssertEqual((whole["turns"] as? [Any])?.count, 200)
+    }
+
+    /// A recording whose AI notes didn't come (off, or the AI failed) still sends its transcript.
+    func testAFinishedMeetingWithoutAINotesStillSendsItsTranscript() async throws {
+        let sync = makeSync()
+        let n = note(ai: nil)
+        transcripts[n.id] = [line(n, .me, "Quick check-in.", at: 0)]
+        sync.noteSaved(n)
+        await sync.waitForScheduledFlush()
+
+        let object = try XCTUnwrap(calls("UpsertZibiNote").first?.variables["object"] as? [String: Any])
+        XCTAssertEqual(object["body_md"] as? String, "")
+        let transcript = try XCTUnwrap(object["transcript"] as? [String: Any])
+        XCTAssertEqual(transcript["turns"] as? [[String: String]], [["at": "00:00", "speaker": "Me", "text": "Quick check-in."]])
+    }
+
     func testNotesWithoutAINotesStayLocal() async {
         let sync = makeSync()
         sync.noteSaved(note(ai: nil))
@@ -88,14 +187,14 @@ final class ZibiNotesSyncTests: XCTestCase {
     }
 
     func testAFailedUploadIsRetried() async {
-        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"errors":[{"message":"field 'insert_karlo_zibi_notes_one' not found"}]}"#)
+        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"errors":[{"message":"field 'insert_karlo_panda_notes_one' not found"}]}"#)
         let sync = makeSync()
         sync.noteSaved(note())
         await sync.waitForScheduledFlush()
         XCTAssertEqual(calls("UpsertZibiNote").count, 1)
 
         // The table exists now: the queued note goes out on the next flush.
-        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"data":{"insert_karlo_zibi_notes_one":{"id":"x"}}}"#)
+        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}"#)
         await sync.flush()
         XCTAssertEqual(calls("UpsertZibiNote").count, 2)
         await sync.flush()
@@ -145,7 +244,7 @@ final class ZibiNotesSyncTests: XCTestCase {
         account.signOut()
         await Task.yield()
         // Someone else signs in on this Mac: the first account's queue must not go to them.
-        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"data":{"insert_karlo_zibi_notes_one":{"id":"x"}}}"#)
+        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}"#)
         account.completeSignIn(AuthSession(authToken: "tok-B", refreshToken: "rt", userId: "user-B",
                                            phone: "+919999999999", tokenExpiry: Date().addingTimeInterval(3600)))
         await Task.yield()

@@ -149,7 +149,7 @@ final class SignInModel: ObservableObject {
 
 struct SignInView: View {
     @ObservedObject var account: AccountManager
-    /// The flying bee above the title (off where the page shows its own mascot).
+    /// The panda above the title (off where the page shows its own mascot).
     var showsMascot = true
     @StateObject private var model: SignInModel
     @FocusState private var focus: Field?
@@ -165,27 +165,27 @@ struct SignInView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsMascot {
-                BeeMark(size: 44, animated: true)
+                PandaMark(size: 44, animated: true)
                     .padding(.bottom, 12)
             }
             Text(model.step == .phone ? "SIGN IN" : "VERIFY")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.vlMono(11, .medium))
                 .tracking(1.6)
                 .foregroundStyle(Color.vlTextSecondary)
-            Text(model.step == .phone ? "Sign in to Zibi." : "Check your phone.")
-                .font(.system(size: 30, weight: .regular, design: .serif))
+            Text(model.step == .phone ? "Sign in to Panda." : "Check your phone.")
+                .vlHeading(30)
                 .foregroundStyle(Color.vlTextPrimary)
                 .padding(.top, 10)
             Text(model.step == .phone ? "Sign in with your phone number." : "Enter the 6-digit code we just sent you.")
-                .font(.system(size: 13))
+                .font(.vl(13))
                 .foregroundStyle(Color.vlTextSecondary)
                 .padding(.top, 4)
             if let reason = account.signedOutReason, model.step == .phone {
-                Text(reason).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.vlError).padding(.top, 10)
+                Text(reason).font(.vl(12, .medium)).foregroundStyle(Color.vlError).padding(.top, 10)
             }
             if !model.status.isEmpty {
                 Text(model.status)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.vl(12, .medium))
                     .foregroundStyle(model.verified ? Color.vlSuccess : Color.vlTextSecondary)
                     .padding(.top, 10)
             }
@@ -230,7 +230,7 @@ struct SignInView: View {
                     }
                 } label: {
                     Text("\(model.country.flag) +\(model.country.dial)")
-                        .font(.system(size: 14).monospacedDigit())
+                        .font(.vl(14).monospacedDigit())
                         .foregroundStyle(Color.vlTextPrimary)
                 }
                 .menuStyle(.borderlessButton)
@@ -243,7 +243,7 @@ struct SignInView: View {
 
                 TextField(model.country.example, text: Binding(get: { model.digits }, set: { model.setDigits($0) }))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 15).monospacedDigit())
+                    .font(.vl(15).monospacedDigit())
                     .foregroundStyle(Color.vlTextPrimary)
                     .focused($focus, equals: .phone)
                     .padding(.horizontal, 12)
@@ -272,14 +272,14 @@ struct SignInView: View {
                 Spacer()
                 Button("Change number") { model.back() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12))
+                    .font(.vl(12))
                     .underline()
                     .foregroundStyle(Color.vlTextSecondary)
                     .disabled(model.verifying)
             }
             TextField("••••••", text: Binding(get: { model.code }, set: { model.setCode($0) }))
                 .textFieldStyle(.plain)
-                .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                .font(.vlMono(24, .semibold))
                 .tracking(12)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color.vlTextPrimary)
@@ -305,7 +305,7 @@ struct SignInView: View {
                 Button {
                     model.back()
                 } label: {
-                    Label("Back", systemImage: "arrow.left").font(.system(size: 12, weight: .medium))
+                    Label("Back", systemImage: "arrow.left").font(.vl(12, .medium))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.vlTextSecondary)
@@ -313,14 +313,14 @@ struct SignInView: View {
                 Spacer()
                 if model.secondsLeft > 0 {
                     Text(String(format: "Resend in %d:%02d", model.secondsLeft / 60, model.secondsLeft % 60))
-                        .font(.system(size: 12).monospacedDigit())
+                        .font(.vl(12).monospacedDigit())
                         .foregroundStyle(Color.vlTextSecondary)
                 } else {
                     Button {
                         Task { await model.resend() }
                     } label: {
                         Label(model.resending ? "Sending…" : "Resend code", systemImage: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.vl(12, .medium))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.vlTextPrimary)
@@ -335,7 +335,7 @@ struct SignInView: View {
 
     private func fieldLabel(_ text: String) -> some View {
         Text(text.uppercased())
-            .font(.system(size: 11, weight: .semibold))
+            .font(.vlMono(11, .medium))
             .tracking(1.2)
             .foregroundStyle(Color.vlTextSecondary)
     }
@@ -344,7 +344,7 @@ struct SignInView: View {
     private func fieldError(_ message: String?) -> some View {
         if let message {
             Text(message)
-                .font(.system(size: 12))
+                .font(.vl(12))
                 .foregroundStyle(Color.vlError)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -368,10 +368,10 @@ private struct PrimaryWideButton: View {
                     Text(loadingTitle)
                 } else {
                     Text(title)
-                    Image(systemName: systemImage).font(.system(size: 12, weight: .semibold))
+                    Image(systemName: systemImage).font(.vl(12, .semibold))
                 }
             }
-            .font(.system(size: 14, weight: .semibold))
+            .font(.vl(14, .semibold))
             .foregroundStyle(Color.vlOnAccent)
             .frame(maxWidth: .infinity)
             .frame(height: 42)

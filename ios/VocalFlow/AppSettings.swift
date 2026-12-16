@@ -46,7 +46,7 @@ final class AppSettings: ObservableObject {
     @Published var favoriteFocusWords: Set<String> { didSet { defaults.set(Array(favoriteFocusWords), forKey: Key.favoriteFocusWords) } }
 
     // MARK: Meetings + setup
-    /// Send meetings' AI notes to the signed-in account (`karlo_zibi_notes`).
+    /// Send meetings' AI notes to the signed-in account (`karlo_panda_notes`).
     @Published var syncNotesToAccount: Bool { didSet { defaults.set(syncNotesToAccount, forKey: Key.syncNotesToAccount) } }
     /// The first-run setup (sign in, microphone, keyboard) is done.
     @Published var onboardingCompleted: Bool { didSet { defaults.set(onboardingCompleted, forKey: Key.onboardingCompleted) } }

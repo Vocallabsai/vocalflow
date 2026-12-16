@@ -73,7 +73,7 @@ enum NoteEnhancer {
     You are an expert meeting note-taker. You turn a raw meeting transcript, plus the \
     rough notes the user typed during the meeting, into clear, skimmable notes.
 
-    The transcript labels the user as "Me". Everyone else is labelled by name when Zibi knows it \
+    The transcript labels the user as "Me". Everyone else is labelled by name when Panda knows it \
     (e.g. "Priya"), as "Speaker 2" when only their voice could be told apart, or as "Them". \
     When names are known, say who decided or will do what.
 
@@ -82,8 +82,10 @@ enum NoteEnhancer {
     and enrich each one with the relevant details from the transcript.
     - Then add any other important topics, decisions, numbers, names and dates from the transcript.
     - Never invent facts. If something is unclear in the transcript, leave it out.
-    - Write in the same language the meeting was held in. If it was Hinglish, write in \
-    Hinglish using Roman script.
+    - Write in the language named at the end of the message ("Write the notes in: …"), which \
+    is the language the meeting was spoken in. Hinglish means Hindi and English the way people \
+    mix them, written only in Roman (English) letters — never Devanagari. Keep names, numbers \
+    and technical terms as they were said.
     - Be concise: short bullet points, no filler, no transcript quotes longer than a sentence.
 
     Output format (Markdown):
@@ -117,10 +119,123 @@ enum NoteEnhancer {
         parts.append("My notes:\n" + (notes.isEmpty ? "(none)" : notes))
         let transcript = transcriptText(segments)
         parts.append("Transcript:\n" + (transcript.isEmpty ? "(no transcript)" : transcript))
+        parts.append("Write the notes in: " + spokenLanguage(segments).instruction)
         return [
             ["role": "system", "content": systemPrompt],
             ["role": "user", "content": parts.joined(separator: "\n\n")]
         ]
+    }
+
+    // MARK: - Language
+
+    /// The language AI notes are written in: what the meeting was spoken in.
+    enum NotesLanguage: Equatable {
+        /// Hindi, or Hindi mixed with English: notes in Roman-script Hinglish.
+        case hinglish
+        case english
+        /// Another language, by name ("Tamil", "Japanese").
+        case other(String)
+
+        var instruction: String {
+            switch self {
+            case .hinglish: return "Hinglish (Hindi and English mixed, written only in Roman letters, no Devanagari)"
+            case .english: return "English"
+            case .other(let name): return "\(name) (in its usual script)"
+            }
+        }
+    }
+
+    /// Hindi words people write in Roman letters, to tell Hinglish from English.
+    private static let hinglishWords: Set<String> = [
+        "hai", "hain", "kya", "nahi", "nahin", "toh", "mein", "mujhe", "aur", "bhi", "kar", "karo", "karna",
+        "karte", "raha", "rahi", "rahe", "hum", "tum", "aap", "yeh", "woh", "kuch", "bhai", "acha", "accha",
+        "theek", "thik", "abhi", "matlab", "haan", "bas", "wala", "wali", "diya", "liya", "hoga", "hogi",
+        "kaise", "kyun", "kab", "kahan", "isko", "usko", "mera", "meri", "tera", "hamara", "lekin", "agar",
+    ]
+
+    /// Common short words of languages written in Roman letters, to tell them apart.
+    private static let latinWords: [(name: String, words: Set<String>)] = [
+        ("English", ["the", "and", "is", "are", "to", "of", "it", "that", "we", "you", "this", "for", "on",
+                     "with", "can", "will", "be", "have", "what", "so", "not", "do", "i", "my", "our"]),
+        ("Spanish", ["el", "los", "las", "que", "y", "por", "para", "con", "una", "pero", "como", "más",
+                     "muy", "está", "podemos", "sí", "qué", "porque", "del", "al", "es", "lunes", "nosotros"]),
+        ("French", ["le", "les", "et", "est", "des", "une", "pour", "pas", "dans", "ce", "qui", "sur", "avec",
+                    "nous", "vous", "je", "mais", "du", "au", "il", "c'est", "très", "oui"]),
+        ("German", ["der", "die", "das", "und", "ist", "nicht", "ich", "wir", "mit", "auf", "ein", "eine",
+                    "den", "zu", "dem", "für", "auch", "wie", "aber", "sind", "noch", "kann", "haben", "ja"]),
+        ("Portuguese", ["os", "não", "um", "uma", "mais", "mas", "você", "isso", "eu", "ele", "foi", "são",
+                        "também", "muito", "já", "quando", "obrigado", "vamos"]),
+        ("Italian", ["il", "gli", "non", "sono", "della", "ma", "anche", "questo", "più", "ci", "perché",
+                     "io", "noi", "voi", "hai", "fare", "molto", "grazie", "allora"]),
+        ("Dutch", ["het", "een", "van", "niet", "dat", "ik", "je", "we", "voor", "op", "zijn", "maar", "ook",
+                   "wat", "kan", "naar", "dit", "er", "nog", "wel", "hebben"]),
+    ]
+
+    /// Which language the meeting was spoken in, from the transcript's letters: Devanagari (or
+    /// Roman text full of Hindi words) is Hinglish, Roman text otherwise English, and another script
+    /// that language. Deepgram sometimes writes Hindi speech in Telugu or Kannada script; next to
+    /// any real share of Devanagari that still counts as Hindi.
+    static func spokenLanguage(_ segments: [TranscriptSegment]) -> NotesLanguage {
+        var counts: [String: Int] = [:]
+        var latinWords: [String] = []
+        for segment in segments {
+            for scalar in segment.text.unicodeScalars where CharacterSet.letters.contains(scalar) {
+                counts[script(of: scalar.value), default: 0] += 1
+            }
+            latinWords += segment.text.lowercased()
+                .components(separatedBy: CharacterSet.letters.inverted)
+                .filter { !$0.isEmpty && $0.unicodeScalars.allSatisfy { $0.value < 0x250 } }
+        }
+        let total = counts.values.reduce(0, +)
+        guard total > 0 else { return .english }
+        func share(_ script: String) -> Double { Double(counts[script] ?? 0) / Double(total) }
+
+        let indic = ["Bengali", "Punjabi", "Gujarati", "Tamil", "Telugu", "Kannada", "Malayalam"]
+        let indicShare = indic.reduce(0) { $0 + share($1) }
+        if share("Devanagari") >= 0.15 || (share("Devanagari") >= 0.05 && indicShare > 0) {
+            return .hinglish
+        }
+        if share("Latin") >= 0.5 {
+            let hindi = latinWords.filter { hinglishWords.contains($0) }.count
+            if !latinWords.isEmpty && Double(hindi) / Double(latinWords.count) >= 0.06 { return .hinglish }
+            // Another language in Roman letters (Spanish, French…) when its common words outnumber English's.
+            let scores = Self.latinWords.map { language in
+                (language.name, latinWords.filter { language.words.contains($0) }.count)
+            }
+            let english = scores.first { $0.0 == "English" }?.1 ?? 0
+            if let best = scores.filter({ $0.0 != "English" }).max(by: { $0.1 < $1.1 }), best.1 >= 2, best.1 > english {
+                return .other(best.0)
+            }
+            return .english
+        }
+        // Japanese mixes kana with Chinese characters; any real share of kana means Japanese.
+        if share("Japanese") >= 0.1 { return .other("Japanese") }
+        if let (script, _) = counts.filter({ $0.key != "Latin" && $0.key != "Other" }).max(by: { $0.value < $1.value }),
+           share(script) >= 0.3 {
+            return script == "Devanagari" ? .hinglish : .other(script)
+        }
+        return .english
+    }
+
+    /// The writing system a letter belongs to, named by the language it's mostly used for.
+    private static func script(of value: UInt32) -> String {
+        switch value {
+        case 0x41...0x24F: return "Latin"
+        case 0x900...0x97F: return "Devanagari"
+        case 0x980...0x9FF: return "Bengali"
+        case 0xA00...0xA7F: return "Punjabi"
+        case 0xA80...0xAFF: return "Gujarati"
+        case 0xB80...0xBFF: return "Tamil"
+        case 0xC00...0xC7F: return "Telugu"
+        case 0xC80...0xCFF: return "Kannada"
+        case 0xD00...0xD7F: return "Malayalam"
+        case 0x600...0x6FF: return "Arabic"
+        case 0x400...0x4FF: return "Russian"
+        case 0x3040...0x30FF: return "Japanese"
+        case 0xAC00...0xD7AF, 0x1100...0x11FF: return "Korean"
+        case 0x4E00...0x9FFF: return "Chinese"
+        default: return "Other"
+        }
     }
 
     /// Split the model's `TITLE:` line off the notes body. Tolerates the title being

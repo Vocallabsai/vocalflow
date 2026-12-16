@@ -74,7 +74,7 @@ class HotkeyManager {
             // Speech-to-text runs on Zibi's server, which needs the account.
             guard ZibiBackend.shared.isSignedIn else {
                 self.triggerKeyIsDown = false
-                self.appState.reportError("Sign in to Zibi to dictate.")
+                self.appState.reportError("Sign in to Panda to dictate.")
                 NotificationCenter.default.post(name: ZibiBackend.signInNeeded, object: nil)
                 return
             }
@@ -94,13 +94,15 @@ class HotkeyManager {
             let model = self.appState.selectedModel
             let language = self.appState.selectedLanguage
             let keyterms = self.appState.focusWordTerms
+            let hints = self.appState.languageHints
             Task { @MainActor in
                 guard let token = await ZibiBackend.shared.token() else {
                     deepgram.cancel(stream)
-                    self.appState.reportError("Sign in to Zibi to dictate.")
+                    self.appState.reportError("Sign in to Panda to dictate.")
                     return
                 }
-                deepgram.connect(stream, token: token, model: model, language: language, keyterms: keyterms)
+                deepgram.connect(stream, token: token, model: model, language: language, keyterms: keyterms,
+                                 languageHints: hints)
             }
             do {
                 try self.appState.audioEngine.startCapture(

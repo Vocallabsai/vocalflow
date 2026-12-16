@@ -94,7 +94,7 @@ struct OnboardingFlow: View {
     var body: some View {
         ZStack {
             Color.vlWindowBg
-            HiveBackground(pointer: pointer)
+            JungleBackdrop(pointer: pointer)
 
             Group {
                 switch model.step {
@@ -154,7 +154,7 @@ struct OnboardingFlow: View {
             HStack {
                 if model.canGoBack {
                     Button(action: model.back) {
-                        Label("Back", systemImage: "arrow.left").font(.system(size: 14))
+                        Label("Back", systemImage: "arrow.left").font(.vl(14))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.vlTextSecondary)
@@ -169,7 +169,7 @@ struct OnboardingFlow: View {
     /// The user just granted a permission in System Settings: come back to the front.
     private func bringWindowForward() {
         if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
-        NSApp.windows.first { $0.title == "Zibi" && $0.isVisible }?.makeKeyAndOrderFront(nil)
+        NSApp.windows.first { $0.title == "Panda" && $0.isVisible }?.makeKeyAndOrderFront(nil)
     }
 }
 
@@ -182,16 +182,16 @@ private struct SignInStep: View {
         HStack(spacing: 56) {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    BeeMark(size: 26)
-                    Text("Zibi").font(.system(size: 28, weight: .regular, design: .serif))
+                    PandaMark(size: 26)
+                    Text("Panda").vlHeading(28, weight: .medium)
                         .foregroundStyle(Color.vlTextPrimary)
                 }
                 .padding(.top, 38)
                 Spacer()
-                BeeMark(size: 170, animated: true)
+                PandaMark(size: 170, animated: true)
                 Spacer()
                 Text("Hold a key. Say it. Done.")
-                    .font(.system(size: 15, design: .serif).italic())
+                    .font(.vl(15))
                     .foregroundStyle(Color.vlTextSecondary)
                     .padding(.bottom, 34)
             }
@@ -219,15 +219,15 @@ private struct MicrophoneStep: View {
                 ZStack {
                     Circle().fill(Color.vlControlBg).frame(width: 96, height: 96)
                     Image(systemName: setup.micGranted ? "mic.fill" : "mic")
-                        .font(.system(size: 38))
+                        .font(.vl(38))
                         .foregroundStyle(setup.micGranted ? Color.vlAccent : Color.vlTextPrimary)
                 }
                 SignalDots(active: setup.micGranted)
-                BeeMark(size: 92, animated: true)
+                PandaMark(size: 92, animated: true)
             }
             .padding(.bottom, 6)
-            StepTitle(title: setup.micGranted ? "Zibi can hear you." : "Turn on your microphone.",
-                      subtitle: "Zibi only listens while you hold \(hotkey). Your audio is never stored.")
+            StepTitle(title: setup.micGranted ? "Panda can hear you." : "Turn on your microphone.",
+                      subtitle: "Panda only listens while you hold \(hotkey). Your audio is never stored.")
             PillButton(title: setup.micGranted ? "Continue" : "Allow microphone") {
                 setup.micGranted ? next() : setup.requestMic()
             }
@@ -247,23 +247,23 @@ private struct AccessibilityStep: View {
         StepCard {
             // A small System Settings look-alike whose switch flips when the real one does.
             VStack(alignment: .leading, spacing: 0) {
-                Text("Accessibility").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.vlTextPrimary)
+                Text("Accessibility").font(.vl(13, .semibold)).foregroundStyle(Color.vlTextPrimary)
                     .padding(.bottom, 10)
                 Rectangle().fill(Color.vlControlBorder).frame(height: 1)
                 HStack(spacing: 12) {
-                    ZibiAppIcon(size: 44)
-                    Text("Zibi").font(.system(size: 15)).foregroundStyle(Color.vlTextPrimary)
+                    PandaAppIcon(size: 44)
+                    Text("Panda").font(.vl(15)).foregroundStyle(Color.vlTextPrimary)
                     Spacer()
                     FakeSwitch(on: setup.axGranted)
                 }
                 .padding(.vertical, 12)
-                Text("Privacy & Security").font(.system(size: 12)).foregroundStyle(Color.vlTextSecondary)
+                Text("Privacy & Security").font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
             }
             .frame(width: 360)
             .padding(.bottom, 6)
 
-            StepTitle(title: setup.axGranted ? "Zibi can type for you." : "Let Zibi type for you.",
-                      subtitle: "Switch on Zibi in System Settings → Privacy & Security → Accessibility, so it can type wherever your cursor is.")
+            StepTitle(title: setup.axGranted ? "Panda can type for you." : "Let Panda type for you.",
+                      subtitle: "Switch on Panda in System Settings → Privacy & Security → Accessibility, so it can type wherever your cursor is.")
             PillButton(title: setup.axGranted ? "Continue" : "Open System Settings") {
                 setup.axGranted ? next() : setup.requestAccessibility()
             }
@@ -271,11 +271,11 @@ private struct AccessibilityStep: View {
                 withAnimation(.easeOut(duration: 0.2)) { showHelp.toggle() }
             }
             .buttonStyle(.plain)
-            .font(.system(size: 13))
+            .font(.vl(13))
             .foregroundStyle(Color.vlAccent)
             if showHelp {
-                Text("In that list, select Zibi and remove it with −, then add it again with +. A new version of the app sometimes needs this.")
-                    .font(.system(size: 12))
+                Text("In that list, select Panda and remove it with −, then add it again with +. A new version of the app sometimes needs this.")
+                    .font(.vl(12))
                     .foregroundStyle(Color.vlTextSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 400)
@@ -305,7 +305,7 @@ private struct PracticeStep: View {
         VStack(spacing: 22) {
             StepTitle(title: succeeded ? "Nice, that was all you." : "Try it now.",
                       subtitle: axGranted
-                        ? "Click the box, hold \(hotkey) and say something. Let go and Zibi types it."
+                        ? "Click the box, hold \(hotkey) and say something. Let go and Panda types it."
                         : "Turn on Accessibility first (go back one step), then hold \(hotkey) and speak.")
 
             VStack(spacing: 0) {
@@ -314,7 +314,7 @@ private struct PracticeStep: View {
                         Circle().fill($0).frame(width: 11, height: 11)
                     }
                     Spacer()
-                    Text("Practice").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.vlTextSecondary)
+                    Text("Practice").font(.vl(13, .medium)).foregroundStyle(Color.vlTextSecondary)
                     Spacer()
                     Color.clear.frame(width: 47, height: 1)
                 }
@@ -325,17 +325,17 @@ private struct PracticeStep: View {
                     if text.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Label("Click here, then hold \(hotkey)", systemImage: "arrow.down.right")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.vl(14, .semibold))
                                 .foregroundStyle(Color.vlAccent)
                             Text("Try: “Remind me to send the deck tomorrow morning.”")
-                                .font(.system(size: 14))
+                                .font(.vl(14))
                                 .foregroundStyle(Color.vlTextSecondary)
                         }
                         .padding(.horizontal, 20).padding(.vertical, 16)
                         .allowsHitTesting(false)
                     }
                     TextEditor(text: $text)
-                        .font(.system(size: 15))
+                        .font(.vl(15))
                         .foregroundStyle(Color.vlTextPrimary)
                         .scrollContentBackground(.hidden)
                         .focused($focused)
@@ -349,7 +349,7 @@ private struct PracticeStep: View {
                 succeeded ? Color.vlAccent.opacity(0.6) : Color.vlCardBorder, lineWidth: 1))
             .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
             .overlay(alignment: .topTrailing) {
-                BeeMark(size: 54, animated: true).offset(x: 14, y: -38)
+                PandaMark(size: 54, animated: true).offset(x: 14, y: -38)
             }
 
             HStack(spacing: 18) {
@@ -371,14 +371,14 @@ private struct ReadyStep: View {
     var body: some View {
         VStack(spacing: 22) {
             StepTitle(title: "You're all set.",
-                      subtitle: "Hold \(hotkey) in any app and speak. Your notes, meetings and settings are waiting in Zibi.")
-            BeeMark(size: 150, animated: true)
+                      subtitle: "Hold \(hotkey) in any app and speak. Your notes, meetings and settings are waiting in Panda.")
+            PandaMark(size: 150, animated: true)
                 .padding(.vertical, 10)
-            PillButton(title: "Open Zibi", action: finish)
+            PillButton(title: "Open Panda", action: finish)
                 .keyboardShortcut(.defaultAction)
             Button("Practice again", action: again)
                 .buttonStyle(.plain)
-                .font(.system(size: 13))
+                .font(.vl(13))
                 .foregroundStyle(Color.vlAccent)
         }
     }
@@ -407,10 +407,10 @@ private struct StepTitle: View {
     var body: some View {
         VStack(spacing: 10) {
             Text(title)
-                .font(.system(size: 32, weight: .regular, design: .serif))
+                .vlHeading(32)
                 .foregroundStyle(Color.vlTextPrimary)
             Text(subtitle)
-                .font(.system(size: 15))
+                .font(.vl(15))
                 .foregroundStyle(Color.vlTextSecondary)
                 .frame(maxWidth: 460)
                 .fixedSize(horizontal: false, vertical: true)
@@ -419,7 +419,7 @@ private struct StepTitle: View {
     }
 }
 
-/// Honey pill (or an outlined one with `secondary`), with a spinner while busy.
+/// Bamboo-green pill (or an outlined one with `secondary`), with a spinner while busy.
 private struct PillButton: View {
     let title: String
     var loading = false
@@ -432,7 +432,7 @@ private struct PillButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if loading { ProgressView().controlSize(.small).tint(Color.vlOnAccent) }
-                Text(title).font(.system(size: 15, weight: .semibold))
+                Text(title).font(.vlMono(13, .medium)).textCase(.uppercase).tracking(1)
             }
             .foregroundStyle(secondary ? Color.vlTextPrimary : Color.vlOnAccent)
             .frame(minWidth: 240)
@@ -456,7 +456,7 @@ private struct PillButton: View {
     }
 }
 
-/// Three dots pulsing from the mic to the bee once the mic is on.
+/// Three dots pulsing from the mic to the panda once the mic is on.
 private struct SignalDots: View {
     let active: Bool
     @State private var phase = false

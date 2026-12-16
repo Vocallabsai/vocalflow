@@ -11,7 +11,7 @@ struct ChatPage: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Chat")
-                    .font(.system(size: 34, weight: .regular, design: .serif)) // like Home and the settings pages
+                    .vlHeading(34) // like Home and the settings pages
                     .foregroundStyle(Color.vlTextPrimary)
                 Spacer()
                 Button {
@@ -22,10 +22,10 @@ struct ChatPage: View {
                 .buttonStyle(VLSecondaryButtonStyle())
                 .disabled(chat.messages.isEmpty || chat.isThinking)
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 40)
+            .padding(.horizontal, VLPage.horizontal)
+            .padding(.top, VLPage.top)
             .padding(.bottom, 12)
-            .frame(maxWidth: 820)
+            .frame(maxWidth: VLPage.width)
 
             if chat.messages.isEmpty {
                 emptyState
@@ -42,9 +42,9 @@ struct ChatPage: View {
                     Task { await chat.ask(question) }
                 }
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, VLPage.horizontal)
             .padding(.vertical, 18)
-            .frame(maxWidth: 820)
+            .frame(maxWidth: VLPage.width)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -52,13 +52,13 @@ struct ChatPage: View {
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: "bubble.left.and.text.bubble.right")
-                .font(.system(size: 30))
+                .font(.vl(30))
                 .foregroundStyle(Color.vlAccentHover)
             Text("Ask about your meetings")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.vl(16, .semibold))
                 .foregroundStyle(Color.vlTextPrimary)
             Text("“What did we decide about pricing?” · “What do I owe Rahul?” · “Summarize yesterday's calls”")
-                .font(.system(size: 13))
+                .font(.vl(13))
                 .foregroundStyle(Color.vlTextSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 440)
@@ -77,15 +77,15 @@ struct ChatPage: View {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text("Reading your notes…")
-                                .font(.system(size: 13))
+                                .font(.vl(13))
                                 .foregroundStyle(Color.vlTextSecondary)
                         }
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(.horizontal, 28)
+                .padding(.horizontal, VLPage.horizontal)
                 .padding(.vertical, 8)
-                .frame(maxWidth: 820)
+                .frame(maxWidth: VLPage.width)
                 .frame(maxWidth: .infinity)
             }
             .onChange(of: chat.messages.count) { _ in
@@ -108,7 +108,7 @@ private struct ChatBubble: View {
             HStack {
                 Spacer(minLength: 80)
                 Text(message.text)
-                    .font(.system(size: 14))
+                    .font(.vl(14))
                     .foregroundStyle(Color.vlTextPrimary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -119,7 +119,7 @@ private struct ChatBubble: View {
             VStack(alignment: .leading, spacing: 8) {
                 if message.isError {
                     Label(message.text, systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 13))
+                        .font(.vl(13))
                         .foregroundStyle(Color.vlError)
                 } else {
                     MarkdownView(markdown: message.text)
@@ -131,7 +131,7 @@ private struct ChatBubble: View {
                         Label("Copy", systemImage: "doc.on.doc")
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11))
+                    .font(.vl(11))
                     .foregroundStyle(Color.vlTextSecondary)
                 }
             }

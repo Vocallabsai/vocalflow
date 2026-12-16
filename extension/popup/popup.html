@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Panda for Google Meet</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="../icons/icon48.png" alt="" width="28" height="28">
+    <div>
+      <h1>Panda for Google Meet</h1>
+      <p class="muted">Real names in your meeting transcripts</p>
+    </div>
+  </header>
+
+  <ul class="checks">
+    <li id="app"><span class="dot"></span><div><strong>Panda app</strong><small></small></div></li>
+    <li id="meet"><span class="dot"></span><div><strong>Google Meet</strong><small></small></div></li>
+    <li id="names"><span class="dot"></span><div><strong>Names</strong><small></small></div></li>
+    <li id="speaking"><span class="dot"></span><div><strong>Who's speaking</strong><small></small></div></li>
+    <li id="captions"><span class="dot"></span><div><strong>Captions</strong><small></small></div></li>
+  </ul>
+
+  <p id="hint" class="hint"></p>
+
+  <footer>
+    <button id="report" type="button">Copy report</button>
+    <span id="copied" class="muted"></span>
+    <span id="version" class="muted"></span>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>

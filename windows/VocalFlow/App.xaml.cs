@@ -54,7 +54,7 @@ public partial class App : Application
         });
         Debug.WriteLine($"[zibi] server: {backend.BaseUri}");
 
-        // Meeting notes, stored only on this PC; their AI notes also go to the account's karlo_zibi_notes.
+        // Meeting notes, stored only on this PC; their AI notes also go to the account's karlo_panda_notes.
         var store = NotesStore.OpenDefault();
         store.Load();
         var recorder = new MeetingRecorder(state, store);

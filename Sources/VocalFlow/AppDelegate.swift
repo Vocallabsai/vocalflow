@@ -11,7 +11,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var meetingRecorder: MeetingRecorder?
     private var calendarService: CalendarService?
     private var meetingNotifier: MeetingNotifier?
-    private var meetingIndicator: MeetingIndicatorController?
     private var mainWindowController: MainWindowController?
     private var accountManager: AccountManager?
     private var notesSync: ZibiNotesSync?
@@ -34,7 +33,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let store = NotesStore()
         // Load at launch, not when the window first renders.
         Task { await store.refresh() }
-        let recorder = MeetingRecorder(appState: state, store: store)
+        // The Zibi browser extension's link (Google Meet speaker names), on this Mac only.
+        let meetBridge = MeetExtensionBridge.shared
+        meetBridge.start()
+        let recorder = MeetingRecorder(appState: state, store: store, meet: meetBridge)
+        recorder.$state
+            .map { $0 == .recording }
+            .removeDuplicates()
+            .sink { meetBridge.setRecording($0) }
+            .store(in: &cancellables)
         let calendar = CalendarService(appState: state)
         // Optional phone sign-in (Subspace accounts, like JetMail). A blank Profile name is
         // filled in from the account's name.
@@ -55,10 +62,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.mainWindowController?.show() }
             .store(in: &cancellables)
-        // Meetings' AI notes → the account's karlo_zibi_notes (Oplo reads them; its team owns the table).
+        // Meetings' AI notes → the account's karlo_panda_notes (Oplo reads them; its team owns the table).
         let notesSync = ZibiNotesSync(account: account,
                                       isEnabled: { [weak state] in state?.syncNotesToAccount ?? false },
-                                      loadNote: { [weak store] id in store?.note(id: id) })
+                                      loadNote: { [weak store] id in store?.note(id: id) },
+                                      loadTranscript: { [weak store] id in await store?.fetchSegments(noteID: id) ?? [] },
+                                      myName: { [weak state] in state?.profileName ?? "" })
         store.onNoteSaved = { [weak notesSync] note in notesSync?.noteSaved(note) }
         store.onNotesDeleted = { [weak notesSync] ids in notesSync?.notesDeleted(ids) }
         self.notesSync = notesSync
@@ -70,8 +79,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             mainWindow?.startNotes(calendarEventID: eventID, title: title)
         }
         mainWindow.notifier = notifier
-        self.meetingIndicator = MeetingIndicatorController(appState: state, recorder: recorder,
-                                                           onOpenNote: { [weak mainWindow] in mainWindow?.openActiveMeeting() })
         self.notesStore = store
         self.meetingRecorder = recorder
         self.calendarService = calendar

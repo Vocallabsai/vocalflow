@@ -13,7 +13,7 @@ struct WaveformOverlayView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            BeeMark(size: 24, animated: true)
+            PandaMark(size: 24, animated: true)
             HStack(spacing: 5) {
                 bar(animated: bar1)
                 bar(animated: bar2)
@@ -22,7 +22,7 @@ struct WaveformOverlayView: View {
             }
             if !appState.liveTranscript.isEmpty {
                 Text(appState.liveTranscript)
-                    .font(.system(size: 13, weight: .regular))
+                    .font(.vl(13, .regular))
                     .foregroundColor(.white)
                     .lineLimit(1)
                     .truncationMode(.head)
