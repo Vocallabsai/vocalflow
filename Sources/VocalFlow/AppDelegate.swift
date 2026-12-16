@@ -63,6 +63,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.mainWindowController?.show() }
             .store(in: &cancellables)
         // Meetings' AI notes → the account's karlo_panda_notes (Oplo reads them; its team owns the table).
+        // Each dictation's time, for the sidebar's "of 12h today" meter (the server's daily cap).
+        state.deepgramService.onStreamEnded = { seconds in
+            Task { @MainActor in UsageMeter.shared.add(seconds) }
+        }
         let notesSync = ZibiNotesSync(account: account,
                                       isEnabled: { [weak state] in state?.syncNotesToAccount ?? false },
                                       loadNote: { [weak store] id in store?.note(id: id) },

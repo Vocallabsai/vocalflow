@@ -51,6 +51,8 @@ final class MeetingRecorder: ObservableObject {
     private static let echoHoldSeconds: TimeInterval = 6
     private var echoLinesRemoved = 0
     private var flushTimer: Timer?
+    /// This recording's place in today's streaming time (`UsageMeter`).
+    private var usageToken: UUID?
     /// Google Meet's speakers, from the browser extension (nil when not wired up).
     private let meet: MeetExtensionBridge?
     /// This session's "Them" lines: Deepgram's voice ("connection:speaker") and their "Speaker N".
@@ -161,6 +163,9 @@ final class MeetingRecorder: ObservableObject {
             }
         }
 
+        // The server counts each stream: the mic's, and system audio's when it's captured.
+        usageToken = UsageMeter.shared.begin(streams: themStream == nil ? 1 : 2)
+
         flushTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.nameSpeakers()
@@ -175,6 +180,8 @@ final class MeetingRecorder: ObservableObject {
         state = .stopping
         flushTimer?.invalidate()
         flushTimer = nil
+        UsageMeter.shared.end(usageToken)
+        usageToken = nil
 
         micEngine.stopCapture()
         if #available(macOS 14.2, *) {

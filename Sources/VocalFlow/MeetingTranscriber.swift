@@ -348,6 +348,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         lock.lock(); isSocketOpen = false; lock.unlock()
         isActive = false
         stopKeepAlive()
+        NotificationCenter.default.post(name: ZibiBackend.dailyLimitReached, object: nil)
         mtLogger.error("[\(self.label, privacy: .public)] daily limit reached; not reconnecting")
         DispatchQueue.main.async { [weak self] in
             self?.onError?("Today's Panda transcription time is used up, so this meeting stopped transcribing. It resets at midnight (India time).")
