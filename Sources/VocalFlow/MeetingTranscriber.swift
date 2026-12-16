@@ -335,13 +335,32 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         } else {
             lock.lock(); isSocketOpen = false; lock.unlock()
             let why = reason.flatMap { String(data: $0, encoding: .utf8) } ?? "code \(closeCode.rawValue)"
+            if why == Self.dailyLimitReason { stopForDailyLimit(); return }
             scheduleReconnect(reason: why)
+        }
+    }
+
+    /// What the server says when it closes a stream because the user's day of streaming is used up.
+    private static let dailyLimitReason = "daily limit reached"
+
+    /// The day's streaming time is used up: reconnecting would only be refused until midnight.
+    private func stopForDailyLimit() {
+        lock.lock(); isSocketOpen = false; lock.unlock()
+        isActive = false
+        stopKeepAlive()
+        mtLogger.error("[\(self.label, privacy: .public)] daily limit reached; not reconnecting")
+        DispatchQueue.main.async { [weak self] in
+            self?.onError?("Today's Panda transcription time is used up, so this meeting stopped transcribing. It resets at midnight (India time).")
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         // Handshake failures (bad key, network down) land here, not in receive().
         guard let error, task === self.task, !isFinishing else { return }
+        if ZibiBackend.isDailyLimit(task.response) {
+            stopForDailyLimit()
+            return
+        }
         if let http = task.response as? HTTPURLResponse, http.statusCode == 401 || http.statusCode == 403 {
             authFailures += 1
             if authFailures <= Self.maxAuthRetries {
