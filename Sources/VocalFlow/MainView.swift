@@ -100,52 +100,10 @@ private struct MainSidebar: View {
     @State private var newFolderName = ""
     @State private var folderPendingDelete: Folder?
 
-    /// Bottom of the sidebar: who's signed in, and Settings.
-    private var profileRow: some View {
-        HStack(spacing: 10) {
-            Button { router.route = .settings(.profile) } label: {
-                HStack(spacing: 9) {
-                    ZStack {
-                        Circle().fill(LinearGradient.vlAccent)
-                        Text(initials).font(.vl(12, .semibold)).foregroundStyle(Color.vlOnAccent)
-                    }
-                    .frame(width: 30, height: 30)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(displayName).font(.vl(13, .medium)).foregroundStyle(Color.vlTextPrimary)
-                            .lineLimit(1)
-                        if let phone = account.session?.phone {
-                            Text(PhoneCountries.displayE164(phone)).font(.vl(10.5))
-                                .foregroundStyle(Color.vlTextSecondary).lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Button(action: openSettings) {
-                Image(systemName: "gearshape").font(.vl(13))
-                    .frame(width: 26, height: 26)
-                    .background(Circle().fill(Color.vlControlBg))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.vlTextSecondary)
-            .help("Settings")
-        }
-        .padding(.horizontal, 6)
-        .padding(.top, 10)
-        .overlay(alignment: .top) { Rectangle().fill(Color.vlCardBorder).frame(height: 1) }
-    }
-
     private var displayName: String {
         let name = appState.profileName.trimmingCharacters(in: .whitespaces)
         if !name.isEmpty { return name }
         return account.session?.name ?? "Your account"
-    }
-
-    private var initials: String {
-        let letters = displayName.split(separator: " ").prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
-        return letters.isEmpty || displayName == "Your account" ? "Z" : letters
     }
 
     var body: some View {
@@ -232,7 +190,8 @@ private struct MainSidebar: View {
                     .padding(.bottom, 8)
             }
 
-            profileRow
+            SidebarProfileCard(name: displayName, openProfile: { router.route = .settings(.profile) },
+                               openSettings: openSettings)
         }
         .padding(.horizontal, 10)
         .padding(.top, 46)
@@ -265,6 +224,96 @@ private struct MainSidebar: View {
         isAddingFolder = false
         newFolderName = ""
         Task { await store.createFolder(name: name) }
+    }
+}
+
+/// Bottom of the sidebar, a card in the style of Kivi's (the user's pick): the panda, who's
+/// signed in (click for Settings → Profile), help, and today's speech-to-text against the server's
+/// daily cap (`UsageMeter`).
+struct SidebarProfileCard: View {
+    let name: String
+    let openProfile: () -> Void
+    let openSettings: () -> Void
+    var meter: UsageMeter = .shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 10) {
+                Button(action: openProfile) {
+                    HStack(spacing: 10) {
+                        PandaMark(size: 34)
+                        Text(name).font(.vl(13.5, .semibold)).foregroundStyle(Color.vlTextPrimary)
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Settings")
+                SidebarHelpMenu(openSettings: openSettings)
+            }
+            UsageMeterBar(meter: meter)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.vlControlBg))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.vlCardBorder, lineWidth: 1))
+    }
+}
+
+/// The sidebar card's "?": how Panda works, support and contact (vocallabs.ai), and Settings.
+private struct SidebarHelpMenu: View {
+    let openSettings: () -> Void
+
+    var body: some View {
+        Menu {
+            Button("How Panda works") { open("https://www.vocallabs.ai/vocalflow") }
+            Button("Email support") { open("mailto:support@vocallabs.ai") }
+            Button("Contact us") { open("https://www.vocallabs.ai/contact") }
+            Divider()
+            Button("Settings…", action: openSettings)
+        } label: {
+            Image(systemName: "questionmark")
+                .font(.vl(12, .medium))
+                .foregroundStyle(Color.vlTextSecondary)
+                .frame(width: 28, height: 28)
+                .overlay(Circle().stroke(Color.vlControlBorder, lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Help")
+    }
+
+    private func open(_ link: String) {
+        if let url = URL(string: link) { NSWorkspace.shared.open(url) }
+    }
+}
+
+/// A thin bar of today's speech-to-text against the server's daily cap, and "1h 20m of 12h today".
+/// Ticks every 30 s so a running meeting moves it.
+private struct UsageMeterBar: View {
+    @ObservedObject var meter: UsageMeter
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let share = min(1, meter.usedToday(now: context.date) / UsageMeter.dailyLimit)
+            VStack(alignment: .leading, spacing: 7) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.vlCardBorder)
+                        Capsule().fill(share >= 1 ? Color.vlError : Color.vlAccent)
+                            .frame(width: share > 0 ? max(4, geo.size.width * share) : 0)
+                    }
+                }
+                .frame(height: 5)
+                Text(meter.summary(now: context.date))
+                    .font(.vl(11.5)).foregroundStyle(Color.vlTextSecondary)
+                    .lineLimit(1)
+            }
+            .help("Speech-to-text used today on this Mac. The limit resets at midnight (India time).")
+        }
     }
 }
 

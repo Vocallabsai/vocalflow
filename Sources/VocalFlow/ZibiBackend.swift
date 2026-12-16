@@ -15,6 +15,16 @@ final class ZibiBackend: @unchecked Sendable {
     /// Posted (main queue) when something needs the account while signed out, e.g. the dictation
     /// hotkey — the app brings its window forward on the sign-in page.
     static let signInNeeded = Notification.Name("ZibiSignInNeeded")
+    /// Posted when the server says today's streaming time is used up (the Mac's usage meter fills).
+    static let dailyLimitReached = Notification.Name("ZibiDailyLimitReached")
+
+    /// Whether the server refused because a daily cap is used up (streaming time or AI calls):
+    /// 429 with `Retry-After` (seconds to midnight, India time). A 429 without it is a moment's
+    /// rate limit, worth retrying; this one isn't until tomorrow.
+    static func isDailyLimit(_ response: URLResponse?) -> Bool {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 429 else { return false }
+        return http.value(forHTTPHeaderField: "Retry-After") != nil
+    }
 
     let baseURL: URL
 

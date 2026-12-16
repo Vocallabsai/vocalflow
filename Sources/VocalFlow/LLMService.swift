@@ -130,7 +130,7 @@ class LLMService {
         if !(200..<300).contains(httpStatus) {
             let bodyStr = String(data: data, encoding: .utf8)
             llmLogger.error("/zibi/polish HTTP \(httpStatus): \(bodyStr ?? "<binary>")")
-            if allowRetry && (httpStatus == 429 || (500..<600).contains(httpStatus)) {
+            if allowRetry && !ZibiBackend.isDailyLimit(response) && (httpStatus == 429 || (500..<600).contains(httpStatus)) {
                 llmLogger.info("Retrying /zibi/polish after HTTP \(httpStatus)")
                 try? await Task.sleep(nanoseconds: UInt64(retryDelay * 1_000_000_000))
                 return try await sendChatCompletion(request: request, allowRetry: false)

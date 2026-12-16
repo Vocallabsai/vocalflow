@@ -36,6 +36,8 @@ final class DictationStream {
     fileprivate var finished = false
     fileprivate var onFinal: ((String) -> Void)?
     fileprivate var timeout: DispatchWorkItem?
+    /// When the key went down, for `onStreamEnded`.
+    fileprivate let createdAt = Date()
 
     fileprivate var liveText: String {
         [accumulated, interim].filter { !$0.isEmpty }.joined(separator: " ")
@@ -56,6 +58,10 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
     /// A dictation couldn't reach Zibi's server (even after a retry), or lost it mid-recording.
     /// Called on the main queue with a message for the user.
     var onConnectionError: ((String) -> Void)?
+
+    /// A dictation ended (delivered or cancelled), with how long it lasted from `beginSession`.
+    /// Called on the main queue; the Mac's usage meter adds it to today's streaming time.
+    var onStreamEnded: ((TimeInterval) -> Void)?
 
     private var session: URLSession!
     private let lock = NSLock()
@@ -282,7 +288,9 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         let attempts = stream.attempts
         stream.task = nil
         stream.isOpen = false
-        let retry = !wasOpen && attempts < Self.maxAttempts
+        let dailyLimit = ZibiBackend.isDailyLimit(task.response)
+        if dailyLimit { NotificationCenter.default.post(name: ZibiBackend.dailyLimitReached, object: nil) }
+        let retry = !wasOpen && attempts < Self.maxAttempts && !dailyLimit
         if !retry { stream.gaveUp = true }
         let closeRequested = stream.closeRequested
         lock.unlock()
@@ -301,13 +309,15 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
             return
         }
         dgLogger.error("WebSocket \(wasOpen ? "dropped" : "failed") (HTTP \(status ?? 0)): \(error?.localizedDescription ?? "closed", privacy: .public)")
-        report(Self.connectionMessage(status: status, opened: wasOpen, error: error))
+        report(Self.connectionMessage(status: status, opened: wasOpen, error: error, dailyLimit: dailyLimit))
         if closeRequested { finish(stream) }
     }
 
-    private static func connectionMessage(status: Int?, opened: Bool, error: Error?) -> String {
+    private static func connectionMessage(status: Int?, opened: Bool, error: Error?, dailyLimit: Bool = false) -> String {
+        if dailyLimit { return "Dictation: today's Panda limit is used up. It resets at midnight (India time)." }
         if opened { return "Dictation: lost the connection to Panda's server. The words so far were kept." }
         switch status {
+        case 429: return "Dictation: too many at once on Panda's server. Try again in a moment."
         case 401, 403: return "Dictation: Panda's server couldn't check your sign-in. Try again in a moment."
         case 404: return "Dictation: Panda's server doesn't have speech-to-text yet."
         case 503: return "Dictation: speech-to-text isn't set up on Panda's server."
@@ -386,6 +396,10 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         -> (task: URLSessionWebSocketTask?, callback: ((String) -> Void)?, text: String)? {
         guard !stream.finished else { return nil }
         stream.finished = true
+        if let ended = onStreamEnded {
+            let seconds = Date().timeIntervalSince(stream.createdAt)
+            DispatchQueue.main.async { ended(seconds) }
+        }
         stream.timeout?.cancel()
         stream.timeout = nil
         let text = deliver ? stream.liveText : ""

@@ -88,4 +88,17 @@ final class LLMServiceBackendTests: XCTestCase {
         XCTAssertEqual(APIError.http(status: 401, body: nil).userMessage,
                        "Your Panda session ended (401). Please sign in again.")
     }
+
+    /// A used-up daily cap is a 429 with Retry-After; a moment's rate limit is a 429 without it.
+    func testADailyLimitIsTellableFromARateLimit() {
+        func response(_ status: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {
+            HTTPURLResponse(url: URL(string: "https://x.test")!, statusCode: status, httpVersion: nil, headerFields: headers)!
+        }
+        XCTAssertTrue(ZibiBackend.isDailyLimit(response(429, ["Retry-After": "3600"])))
+        XCTAssertFalse(ZibiBackend.isDailyLimit(response(429)))
+        XCTAssertFalse(ZibiBackend.isDailyLimit(response(503, ["Retry-After": "60"])))
+        XCTAssertFalse(ZibiBackend.isDailyLimit(nil))
+        XCTAssertTrue(APIError.http(status: 429, body: #"{"error":"daily limit reached"}"#).userMessage.contains("used up"))
+        XCTAssertTrue(APIError.http(status: 429, body: #"{"error":"too many requests"}"#).userMessage.contains("Try again in a moment"))
+    }
 }
