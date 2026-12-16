@@ -16,6 +16,8 @@ final class ZibiBackend: @unchecked Sendable {
     /// hotkey — the app brings its window forward on the sign-in page. (Unused on iOS: the
     /// keyboard gets "Open Zibi and sign in" through the shared dictation state instead.)
     static let signInNeeded = Notification.Name("ZibiSignInNeeded")
+    /// Posted when the server says today's streaming time is used up (the Mac's usage meter fills).
+    static let dailyLimitReached = Notification.Name("ZibiDailyLimitReached")
 
     /// Whether the server refused because a daily cap is used up (streaming time or AI calls):
     /// 429 with `Retry-After` (seconds to midnight, India time). A 429 without it is a moment's

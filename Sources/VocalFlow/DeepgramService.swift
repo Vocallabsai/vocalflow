@@ -36,6 +36,8 @@ final class DictationStream {
     fileprivate var finished = false
     fileprivate var onFinal: ((String) -> Void)?
     fileprivate var timeout: DispatchWorkItem?
+    /// When the key went down, for `onStreamEnded`.
+    fileprivate let createdAt = Date()
 
     fileprivate var liveText: String {
         [accumulated, interim].filter { !$0.isEmpty }.joined(separator: " ")
@@ -56,6 +58,10 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
     /// A dictation couldn't reach Zibi's server (even after a retry), or lost it mid-recording.
     /// Called on the main queue with a message for the user.
     var onConnectionError: ((String) -> Void)?
+
+    /// A dictation ended (delivered or cancelled), with how long it lasted from `beginSession`.
+    /// Called on the main queue; the Mac's usage meter adds it to today's streaming time.
+    var onStreamEnded: ((TimeInterval) -> Void)?
 
     private var session: URLSession!
     private let lock = NSLock()
@@ -283,6 +289,7 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         stream.task = nil
         stream.isOpen = false
         let dailyLimit = ZibiBackend.isDailyLimit(task.response)
+        if dailyLimit { NotificationCenter.default.post(name: ZibiBackend.dailyLimitReached, object: nil) }
         let retry = !wasOpen && attempts < Self.maxAttempts && !dailyLimit
         if !retry { stream.gaveUp = true }
         let closeRequested = stream.closeRequested
@@ -389,6 +396,10 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         -> (task: URLSessionWebSocketTask?, callback: ((String) -> Void)?, text: String)? {
         guard !stream.finished else { return nil }
         stream.finished = true
+        if let ended = onStreamEnded {
+            let seconds = Date().timeIntervalSince(stream.createdAt)
+            DispatchQueue.main.async { ended(seconds) }
+        }
         stream.timeout?.cancel()
         stream.timeout = nil
         let text = deliver ? stream.liveText : ""
