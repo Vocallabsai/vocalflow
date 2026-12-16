@@ -86,6 +86,6 @@ final class LLMServiceBackendTests: XCTestCase {
 
     func testASessionThatEndedTellsTheUserToSignIn() {
         XCTAssertEqual(APIError.http(status: 401, body: nil).userMessage,
-                       "Your Zibi session ended (401). Please sign in again.")
+                       "Your Panda session ended (401). Please sign in again.")
     }
 }

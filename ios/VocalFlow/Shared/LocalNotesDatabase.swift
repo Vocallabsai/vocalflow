@@ -209,6 +209,15 @@ final class LocalNotesDatabase {
         }
     }
 
+    /// Changes who said stored lines (names from Google Meet arrive after a line is saved).
+    func updateSpeakerNames(_ names: [UUID: String?]) throws {
+        try db.transaction {
+            for (id, name) in names {
+                _ = try db.run("UPDATE segments SET speaker_name = ? WHERE id = ?", [.optionalText(name), .text(key(id))])
+            }
+        }
+    }
+
     // MARK: - Folders
 
     func allFolders() throws -> [Folder] {

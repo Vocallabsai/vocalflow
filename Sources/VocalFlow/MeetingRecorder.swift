@@ -8,6 +8,10 @@ private let recLogger = Logger(subsystem: "com.vocalflow.app", category: "meetin
 /// each through its own Deepgram connection. Final lines are appended to the note's
 /// transcript and flushed to the store every few seconds; on stop, the transcript
 /// is flushed and (if an LLM is configured) enhanced notes are generated.
+///
+/// "Them" lines start as "Speaker N" (Deepgram's voices). While the Zibi browser extension
+/// reports a Google Meet call (`MeetExtensionBridge`), `SpeakerNamer` swaps those for real names,
+/// during the meeting and once more when it stops; lines already saved are renamed in the store.
 @MainActor
 final class MeetingRecorder: ObservableObject {
     enum State: Equatable {
@@ -47,13 +51,22 @@ final class MeetingRecorder: ObservableObject {
     private static let echoHoldSeconds: TimeInterval = 6
     private var echoLinesRemoved = 0
     private var flushTimer: Timer?
+    /// Google Meet's speakers, from the browser extension (nil when not wired up).
+    private let meet: MeetExtensionBridge?
+    /// This session's "Them" lines: Deepgram's voice ("connection:speaker") and their "Speaker N".
+    private var themVoices: [UUID: (voice: String?, fallback: String?)] = [:]
+    /// Saved lines whose speaker name changed since, waiting for the next flush.
+    private var renamedSaved: [UUID: String?] = [:]
+    private var lastNaming = Date.distantPast
+    private var namedLines = 0
     /// Offset added to this session's timestamps so a resumed recording continues
     /// after the note's existing transcript instead of restarting at 00:00.
     private var sessionOffsetMs = 0
 
-    init(appState: AppState, store: NotesStore) {
+    init(appState: AppState, store: NotesStore, meet: MeetExtensionBridge? = nil) {
         self.appState = appState
         self.store = store
+        self.meet = meet
     }
 
     // MARK: - Start / stop
@@ -61,7 +74,7 @@ final class MeetingRecorder: ObservableObject {
     func start(noteID: UUID) async {
         guard state == .idle else { return }
         guard ZibiBackend.shared.isSignedIn else {
-            lastError = "Sign in to Zibi to record meetings."
+            lastError = "Sign in to Panda to record meetings."
             return
         }
         guard var note = store.note(id: noteID) else { return }
@@ -95,11 +108,19 @@ final class MeetingRecorder: ObservableObject {
         unsavedSegments = []
         meArrivals = [:]
         echoLinesRemoved = 0
+        themVoices = [:]
+        renamedSaved = [:]
+        namedLines = 0
 
         let sessionStart = Date()
         recordingStartedAt = sessionStart
         if note.startedAt == nil {
             note.startedAt = sessionStart
+        }
+        // In a Google Meet call: its title beats "New note" (the AI may still rename it).
+        if let meet, meet.timeline.inMeeting, let title = meet.timeline.meetingTitle,
+           note.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.title == Note.untitled {
+            note.title = title
         }
         note.endedAt = nil
         await store.saveNow(note)
@@ -107,7 +128,8 @@ final class MeetingRecorder: ObservableObject {
         let options = MeetingTranscriber.Options(
             model: appState.selectedModel,
             language: appState.selectedLanguage,
-            keyterms: appState.focusWordTerms
+            keyterms: appState.focusWordTerms,
+            languageHints: appState.languageHints
         )
         let me = makeStream(label: "me", speaker: .me, options: options, noteID: noteID)
         me.start(sessionStart: sessionStart)
@@ -140,7 +162,10 @@ final class MeetingRecorder: ObservableObject {
         }
 
         flushTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.flush() }
+            Task { @MainActor in
+                self?.nameSpeakers()
+                await self?.flush()
+            }
         }
         recLogger.info("Meeting recording started for note \(noteID.uuidString, privacy: .public)")
     }
@@ -168,9 +193,11 @@ final class MeetingRecorder: ObservableObject {
         interimThem = ""
 
         removeEchoes()
+        nameSpeakers()
         await flush(includingRecentMe: true)
         if var note = store.note(id: noteID) {
             note.endedAt = Date()
+            recordMeetPeople(into: &note)
             await store.saveNow(note)
         }
 
@@ -178,7 +205,7 @@ final class MeetingRecorder: ObservableObject {
         activeNoteID = nil
         recordingStartedAt = nil
         appState.isMeetingActive = false
-        recLogger.info("Meeting recording stopped; \(self.segments.count) transcript lines, \(self.echoLinesRemoved) echo lines from the speakers removed")
+        recLogger.info("Meeting recording stopped; \(self.segments.count) transcript lines, \(self.echoLinesRemoved) echo lines from the speakers removed, \(self.namedLines) of \(self.themVoices.count) other-side lines named from Google Meet")
 
         if appState.isLLMConfigured && appState.autoGenerateNotes {
             await enhance(noteID: noteID)
@@ -196,7 +223,7 @@ final class MeetingRecorder: ObservableObject {
     /// previous enhanced notes; renames the note if it still has the default title.
     func enhance(noteID: UUID) async {
         guard appState.isLLMConfigured else {
-            lastError = "Sign in to Zibi to generate notes."
+            lastError = "Sign in to Panda to generate notes."
             return
         }
         guard !enhancingNoteIDs.contains(noteID), let note = store.note(id: noteID) else { return }
@@ -237,14 +264,18 @@ final class MeetingRecorder: ObservableObject {
             case .them: self.interimThem = text
             }
         }
-        stream.onFinal = { [weak self] text, start, end, voice in
+        stream.onFinal = { [weak self] text, start, end, voice, connection in
             guard let self, self.activeNoteID == noteID else { return }
+            let fallback = speaker == .them ? voice.map { "Speaker \($0 + 1)" } : nil
             let segment = TranscriptSegment(
                 id: UUID(), noteID: noteID, speaker: speaker, text: text,
                 startMs: self.sessionOffsetMs + Int(start * 1000),
                 endMs: self.sessionOffsetMs + Int(end * 1000),
-                speakerName: speaker == .them ? voice.map { "Speaker \($0 + 1)" } : nil
+                speakerName: fallback
             )
+            if speaker == .them {
+                self.themVoices[segment.id] = (voice.map { "\(connection):\($0)" }, fallback)
+            }
             // The mic heard the other side through the speakers: that's them, not the user.
             if speaker == .me, EchoFilter.isEcho(segment, otherSide: self.segments) {
                 self.echoLinesRemoved += 1
@@ -262,6 +293,7 @@ final class MeetingRecorder: ObservableObject {
             } else {
                 // An other-side line can arrive after the mic's echo of it.
                 self.removeEchoes()
+                if Date().timeIntervalSince(self.lastNaming) > 2 { self.nameSpeakers() }
             }
         }
         stream.onError = { [weak self] message in
@@ -282,9 +314,97 @@ final class MeetingRecorder: ObservableObject {
         echoLinesRemoved += echoes.count
     }
 
+    /// Puts Google Meet's names on this session's "Them" lines (`SpeakerNamer`), or puts back
+    /// "Speaker N" where the evidence changed its mind. Cheap enough to rerun as lines arrive.
+    private func nameSpeakers() {
+        lastNaming = Date()
+        guard let meet, let started = recordingStartedAt, !themVoices.isEmpty else { return }
+        let base = started.timeIntervalSince1970
+        let lines: [SpeakerNamer.Line] = segments.compactMap { segment in
+            guard let info = themVoices[segment.id] else { return nil }
+            return SpeakerNamer.Line(id: segment.id, voice: info.voice,
+                                     start: base + Double(segment.startMs - sessionOffsetMs) / 1000,
+                                     end: base + Double(segment.endMs - sessionOffsetMs) / 1000,
+                                     text: segment.text)
+        }
+        let now = Date().timeIntervalSince1970
+        let from = base - 5
+        // The user may be in Meet's list as if they were someone else (see `meetUserName`).
+        let user = meetUserName(from: from, now: now)
+        func notUser(_ name: String) -> Bool {
+            guard let user else { return true }
+            return SpeakerNamer.clean(name).caseInsensitiveCompare(user) != .orderedSame
+        }
+        let names = SpeakerNamer.names(for: lines,
+                                       spans: meet.timeline.speakingSpans(from: from, to: now, now: now).filter { notUser($0.name) },
+                                       captions: meet.timeline.captions(from: from, to: now).filter { notUser($0.name) },
+                                       remoteNames: meet.timeline.remoteNames(from: from, to: now).filter(notUser))
+        namedLines = names.count
+        let unsaved = Set(unsavedSegments.map(\.id))
+        for index in segments.indices {
+            let id = segments[index].id
+            guard let info = themVoices[id] else { continue }
+            let name = names[id] ?? info.fallback
+            guard segments[index].speakerName != name else { continue }
+            segments[index].speakerName = name
+            if unsaved.contains(id) {
+                if let i = unsavedSegments.firstIndex(where: { $0.id == id }) { unsavedSegments[i].speakerName = name }
+            } else {
+                renamedSaved[id] = name
+            }
+        }
+    }
+
+    /// Keeps who was in the Google Meet call on the note, for the transcript that goes to the
+    /// account: the user's own name in the call and everyone Meet listed during this session
+    /// (added to earlier sessions' list). Nothing when this session wasn't a Meet call.
+    private func recordMeetPeople(into note: inout Note) {
+        guard let meet, let started = recordingStartedAt else { return }
+        let timeline = meet.timeline
+        let now = Date().timeIntervalSince1970
+        let from = started.timeIntervalSince1970 - 5
+        let user = meetUserName(from: from, now: now)
+        let names = timeline.remoteNames(from: from, to: now).filter { name in
+            user.map { SpeakerNamer.clean(name).caseInsensitiveCompare($0) != .orderedSame } ?? true
+        }
+        guard timeline.inMeeting || !names.isEmpty || user != nil else { return }
+        if let user { note.selfName = user }
+        guard !names.isEmpty else { return }
+        var all = note.participants ?? []
+        for name in names where !all.contains(name) { all.append(name) }
+        note.participants = all
+    }
+
+    /// The user's own name in this session's Meet call: what the extension said, else what
+    /// `SpeakerNamer.userName` finds (the profile name in Meet's list, or the name whose speaking
+    /// indicator follows the user's mic lines). Cleaned; nil when unknown.
+    private func meetUserName(from: TimeInterval, now: TimeInterval) -> String? {
+        guard let meet, let started = recordingStartedAt else { return nil }
+        if let me = meet.timeline.me?.name, !me.isEmpty { return SpeakerNamer.clean(me) }
+        let base = started.timeIntervalSince1970
+        func times(_ speaker: Speaker) -> [ClosedRange<TimeInterval>] {
+            segments.filter { $0.speaker == speaker && $0.startMs >= sessionOffsetMs }.map { segment in
+                let start = base + Double(segment.startMs - sessionOffsetMs) / 1000
+                return start...max(start, base + Double(segment.endMs - sessionOffsetMs) / 1000)
+            }
+        }
+        let user = SpeakerNamer.userName(listed: meet.timeline.remoteNames(from: from, to: now),
+                                         profileName: appState.profileName,
+                                         spans: meet.timeline.speakingSpans(from: from, to: now, now: now),
+                                         mine: times(.me), theirs: times(.them))
+        return user.map(SpeakerNamer.clean)
+    }
+
     /// Saves finished lines. Recent "Me" lines wait a few seconds (see `meArrivals`) unless the
     /// recording is over.
     private func flush(includingRecentMe: Bool = false) async {
+        if !renamedSaved.isEmpty {
+            let renamed = renamedSaved
+            renamedSaved = [:]
+            if !(await store.updateSpeakerNames(renamed)) {
+                renamedSaved.merge(renamed) { newer, _ in newer }
+            }
+        }
         let cutoff = Date().addingTimeInterval(-Self.echoHoldSeconds)
         let batch = unsavedSegments.filter { segment in
             guard !includingRecentMe, segment.speaker == .me, let arrived = meArrivals[segment.id] else { return true }
@@ -296,8 +416,11 @@ final class MeetingRecorder: ObservableObject {
         for id in ids { meArrivals[id] = nil }
         let saved = await store.insertSegments(batch)
         if !saved {
-            // Put them back (ahead of anything new) and retry on the next tick.
-            unsavedSegments.insert(contentsOf: batch, at: 0)
+            // Put them back (ahead of anything new) and retry on the next tick, with any speaker
+            // name that changed meanwhile.
+            let current = Dictionary(segments.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            unsavedSegments.insert(contentsOf: batch.map { current[$0.id] ?? $0 }, at: 0)
+            for line in batch { renamedSaved[line.id] = nil }
         }
     }
 }

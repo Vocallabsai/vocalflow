@@ -107,14 +107,14 @@ private struct MainSidebar: View {
                 HStack(spacing: 9) {
                     ZStack {
                         Circle().fill(LinearGradient.vlAccent)
-                        Text(initials).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.vlOnAccent)
+                        Text(initials).font(.vl(12, .semibold)).foregroundStyle(Color.vlOnAccent)
                     }
                     .frame(width: 30, height: 30)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(displayName).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.vlTextPrimary)
+                        Text(displayName).font(.vl(13, .medium)).foregroundStyle(Color.vlTextPrimary)
                             .lineLimit(1)
                         if let phone = account.session?.phone {
-                            Text(PhoneCountries.displayE164(phone)).font(.system(size: 10.5))
+                            Text(PhoneCountries.displayE164(phone)).font(.vl(10.5))
                                 .foregroundStyle(Color.vlTextSecondary).lineLimit(1)
                         }
                     }
@@ -124,7 +124,7 @@ private struct MainSidebar: View {
             }
             .buttonStyle(.plain)
             Button(action: openSettings) {
-                Image(systemName: "gearshape").font(.system(size: 13))
+                Image(systemName: "gearshape").font(.vl(13))
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(Color.vlControlBg))
             }
@@ -151,8 +151,8 @@ private struct MainSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 9) {
-                BeeMark(size: 28)
-                Text("Zibi").font(.system(size: 20, weight: .regular, design: .serif)).foregroundStyle(Color.vlTextPrimary)
+                PandaMark(size: 28)
+                Text("Panda").vlHeading(20, weight: .medium).foregroundStyle(Color.vlTextPrimary)
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 14)
@@ -168,7 +168,7 @@ private struct MainSidebar: View {
                 router.openNoteID = nil
             }
 
-            Text("Your space").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.vlTextSecondary)
+            Text("Your space").font(.vl(11, .semibold)).foregroundStyle(Color.vlTextSecondary)
                 .padding(.horizontal, 10)
                 .padding(.top, 18)
                 .padding(.bottom, 4)
@@ -182,12 +182,12 @@ private struct MainSidebar: View {
             }
 
             HStack {
-                Text("Spaces").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.vlTextSecondary)
+                Text("Spaces").font(.vl(11, .semibold)).foregroundStyle(Color.vlTextSecondary)
                 Spacer()
                 Button {
                     isAddingFolder = true
                 } label: {
-                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                    Image(systemName: "plus").font(.vl(11, .semibold))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.vlTextSecondary)
@@ -278,8 +278,8 @@ private struct SidebarButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                Image(systemName: icon).font(.system(size: 12)).frame(width: 16)
-                Text(title).font(.system(size: 13)).lineLimit(1)
+                Image(systemName: icon).font(.vl(12)).frame(width: 16)
+                Text(title).font(.vl(13)).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(isSelected ? Color.vlTextPrimary : Color.vlTextSecondary)
@@ -307,7 +307,7 @@ private struct RecordingStatusCard: View {
             HStack(spacing: 7) {
                 PulsingDot()
                 Text(recorder.state == .stopping ? "Finishing…" : "Recording")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.vl(12, .semibold))
                     .foregroundStyle(Color.vlTextPrimary)
                 Spacer()
                 ElapsedText(since: recorder.recordingStartedAt)
@@ -315,7 +315,7 @@ private struct RecordingStatusCard: View {
             if let id = recorder.activeNoteID, let note = store.note(id: id) {
                 Button(note.displayTitle) { router.openNoteID = id }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11))
+                    .font(.vl(11))
                     .foregroundStyle(Color.vlTextSecondary)
                     .lineLimit(1)
             }
@@ -352,7 +352,7 @@ struct ElapsedText: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Text(Self.format(since.map { context.date.timeIntervalSince($0) } ?? 0))
-                .font(.system(size: 12, design: .monospaced))
+                .font(.vlMono(12))
                 .foregroundStyle(Color.vlTextSecondary)
         }
     }
@@ -373,11 +373,16 @@ private struct NotesListPage: View {
     let startEventNotes: (UpcomingMeeting) -> Void
 
     @State private var notePendingDelete: Note?
+    /// Which page of the meetings list is showing (10 meetings a page).
+    @State private var page = 0
+    static let pageSize = 10
 
     private var folder: Folder? {
         if case .folder(let id) = router.route { return store.folders.first { $0.id == id } }
         return nil
     }
+
+    private var paged: Paging.Page<Note> { Paging.page(visibleNotes, index: page, size: Self.pageSize) }
 
     private var visibleNotes: [Note] {
         let all = store.notes.sorted { $0.listDate > $1.listDate }
@@ -386,13 +391,15 @@ private struct NotesListPage: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 banners
+                    .id("top")
 
                 if folder == nil {
                     Text("Home")
-                        .font(.system(size: 34, weight: .regular, design: .serif))
+                        .vlHeading(34)
                         .foregroundStyle(Color.vlTextPrimary)
                     HomeBanner(appState: appState)
                     QuickAccessRow(appState: appState, router: router)
@@ -403,7 +410,7 @@ private struct NotesListPage: View {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(folder?.name ?? "Your meetings")
-                            .font(.system(size: folder == nil ? 26 : 32, weight: .regular, design: .serif))
+                            .vlHeading(folder == nil ? 26 : 32)
                             .foregroundStyle(Color.vlTextPrimary)
                     }
                     Spacer()
@@ -444,7 +451,7 @@ private struct NotesListPage: View {
                     ForEach(groupedByDay, id: \.day) { group in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(Self.dayTitle(group.day).uppercased())
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.vlMono(11, .medium))
                                 .kerning(1.2)
                                 .foregroundStyle(Color.vlTextSecondary)
                                 .padding(.leading, 2)
@@ -471,13 +478,18 @@ private struct NotesListPage: View {
                         }
                         .padding(.bottom, 8)
                     }
+                    if paged.count > 1 {
+                        pager(proxy)
+                    }
                 }
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 40)
-            .padding(.bottom, 30)
-            .frame(maxWidth: 820)
+            .padding(.horizontal, VLPage.horizontal)
+            .padding(.top, VLPage.top)
+            .padding(.bottom, VLPage.bottom)
+            .frame(maxWidth: VLPage.width)
             .frame(maxWidth: .infinity)
+        }
+        .onChange(of: router.route) { _ in page = 0 }
         }
         .alert("Delete “\(notePendingDelete?.displayTitle ?? "")”?",
                isPresented: Binding(get: { notePendingDelete != nil },
@@ -507,13 +519,13 @@ private struct NotesListPage: View {
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: "waveform.and.mic")
-                .font(.system(size: 34))
+                .font(.vl(34))
                 .foregroundStyle(Color.vlAccentHover)
             Text(folder == nil ? "No notes yet" : "This folder is empty")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.vl(16, .semibold))
                 .foregroundStyle(Color.vlTextPrimary)
-            Text("Click “Start meeting” when your call begins. Zibi transcribes you and everyone else, then writes the notes.")
-                .font(.system(size: 13))
+            Text("Click “Start meeting” when your call begins. Panda transcribes you and everyone else, then writes the notes.")
+                .font(.vl(13))
                 .foregroundStyle(Color.vlTextSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 380)
@@ -528,11 +540,43 @@ private struct NotesListPage: View {
         Task { await store.saveNow(n) }
     }
 
+    /// Previous / "Page 2 of 5" / Next, under the list.
+    private func pager(_ proxy: ScrollViewProxy) -> some View {
+        let current = paged
+        return HStack(spacing: 12) {
+            Button {
+                page = current.index - 1
+                withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo("top", anchor: .top) }
+            } label: {
+                Label("Previous", systemImage: "chevron.left")
+            }
+            .buttonStyle(VLSecondaryButtonStyle())
+            .disabled(current.index == 0)
+            Spacer()
+            Text("Page \(current.index + 1) of \(current.count) · \(visibleNotes.count) meetings")
+                .vlLabel(11)
+                .foregroundStyle(Color.vlTextSecondary)
+            Spacer()
+            Button {
+                page = current.index + 1
+                withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo("top", anchor: .top) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Next")
+                    Image(systemName: "chevron.right")
+                }
+            }
+            .buttonStyle(VLSecondaryButtonStyle())
+            .disabled(current.index >= current.count - 1)
+        }
+        .padding(.top, 4)
+    }
+
     private var groupedByDay: [(day: Date, notes: [Note])] {
         let calendar = Calendar.current
         var order: [Date] = []
         var groups: [Date: [Note]] = [:]
-        for note in visibleNotes {
+        for note in paged.items {
             let day = calendar.startOfDay(for: note.listDate)
             if groups[day] == nil { order.append(day) }
             groups[day, default: []].append(note)
@@ -569,7 +613,7 @@ private struct ComingUpCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("COMING UP")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.vlMono(11, .medium))
                 .kerning(1.2)
                 .foregroundStyle(Color.vlTextSecondary)
                 .padding(.leading, 2)
@@ -579,7 +623,7 @@ private struct ComingUpCard: View {
                     HStack(spacing: 12) {
                         Image(systemName: "calendar").foregroundStyle(Color.vlAccentHover)
                         Text("Connect your calendar")
-                            .font(.system(size: 13))
+                            .font(.vl(13))
                             .foregroundStyle(Color.vlTextSecondary)
                         Spacer()
                         Button("Connect") { router.route = .settings(.calendar) }
@@ -590,7 +634,7 @@ private struct ComingUpCard: View {
                     HStack(spacing: 10) {
                         Image(systemName: "calendar.badge.checkmark").foregroundStyle(Color.vlTextSecondary)
                         Text("No upcoming meetings in the next \(CalendarService.lookaheadDays) days")
-                            .font(.system(size: 13))
+                            .font(.vl(13))
                             .foregroundStyle(Color.vlTextSecondary)
                     }
                     .padding(16)
@@ -615,10 +659,10 @@ private struct ComingUpCard: View {
         return HStack(spacing: 14) {
             VStack(spacing: 0) {
                 Text(Self.dayLabel(meeting.start))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.vl(10, .semibold))
                     .foregroundStyle(isLive ? Color.vlError : Color.vlTextSecondary)
                 Text(Self.dayNumber(meeting.start))
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.vl(18, .semibold))
                     .foregroundStyle(Color.vlTextPrimary)
             }
             .frame(width: 40)
@@ -629,7 +673,7 @@ private struct ComingUpCard: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(meeting.title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.vl(14, .semibold))
                     .foregroundStyle(Color.vlTextPrimary)
                     .lineLimit(1)
                 HStack(spacing: 8) {
@@ -637,7 +681,7 @@ private struct ComingUpCard: View {
                     if meeting.attendeeCount > 0 { Label("\(meeting.attendeeCount)", systemImage: "person.2") }
                     if meeting.videoLink != nil { Label("Video call", systemImage: "video") }
                 }
-                .font(.system(size: 11.5))
+                .font(.vl(11.5))
                 .foregroundStyle(Color.vlTextSecondary)
             }
             Spacer()
@@ -663,7 +707,7 @@ private struct ComingUpCard: View {
                 .buttonStyle(VLAccentButtonStyle())
             } else if recorder.activeNoteID == existing?.id {
                 HStack(spacing: 5) { PulsingDot(); Text("Recording") }
-                    .font(.system(size: 12))
+                    .font(.vl(12))
                     .foregroundStyle(Color.vlError)
             }
         }
@@ -708,20 +752,20 @@ private struct TimelineRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
             Text(Self.timeFormatter.string(from: note.listDate))
-                .font(.system(size: 12))
+                .font(.vl(12))
                 .foregroundStyle(Color.vlTextSecondary)
                 .frame(width: 64, alignment: .leading)
                 .padding(.top, 2)
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(note.displayTitle)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.vl(14, .semibold))
                     .foregroundStyle(Color.vlTextPrimary)
                     .lineLimit(1)
                 let summary = Self.summary(of: note)
                 if !summary.isEmpty {
                     Text(summary)
-                        .font(.system(size: 13))
+                        .font(.vl(13))
                         .foregroundStyle(Color.vlTextPrimary.opacity(0.82))
                         .lineLimit(1)
                         .fixedSize(horizontal: false, vertical: true)
@@ -757,7 +801,7 @@ private struct TimelineRow: View {
                     .menuIndicator(.hidden)
                     .frame(width: 22)
                 }
-                .font(.system(size: 13))
+                .font(.vl(13))
                 .foregroundStyle(Color.vlTextSecondary)
             }
         }
@@ -786,7 +830,7 @@ private struct TimelineRow: View {
                 if let duration { Label(duration, systemImage: "clock") }
                 if let folderName { Label(folderName, systemImage: "folder") }
             }
-            .font(.system(size: 11))
+            .font(.vl(11))
             .foregroundStyle(Color.vlTextSecondary)
         }
     }
@@ -816,7 +860,7 @@ struct Banner: View {
         HStack(spacing: 10) {
             Image(systemName: icon).foregroundStyle(tint)
             Text(text)
-                .font(.system(size: 12))
+                .font(.vl(12))
                 .foregroundStyle(Color.vlTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
@@ -827,5 +871,25 @@ struct Banner: View {
         .padding(12)
         .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(tint.opacity(0.35), lineWidth: 1))
+    }
+}
+
+/// Splits a list into pages. Pure, so it's tested (`PagingTests`).
+enum Paging {
+    struct Page<Item> {
+        let items: [Item]
+        /// The page shown, clamped to the pages there are (0-based).
+        let index: Int
+        /// How many pages there are (at least 1).
+        let count: Int
+    }
+
+    static func page<Item>(_ items: [Item], index: Int, size: Int) -> Page<Item> {
+        let size = max(1, size)
+        let count = max(1, (items.count + size - 1) / size)
+        let index = min(max(0, index), count - 1)
+        let start = index * size
+        let end = min(items.count, start + size)
+        return Page(items: start < end ? Array(items[start..<end]) : [], index: index, count: count)
     }
 }

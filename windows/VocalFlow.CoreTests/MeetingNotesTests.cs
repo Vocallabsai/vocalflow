@@ -257,8 +257,8 @@ public class ZibiNotesSyncTests
         var auth = new SubspaceAuthService(new Uri("https://auth.test/v1/graphql"), _server);
         _account = new AccountManager(auth, new MemorySecrets());
         _account.CompleteSignIn(TestTokens.Session(TimeSpan.FromHours(1), token: "tok-A", userId: "user-A"));
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_zibi_notes_one":{"id":"x"}}}""");
-        _server.Responses["SoftDeleteZibiNote"] = (200, """{"data":{"update_karlo_zibi_notes":{"affected_rows":1}}}""");
+        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
+        _server.Responses["SoftDeleteZibiNote"] = (200, """{"data":{"update_karlo_panda_notes":{"affected_rows":1}}}""");
     }
 
     private ZibiNotesSync MakeSync() => new(_account, _settings, () => _enabled, id => _notes.GetValueOrDefault(id),
@@ -302,7 +302,7 @@ public class ZibiNotesSyncTests
         Assert.DoesNotContain("my own typing", row.ToJsonString());
         Assert.DoesNotContain("cal-1", row.ToJsonString());
         Assert.Contains("on_conflict", call.Body["query"]!.GetValue<string>());
-        Assert.Contains("constraint: karlo_zibi_notes_pkey", call.Body["query"]!.GetValue<string>());
+        Assert.Contains("constraint: karlo_panda_notes_pkey", call.Body["query"]!.GetValue<string>());
     }
 
     [Fact]
@@ -337,14 +337,14 @@ public class ZibiNotesSyncTests
     public async Task AFailedUploadStaysQueuedAndIsRetried()
     {
         // Before the table existed: Hasura doesn't know the field.
-        _server.Responses["UpsertZibiNote"] = (200, """{"errors":[{"message":"field 'insert_karlo_zibi_notes_one' not found"}]}""");
+        _server.Responses["UpsertZibiNote"] = (200, """{"errors":[{"message":"field 'insert_karlo_panda_notes_one' not found"}]}""");
         var sync = MakeSync();
         sync.NoteSaved(MakeNote());
         await sync.WaitForScheduledFlushAsync();
         Assert.Single(_server.CallsTo("UpsertZibiNote"));
 
         // The table exists now: the queued note goes out on the next flush.
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_zibi_notes_one":{"id":"x"}}}""");
+        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
         await sync.FlushAsync();
         Assert.Equal(2, _server.CallsTo("UpsertZibiNote").Count);
         await sync.FlushAsync();
@@ -354,7 +354,7 @@ public class ZibiNotesSyncTests
     [Fact]
     public async Task ARowThatIsntThisAccountsIsAFailure()
     {
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_zibi_notes_one":null}}""");
+        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":null}}""");
         var sync = MakeSync();
         sync.NoteSaved(MakeNote());
         await sync.WaitForScheduledFlushAsync();
@@ -370,7 +370,7 @@ public class ZibiNotesSyncTests
         first.NoteSaved(MakeNote());
         await first.WaitForScheduledFlushAsync();
 
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_zibi_notes_one":{"id":"x"}}}""");
+        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
         var relaunched = MakeSync(); // same settings, same account
         await relaunched.FlushAsync();
         Assert.Equal(2, _server.CallsTo("UpsertZibiNote").Count);
@@ -424,7 +424,7 @@ public class ZibiNotesSyncTests
 
         _account.SignOut();
         // Someone else signs in on this PC: the first account's queue must not go to them.
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_zibi_notes_one":{"id":"x"}}}""");
+        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
         _account.CompleteSignIn(TestTokens.Session(TimeSpan.FromHours(1), token: "tok-B", userId: "user-B", phone: "+919999999999"));
         await sync.FlushAsync();
         await Task.Delay(100);

@@ -78,7 +78,7 @@ struct MarkdownView: View {
         switch block {
         case .heading(let level, let text):
             Text(Self.inline(text))
-                .font(.system(size: level <= 1 ? 22 : level == 2 ? 18 : 15, weight: .semibold))
+                .font(.vl(level <= 1 ? 22 : level == 2 ? 18 : 15, .semibold))
                 .foregroundStyle(Color.vlTextPrimary)
                 .padding(.top, 10)
         case .bullet(let indent, let text):
@@ -92,7 +92,7 @@ struct MarkdownView: View {
             row(indent: indent, marker: Text("\(number).").foregroundStyle(Color.vlTextSecondary), text: text)
         case .paragraph(let text):
             Text(Self.inline(text))
-                .font(.system(size: 14))
+                .font(.vl(14))
                 .foregroundStyle(Color.vlTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         case .spacer:
@@ -102,9 +102,9 @@ struct MarkdownView: View {
 
     private func row<Marker: View>(indent: Int, marker: Marker, text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            marker.font(.system(size: 13)).frame(minWidth: 12, alignment: .center)
+            marker.font(.vl(13)).frame(minWidth: 12, alignment: .center)
             Text(Self.inline(text))
-                .font(.system(size: 14))
+                .font(.vl(14))
                 .foregroundStyle(Color.vlTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }

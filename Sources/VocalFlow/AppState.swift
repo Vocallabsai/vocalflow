@@ -6,6 +6,7 @@ import Security
 private enum DefaultsKey: String {
     case selectedModel           = "selected_model"
     case selectedLanguage        = "selected_language"
+    case languageHints           = "language_hints"
     case selectedHotkey          = "selected_hotkey"
     case correctionModeEnabled   = "correction_mode_enabled"
     case grammarCorrectionEnabled = "grammar_correction_enabled"
@@ -22,7 +23,6 @@ private enum DefaultsKey: String {
     case onboardingCompleted     = "onboarding_completed"
     case syncNotesToAccount      = "sync_notes_to_account"
     case openNotesAtLaunch       = "open_notes_at_launch"
-    case liveMeetingIndicator    = "live_meeting_indicator"
     case autoGenerateNotes       = "auto_generate_notes"
     case captureSystemAudio      = "capture_system_audio"
     // Profile (context for AI notes + chat)
@@ -164,6 +164,18 @@ class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(selectedLanguage, forKey: .selectedLanguage) }
     }
 
+    /// With "multi": the languages the user speaks, sent to Deepgram as hints so Hindi/Hinglish
+    /// isn't heard as Telugu or Kannada. English + Hindi unless changed.
+    @Published var languageHints: [String] {
+        didSet { UserDefaults.standard.set(languageHints, forKey: .languageHints) }
+    }
+
+    /// Languages Nova-3 "multi" codeswitches between, the safe set for `language_hint`.
+    static let hintableLanguages: [(code: String, name: String)] = [
+        ("en", "English"), ("hi", "Hindi"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),
+        ("pt", "Portuguese"), ("it", "Italian"), ("nl", "Dutch"), ("ru", "Russian"), ("ja", "Japanese"),
+    ]
+
     @Published var selectedHotkey: HotkeyOption {
         didSet { UserDefaults.standard.set(selectedHotkey.rawValue, forKey: .selectedHotkey) }
     }
@@ -239,7 +251,7 @@ class AppState: ObservableObject {
 
     // MARK: - Preferences (meeting notes)
 
-    /// Send meetings' AI notes to the signed-in account (`karlo_zibi_notes`, read by Oplo's MCP).
+    /// Send meetings' AI notes to the signed-in account (`karlo_panda_notes`, read by Oplo's MCP).
     @Published var syncNotesToAccount: Bool {
         didSet { UserDefaults.standard.set(syncNotesToAccount, forKey: .syncNotesToAccount) }
     }
@@ -249,10 +261,6 @@ class AppState: ObservableObject {
     }
     @Published var openNotesAtLaunch: Bool {
         didSet { UserDefaults.standard.set(openNotesAtLaunch, forKey: .openNotesAtLaunch) }
-    }
-    /// Floating recording pill on the right edge of the screen during meetings.
-    @Published var liveMeetingIndicator: Bool {
-        didSet { UserDefaults.standard.set(liveMeetingIndicator, forKey: .liveMeetingIndicator) }
     }
     /// Write AI notes automatically when a meeting stops.
     @Published var autoGenerateNotes: Bool {
@@ -333,6 +341,9 @@ class AppState: ObservableObject {
 
         let storedLanguage = UserDefaults.standard.string(forKey: .selectedLanguage) ?? "en-US"
         self.selectedLanguage = storedLanguage
+        let validHints = Set(Self.hintableLanguages.map(\.code))
+        self.languageHints = (UserDefaults.standard.stringArray(forKey: DefaultsKey.languageHints.rawValue) ?? ["en", "hi"])
+            .filter { validHints.contains($0) }
 
         let storedHotkey = UserDefaults.standard.string(forKey: .selectedHotkey) ?? ""
         self.selectedHotkey = HotkeyOption(rawValue: storedHotkey) ?? .rightOption
@@ -369,7 +380,6 @@ class AppState: ObservableObject {
         self.openNotesAtLaunch = flag(.openNotesAtLaunch, default: true)
         self.onboardingCompleted = flag(.onboardingCompleted, default: false)
         self.syncNotesToAccount = flag(.syncNotesToAccount, default: true)
-        self.liveMeetingIndicator = flag(.liveMeetingIndicator, default: true)
         self.autoGenerateNotes = flag(.autoGenerateNotes, default: true)
         self.captureSystemAudio = flag(.captureSystemAudio, default: true)
         self.profileName = defaults.string(forKey: .profileName) ?? ""

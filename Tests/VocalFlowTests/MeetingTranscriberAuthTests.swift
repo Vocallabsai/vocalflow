@@ -105,7 +105,7 @@ final class MeetingTranscriberAuthTests: XCTestCase {
         let heard = expectation(description: "a transcript line")
         var lines: [String] = []
         var errors: [String] = []
-        stream.onFinal = { text, _, _, _ in lines.append(text); heard.fulfill() }
+        stream.onFinal = { text, _, _, _, _ in lines.append(text); heard.fulfill() }
         stream.onError = { errors.append($0) }
         stream.start(sessionStart: Date())
         wait(for: [heard], timeout: 15)

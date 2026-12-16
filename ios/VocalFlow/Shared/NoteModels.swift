@@ -76,6 +76,11 @@ struct Note: Identifiable, Codable, Equatable {
     var endedAt: Date?
     var createdAt: Date
     var updatedAt: Date
+    /// Google Meet calls only, from the browser extension: the user's own name in the call, so
+    /// the uploaded transcript can say who "Me" was. nil for other meetings and older notes.
+    var selfName: String? = nil
+    /// Google Meet calls only: everyone else Meet listed while this note was recording.
+    var participants: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -88,6 +93,8 @@ struct Note: Identifiable, Codable, Equatable {
         case endedAt         = "ended_at"
         case createdAt       = "created_at"
         case updatedAt       = "updated_at"
+        case selfName        = "self_name"
+        case participants
     }
 
     var displayTitle: String {

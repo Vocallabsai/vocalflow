@@ -111,6 +111,8 @@ cp "Resources/Info.plist"   "${CONTENTS}/Info.plist"
 cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
 # Localized display name ("Zibi") for Finder / Dock / Launchpad.
 cp -R "Resources/en.lproj" "${RESOURCES_DIR}/en.lproj"
+# Bundled typefaces (Space Grotesk, IBM Plex Mono; SIL OFL), loaded via ATSApplicationFontsPath.
+cp -R "Resources/Fonts" "${RESOURCES_DIR}/Fonts"
 # The "who said what" Chrome extension, offered from Settings → Preferences.
 
 # Embed Sparkle.framework (universal). The executable finds it via the
