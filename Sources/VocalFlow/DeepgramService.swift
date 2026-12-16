@@ -282,7 +282,8 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         let attempts = stream.attempts
         stream.task = nil
         stream.isOpen = false
-        let retry = !wasOpen && attempts < Self.maxAttempts
+        let dailyLimit = ZibiBackend.isDailyLimit(task.response)
+        let retry = !wasOpen && attempts < Self.maxAttempts && !dailyLimit
         if !retry { stream.gaveUp = true }
         let closeRequested = stream.closeRequested
         lock.unlock()
@@ -301,13 +302,15 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
             return
         }
         dgLogger.error("WebSocket \(wasOpen ? "dropped" : "failed") (HTTP \(status ?? 0)): \(error?.localizedDescription ?? "closed", privacy: .public)")
-        report(Self.connectionMessage(status: status, opened: wasOpen, error: error))
+        report(Self.connectionMessage(status: status, opened: wasOpen, error: error, dailyLimit: dailyLimit))
         if closeRequested { finish(stream) }
     }
 
-    private static func connectionMessage(status: Int?, opened: Bool, error: Error?) -> String {
+    private static func connectionMessage(status: Int?, opened: Bool, error: Error?, dailyLimit: Bool = false) -> String {
+        if dailyLimit { return "Dictation: today's Panda limit is used up. It resets at midnight (India time)." }
         if opened { return "Dictation: lost the connection to Panda's server. The words so far were kept." }
         switch status {
+        case 429: return "Dictation: too many at once on Panda's server. Try again in a moment."
         case 401, 403: return "Dictation: Panda's server couldn't check your sign-in. Try again in a moment."
         case 404: return "Dictation: Panda's server doesn't have speech-to-text yet."
         case 503: return "Dictation: speech-to-text isn't set up on Panda's server."

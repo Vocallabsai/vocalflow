@@ -17,6 +17,14 @@ final class ZibiBackend: @unchecked Sendable {
     /// keyboard gets "Open Zibi and sign in" through the shared dictation state instead.)
     static let signInNeeded = Notification.Name("ZibiSignInNeeded")
 
+    /// Whether the server refused because a daily cap is used up (streaming time or AI calls):
+    /// 429 with `Retry-After` (seconds to midnight, India time). A 429 without it is a moment's
+    /// rate limit, worth retrying; this one isn't until tomorrow.
+    static func isDailyLimit(_ response: URLResponse?) -> Bool {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 429 else { return false }
+        return http.value(forHTTPHeaderField: "Retry-After") != nil
+    }
+
     let baseURL: URL
 
     private let lock = NSLock()
