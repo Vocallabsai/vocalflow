@@ -17,14 +17,18 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         var diarize: Bool = false
         var language: String
         var keyterms: [String]
+        /// Languages the user speaks, for "multi" (see `DeepgramService.languageHintItems`).
+        var languageHints: [String] = []
     }
 
     let label: String
     /// Latest interim (not yet final) text for the current utterance. Main queue.
     var onInterim: ((String) -> Void)?
-    /// A finalized utterance with start/end seconds since `sessionStart`, and Deepgram's
-    /// speaker number when diarizing (0-based, per connection). Main queue.
-    var onFinal: ((_ text: String, _ start: Double, _ end: Double, _ speaker: Int?) -> Void)?
+    /// A finalized utterance with start/end seconds since `sessionStart`, Deepgram's speaker number
+    /// when diarizing (0-based), and which connection it came over (1, 2, … — Deepgram numbers
+    /// speakers afresh on every connection, so speaker 0 before a reconnect needn't be speaker 0
+    /// after it). Main queue.
+    var onFinal: ((_ text: String, _ start: Double, _ end: Double, _ speaker: Int?, _ connection: Int) -> Void)?
     /// Connection problems worth surfacing in the UI. Main queue.
     var onError: ((String) -> Void)?
 
@@ -35,6 +39,8 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
     /// Seconds between `sessionStart` and when the current socket began receiving
     /// audio. Deepgram timestamps restart at 0 on every connection.
     private var connectionOffset: Double = 0
+    /// Counts connections, for `onFinal`.
+    private var connectionNumber = 0
 
     private let lock = NSLock()
     private var isSocketOpen = false
@@ -181,6 +187,8 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
             URLQueryItem(name: "endpointing", value: "500"),
         ]
         if options.diarize { items.append(URLQueryItem(name: "diarize", value: "true")) }
+        items += DeepgramService.languageHintItems(model: options.model, language: options.language,
+                                                   hints: options.languageHints)
         // Same gate as DeepgramService: keyterms are only confirmed on Nova-3 + English.
         if options.model.hasPrefix("nova-3") && options.language.hasPrefix("en") {
             for term in options.keyterms.prefix(Self.maxKeyterms) {
@@ -203,6 +211,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         lock.unlock()
         oldTask?.cancel(with: .goingAway, reason: nil)
         connectionOffset = Date().timeIntervalSince(sessionStart)
+        connectionNumber += 1
         newTask.resume()
         mtLogger.info("[\(self.label, privacy: .public)] connecting (offset \(self.connectionOffset, format: .fixed(precision: 1))s)")
         receive(on: newTask)
@@ -267,9 +276,10 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
             let start = connectionOffset + (message.start ?? 0)
             let end = start + (message.duration ?? 0)
             let speaker = Self.mainSpeaker(message.channel?.alternatives?.first?.words ?? [])
+            let connection = connectionNumber
             DispatchQueue.main.async { [weak self] in
                 self?.onInterim?("")
-                if !transcript.isEmpty { self?.onFinal?(transcript, start, end, speaker) }
+                if !transcript.isEmpty { self?.onFinal?(transcript, start, end, speaker, connection) }
             }
         } else {
             DispatchQueue.main.async { [weak self] in self?.onInterim?(transcript) }

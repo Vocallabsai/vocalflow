@@ -110,9 +110,20 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         return stream
     }
 
+    /// Deepgram's Nova-3 "multi" sometimes hears Hindi or Hinglish as another language (Telugu,
+    /// Kannada, Spanish…). `language_hint` (repeatable; Nova-3 + multi only) biases detection
+    /// towards the languages the user actually speaks without forbidding others. Only codes from
+    /// `AppState.hintableLanguages`: an unknown code makes Deepgram refuse the connection.
+    static func languageHintItems(model: String, language: String, hints: [String]) -> [URLQueryItem] {
+        guard model.hasPrefix("nova-3"), language == "multi" else { return [] }
+        var seen = Set<String>()
+        return hints.filter { seen.insert($0).inserted }.map { URLQueryItem(name: "language_hint", value: $0) }
+    }
+
     /// Opens the stream's socket through Zibi's server (`/zibi/listen`), signed with the user's
     /// login token. Audio sent since `beginSession()` is flushed once it opens.
-    func connect(_ stream: DictationStream, token: String, model: String, language: String, keyterms: [String] = []) {
+    func connect(_ stream: DictationStream, token: String, model: String, language: String, keyterms: [String] = [],
+                 languageHints: [String] = []) {
         guard !token.isEmpty else { cancel(stream); return }
 
         guard var components = URLComponents(url: backend.listenURL, resolvingAgainstBaseURL: false) else {
@@ -140,6 +151,7 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
                 queryItems.append(URLQueryItem(name: "keyterm", value: trimmed))
             }
         }
+        queryItems += Self.languageHintItems(model: model, language: language, hints: languageHints)
         components.queryItems = queryItems
 
         guard let url = components.url else {
@@ -294,13 +306,13 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
     }
 
     private static func connectionMessage(status: Int?, opened: Bool, error: Error?) -> String {
-        if opened { return "Dictation: lost the connection to Zibi's server. The words so far were kept." }
+        if opened { return "Dictation: lost the connection to Panda's server. The words so far were kept." }
         switch status {
-        case 401, 403: return "Dictation: Zibi's server couldn't check your sign-in. Try again in a moment."
-        case 404: return "Dictation: Zibi's server doesn't have speech-to-text yet."
-        case 503: return "Dictation: speech-to-text isn't set up on Zibi's server."
-        case .some(let code): return "Dictation: Zibi's server answered \(code). Try again."
-        case nil: return "Dictation: couldn't reach Zibi's server (\(error?.localizedDescription ?? "no answer"))."
+        case 401, 403: return "Dictation: Panda's server couldn't check your sign-in. Try again in a moment."
+        case 404: return "Dictation: Panda's server doesn't have speech-to-text yet."
+        case 503: return "Dictation: speech-to-text isn't set up on Panda's server."
+        case .some(let code): return "Dictation: Panda's server answered \(code). Try again."
+        case nil: return "Dictation: couldn't reach Panda's server (\(error?.localizedDescription ?? "no answer"))."
         }
     }
 

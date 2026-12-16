@@ -6,13 +6,13 @@ import UIKit
 // iOS copy of Sources/VocalFlow/ZibiNotesSync.swift: retries when the app comes to the
 // foreground instead of when the Mac wakes. Same mutations, queue, fingerprints and owner reset.
 
-/// Sends each meeting's AI notes to the signed-in account's `karlo_zibi_notes` table on the
+/// Sends each meeting's AI notes to the signed-in account's `karlo_panda_notes` table on the
 /// Subspace Hasura (the database Oplo/Karlo uses), so Oplo's MCP can read a day's meeting
 /// notes. The table and its Hasura permissions are set up on the Oplo side.
 ///
 /// - Only the title, meeting time and AI notes (Markdown) leave the device — never the transcript,
 ///   the user's own typed notes or audio.
-/// - Writes only to `karlo_zibi_notes`, only with the user's own login token (Hasura sets
+/// - Writes only to `karlo_panda_notes`, only with the user's own login token (Hasura sets
 ///   `user_id` from it). No admin secret, no other Oplo table.
 /// - One row per Zibi note (`id` = the note's id): (re)generating or editing the AI notes
 ///   updates that row; deleting the note in Zibi soft-deletes it (`deleted_at`, like
@@ -23,7 +23,7 @@ import UIKit
 @MainActor
 final class ZibiNotesSync {
     nonisolated static let defaultEndpoint = URL(string: "https://db.subspace.money/v1/graphql")!
-    static let table = "karlo_zibi_notes"
+    static let table = "karlo_panda_notes"
 
     private enum Op: String { case upsert, delete }
 
@@ -147,18 +147,18 @@ final class ZibiNotesSync {
 
     private func upsert(_ note: Note) async throws {
         let data = try await gql("""
-            mutation UpsertZibiNote($object: karlo_zibi_notes_insert_input!) {
-              insert_karlo_zibi_notes_one(
+            mutation UpsertZibiNote($object: karlo_panda_notes_insert_input!) {
+              insert_karlo_panda_notes_one(
                 object: $object,
                 on_conflict: {
-                  constraint: karlo_zibi_notes_pkey,
+                  constraint: karlo_panda_notes_pkey,
                   update_columns: [title, body_md, body_text, meeting_started_at, meeting_ended_at, duration_seconds, deleted_at, updated_at]
                 }
               ) { id }
             }
             """, ["object": Self.row(for: note, now: Date())])
         // null: the row exists but isn't this account's (Hasura's check refused it).
-        guard (data["insert_karlo_zibi_notes_one"] as? [String: Any])?["id"] != nil else {
+        guard (data["insert_karlo_panda_notes_one"] as? [String: Any])?["id"] != nil else {
             throw GraphQLRequestError(message: "The note wasn't saved")
         }
     }
@@ -167,7 +167,7 @@ final class ZibiNotesSync {
         let now = Self.timestamp(Date())
         _ = try await gql("""
             mutation SoftDeleteZibiNote($id: uuid!, $now: timestamptz!) {
-              update_karlo_zibi_notes(where: {id: {_eq: $id}}, _set: {deleted_at: $now, updated_at: $now}) { affected_rows }
+              update_karlo_panda_notes(where: {id: {_eq: $id}}, _set: {deleted_at: $now, updated_at: $now}) { affected_rows }
             }
             """, ["id": id.uuidString.lowercased(), "now": now])
     }

@@ -239,7 +239,7 @@ final class MeetingRecorder: ObservableObject {
         stream.onInterim = { [weak self] text in
             self?.interim = text
         }
-        stream.onFinal = { [weak self] text, start, end, voice in
+        stream.onFinal = { [weak self] text, start, end, voice, _ in
             guard let self, self.activeNoteID == noteID else { return }
             let segment = TranscriptSegment(
                 id: UUID(), noteID: noteID, speaker: .them, text: text,

@@ -1,8 +1,8 @@
-// Renders the app icon (ZibiAppIcon in Sources/VocalFlow/BeeMark.swift) into
+// Renders the app icon (PandaAppIcon in Sources/VocalFlow/PandaMark.swift) into
 // Resources/AppIcon.iconset and Resources/AppIcon.icns, so the icon is the same drawing
 // as the in-app logo. Run from the repo root:
 //
-//   swiftc -parse-as-library scripts/make-app-icon.swift Sources/VocalFlow/BeeMark.swift -o /tmp/make-app-icon \
+//   swiftc -parse-as-library scripts/make-app-icon.swift Sources/VocalFlow/PandaMark.swift -o /tmp/make-app-icon \
 //     && /tmp/make-app-icon && iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns
 
 import AppKit
@@ -16,7 +16,7 @@ struct MakeAppIcon {
         for points in [16, 32, 128, 256, 512] {
             for scale in [1, 2] {
                 let pixels = points * scale
-                let renderer = ImageRenderer(content: ZibiAppIcon(size: CGFloat(pixels)))
+                let renderer = ImageRenderer(content: PandaAppIcon(size: CGFloat(pixels)))
                 renderer.scale = 1
                 guard let image = renderer.cgImage,
                       let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {

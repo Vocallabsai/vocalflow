@@ -58,7 +58,7 @@ struct AppSettingsView: View {
                 router.route = .home
             } label: {
                 Label("Back to notes", systemImage: "chevron.left")
-                    .font(.system(size: 12))
+                    .font(.vl(12))
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.vlTextSecondary)
@@ -88,8 +88,8 @@ struct AppSettingsView: View {
             if account.isSignedIn {
                 Button { confirmLogout = true } label: {
                     HStack(spacing: 9) {
-                        Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 12)).frame(width: 16)
-                        Text("Log out").font(.system(size: 13))
+                        Image(systemName: "rectangle.portrait.and.arrow.right").font(.vl(12)).frame(width: 16)
+                        Text("Log out").font(.vl(13))
                         Spacer(minLength: 0)
                     }
                     .foregroundStyle(Color.vlError)
@@ -119,16 +119,16 @@ struct AppSettingsView: View {
             ZStack {
                 Circle().fill(LinearGradient.vlAccent)
                 Text(initials)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.vl(18, .semibold))
                     .foregroundStyle(Color.vlOnAccent)
             }
             .frame(width: 48, height: 48)
             Text(appState.profileName.isEmpty ? "Your profile" : appState.profileName)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.vl(14, .semibold))
                 .foregroundStyle(Color.vlTextPrimary)
                 .lineLimit(1)
             Text(profileSubtitle)
-                .font(.system(size: 11))
+                .font(.vl(11))
                 .foregroundStyle(Color.vlTextSecondary)
                 .lineLimit(1)
         }
@@ -151,7 +151,7 @@ struct AppSettingsView: View {
 
     private func sectionLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.vl(11, .semibold))
             .foregroundStyle(Color.vlTextSecondary)
             .padding(.horizontal, 10)
             .padding(.top, 16)
@@ -164,8 +164,8 @@ struct AppSettingsView: View {
             router.route = .settings(target)
         } label: {
             HStack(spacing: 9) {
-                Image(systemName: icon).font(.system(size: 12)).frame(width: 16)
-                Text(title).font(.system(size: 13))
+                Image(systemName: icon).font(.vl(12)).frame(width: 16)
+                Text(title).font(.vl(13))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(selected ? Color.vlTextPrimary : Color.vlTextSecondary)
@@ -191,21 +191,21 @@ private struct SettingsPageScaffold<Content: View>: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
-                        .font(.system(size: 34, weight: .regular, design: .serif))
+                        .vlHeading(34)
                         .foregroundStyle(Color.vlTextPrimary)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.system(size: 13))
+                            .font(.vl(13))
                             .foregroundStyle(Color.vlTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 content
             }
-            .padding(.horizontal, 40)
-            .padding(.top, 40) // same as Home and Chat
-            .padding(.bottom, 40)
-            .frame(maxWidth: 740, alignment: .leading)
+            .padding(.horizontal, VLPage.horizontal)
+            .padding(.top, VLPage.top)
+            .padding(.bottom, VLPage.bottom)
+            .frame(maxWidth: VLPage.width, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .tint(.vlAccent)
@@ -222,7 +222,7 @@ private struct SettingsGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title).font(.system(size: 13)).foregroundStyle(Color.vlTextSecondary)
+                Text(title).font(.vl(13)).foregroundStyle(Color.vlTextSecondary)
                 Spacer()
                 if let trailing { trailing }
             }
@@ -231,6 +231,37 @@ private struct SettingsGroup<Content: View>: View {
                 .background(Color.vlCardBg, in: RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.vlCardBorder, lineWidth: 1))
         }
+    }
+}
+
+/// Whether the Zibi browser extension is talking to this app (it names Google Meet speakers).
+private struct MeetExtensionRow: View {
+    @ObservedObject var bridge: MeetExtensionBridge
+
+    var body: some View {
+        SettingsRow(icon: "person.2.wave.2", title: "Google Meet speaker names", subtitle: subtitle) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(bridge.isConnected ? Color.vlSuccess : Color.vlTextSecondary.opacity(0.5))
+                    .frame(width: 7, height: 7)
+                Text(bridge.isConnected ? "Connected" : "Not connected")
+                    .font(.vl(12, .medium))
+                    .foregroundStyle(bridge.isConnected ? Color.vlTextPrimary : Color.vlTextSecondary)
+            }
+        }
+    }
+
+    private var subtitle: String {
+        guard bridge.isConnected else {
+            return bridge.port == nil
+                ? "Panda couldn't open its local link for the browser extension."
+                : "Add the Panda extension to Chrome to put real names on the other side of Google Meet calls. It only talks to Panda on this Mac."
+        }
+        if bridge.inMeeting {
+            let people = bridge.participantCount == 1 ? "1 other person" : "\(bridge.participantCount) other people"
+            return "In \(bridge.meetingTitle ?? "a Google Meet call") with \(people). Transcripts show their names."
+        }
+        return "The extension is on. Join a Google Meet call and record it in Panda to see names."
     }
 }
 
@@ -246,15 +277,15 @@ private struct SettingsRow<Control: View>: View {
             if let icon {
                 ZStack {
                     RoundedRectangle(cornerRadius: 8).fill(Color.vlControlBg)
-                    Image(systemName: icon).font(.system(size: 13)).foregroundStyle(Color.vlTextSecondary)
+                    Image(systemName: icon).font(.vl(13)).foregroundStyle(Color.vlTextSecondary)
                 }
                 .frame(width: 32, height: 32)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(titleColor)
+                Text(title).font(.vl(13.5, .medium)).foregroundStyle(titleColor)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .font(.vl(12))
                         .foregroundStyle(Color.vlTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -289,7 +320,7 @@ private struct SettingsTextField: View {
     var body: some View {
         TextField(placeholder, text: $text)
             .textFieldStyle(.plain)
-            .font(.system(size: 13))
+            .font(.vl(13))
             .foregroundStyle(Color.vlTextPrimary)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -310,18 +341,13 @@ private struct PreferencesPage: View {
     var body: some View {
         SettingsPageScaffold(title: "Preferences") {
             SettingsGroup(title: "General") {
-                SettingsRow(icon: "record.circle", title: "Live meeting indicator",
-                            subtitle: "Shows on the right of your screen while transcribing") {
-                    Toggle("", isOn: $appState.liveMeetingIndicator).labelsHidden()
-                }
-                DashedDivider()
-                SettingsRow(icon: "power", title: "Open Zibi when you log in",
-                            subtitle: loginMessage ?? "Zibi starts automatically when you log in") {
+                SettingsRow(icon: "power", title: "Open Panda when you log in",
+                            subtitle: loginMessage ?? "Panda starts automatically when you log in") {
                     Toggle("", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin)).labelsHidden()
                 }
                 DashedDivider()
                 SettingsRow(icon: "macwindow", title: "Open notes window at launch",
-                            subtitle: "Otherwise Zibi starts quietly in the menu bar") {
+                            subtitle: "Otherwise Panda starts quietly in the menu bar") {
                     Toggle("", isOn: $appState.openNotesAtLaunch).labelsHidden()
                 }
             }
@@ -340,8 +366,10 @@ private struct PreferencesPage: View {
                     Toggle("", isOn: $appState.autoGenerateNotes).labelsHidden()
                 }
                 DashedDivider()
-                SettingsRow(icon: "icloud.and.arrow.up", title: "Send AI notes to your account",
-                            subtitle: "Each meeting's title and AI notes go to your account, so Oplo can read them. Transcripts and audio stay on this Mac.") {
+                MeetExtensionRow(bridge: .shared)
+                DashedDivider()
+                SettingsRow(icon: "icloud.and.arrow.up", title: "Send meetings to your account",
+                            subtitle: "Each meeting's title, AI notes and transcript go to your account, so Oplo can read them. Your typed notes and audio stay on this Mac.") {
                     Toggle("", isOn: $appState.syncNotesToAccount).labelsHidden()
                 }
             }
@@ -364,7 +392,7 @@ private struct PreferencesPage: View {
                 try SMAppService.mainApp.unregister()
             }
             loginMessage = SMAppService.mainApp.status == .requiresApproval
-                ? "Approve Zibi in System Settings → General → Login Items"
+                ? "Approve Panda in System Settings → General → Login Items"
                 : nil
         } catch {
             loginMessage = "Couldn't change this: \(error.localizedDescription)"
@@ -386,14 +414,14 @@ private struct ProfilePage: View {
 
     var body: some View {
         SettingsPageScaffold(title: "Profile",
-                             subtitle: "Your Zibi account, and a little about you so Zibi writes better notes.") {
+                             subtitle: "Your Panda account, and a little about you so Panda writes better notes.") {
             if let session = account.session {
                 SettingsGroup(title: "Account") {
                     SettingsRow(icon: "person.crop.circle", title: session.name ?? "Your account",
                                 subtitle: PhoneCountries.displayE164(session.phone)) {
                         Button("Log out") { confirmLogout = true }
                             .buttonStyle(.plain)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.vl(12, .medium))
                             .foregroundStyle(Color.vlError)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -419,13 +447,13 @@ private struct ProfilePage: View {
                 DashedDivider()
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Company description")
-                        .font(.system(size: 13.5, weight: .medium))
+                        .font(.vl(13.5, .medium))
                         .foregroundStyle(Color.vlTextPrimary)
-                    Text("Zibi takes this into account when summarizing your meetings")
-                        .font(.system(size: 12))
+                    Text("Panda takes this into account when summarizing your meetings")
+                        .font(.vl(12))
                         .foregroundStyle(Color.vlTextSecondary)
                     TextEditor(text: $appState.profileCompanyAbout)
-                        .font(.system(size: 13))
+                        .font(.vl(13))
                         .scrollContentBackground(.hidden)
                         .padding(6)
                         .frame(minHeight: 80)
@@ -449,7 +477,7 @@ private struct ProfilePage: View {
                             subtitle: "Permanently delete every note, transcript and folder on this Mac. This cannot be undone.") {
                     Button("Delete all notes") { confirmDelete = true }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.vl(12, .medium))
                         .foregroundStyle(Color.vlError)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -477,9 +505,9 @@ private struct ProfilePage: View {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
-        panel.message = "Choose a folder for your Zibi notes"
+        panel.message = "Choose a folder for your Panda notes"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
-        let destination = folder.appendingPathComponent("Zibi Notes", isDirectory: true)
+        let destination = folder.appendingPathComponent("Panda Notes", isDirectory: true)
         isExporting = true
         Task {
             do {
@@ -497,7 +525,7 @@ private struct ProfilePage: View {
 private extension View {
     /// "Log out of Zibi?" — logging out goes back to the landing page; notes stay on the Mac.
     func logoutConfirmation(isPresented: Binding<Bool>, account: AccountManager) -> some View {
-        alert("Log out of Zibi?", isPresented: isPresented) {
+        alert("Log out of Panda?", isPresented: isPresented) {
             Button("Log out", role: .destructive) { account.signOut() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -514,7 +542,7 @@ private struct CalendarSettingsPage: View {
 
     var body: some View {
         SettingsPageScaffold(title: "Calendar",
-                             subtitle: "Zibi reads your Mac's Calendar to show what's coming up and name your notes.") {
+                             subtitle: "Panda reads your Mac's Calendar to show what's coming up and name your notes.") {
             SettingsGroup(title: "Display") {
                 SettingsRow(icon: "calendar.badge.clock", title: "Show upcoming meetings",
                             subtitle: "Show “Coming up” with your next meetings on Home") {
@@ -533,11 +561,11 @@ private struct CalendarSettingsPage: View {
             SettingsGroup(title: "Permissions") {
                 SettingsRow(icon: "calendar", title: "Calendar access",
                             subtitle: calendar.isAuthorized
-                                ? "Zibi can read your events (it never changes them)"
-                                : "Allow Zibi to read your calendar events") {
+                                ? "Panda can read your events (it never changes them)"
+                                : "Allow Panda to read your calendar events") {
                     if calendar.isAuthorized {
                         Label("Allowed", systemImage: "checkmark")
-                            .font(.system(size: 12))
+                            .font(.vl(12))
                             .foregroundStyle(Color.vlSuccess)
                     } else if calendar.accessDenied {
                         Button("Open System Settings") { NSWorkspace.shared.open(SystemPrefsURL.calendars) }
@@ -554,7 +582,7 @@ private struct CalendarSettingsPage: View {
                               trailing: AnyView(
                                 Button("Reset") { appState.hiddenCalendarIDs = []; calendar.reload() }
                                     .buttonStyle(.plain)
-                                    .font(.system(size: 12))
+                                    .font(.vl(12))
                                     .foregroundStyle(Color.vlAccentHover)
                               )) {
                     ForEach(Array(calendar.calendars.enumerated()), id: \.element.calendarIdentifier) { index, cal in
@@ -564,8 +592,8 @@ private struct CalendarSettingsPage: View {
                                 .fill(Color(cgColor: cal.cgColor ?? CGColor(gray: 0.5, alpha: 1)))
                                 .frame(width: 12, height: 12)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(cal.title).font(.system(size: 13.5)).foregroundStyle(Color.vlTextPrimary)
-                                Text(cal.source.title).font(.system(size: 11)).foregroundStyle(Color.vlTextSecondary)
+                                Text(cal.title).font(.vl(13.5)).foregroundStyle(Color.vlTextPrimary)
+                                Text(cal.source.title).font(.vl(11)).foregroundStyle(Color.vlTextSecondary)
                             }
                             Spacer()
                             Toggle("", isOn: Binding(
@@ -578,7 +606,7 @@ private struct CalendarSettingsPage: View {
                     }
                     DashedDivider()
                     Text("Don't see a calendar? Add your Google or Outlook account in System Settings → Internet Accounts.")
-                        .font(.system(size: 12))
+                        .font(.vl(12))
                         .foregroundStyle(Color.vlTextSecondary)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -618,7 +646,7 @@ private struct NotificationsSettingsPage: View {
                         Rectangle().fill(Color.vlControlBorder).frame(width: 2)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Don't notify me when a call is detected in these apps:")
-                                .font(.system(size: 12.5, weight: .medium))
+                                .font(.vl(12.5, .medium))
                                 .foregroundStyle(Color.vlTextPrimary)
                             Menu {
                                 ForEach(CallApp.common) { app in
@@ -634,7 +662,7 @@ private struct NotificationsSettingsPage: View {
                                 }
                             } label: {
                                 Text(mutedSummary)
-                                    .font(.system(size: 12.5))
+                                    .font(.vl(12.5))
                                     .foregroundStyle(appState.detectionMutedApps.isEmpty ? Color.vlTextSecondary : Color.vlTextPrimary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -655,7 +683,7 @@ private struct NotificationsSettingsPage: View {
                             subtitle: permissionText) {
                     if permission == .authorized || permission == .provisional {
                         Label("Allowed", systemImage: "checkmark")
-                            .font(.system(size: 12))
+                            .font(.vl(12))
                             .foregroundStyle(Color.vlSuccess)
                     } else if permission == .denied {
                         Button("Open System Settings") { NSWorkspace.shared.open(SystemPrefsURL.notifications) }
@@ -677,9 +705,9 @@ private struct NotificationsSettingsPage: View {
 
     private var permissionText: String {
         switch permission {
-        case .authorized, .provisional: return "Zibi can show meeting notifications"
-        case .denied: return "Notifications are off for Zibi — turn them on in System Settings"
-        default: return "Allow notifications so Zibi can remind you to take notes"
+        case .authorized, .provisional: return "Panda can show meeting notifications"
+        case .denied: return "Notifications are off for Panda — turn them on in System Settings"
+        default: return "Allow notifications so Panda can remind you to take notes"
         }
     }
 

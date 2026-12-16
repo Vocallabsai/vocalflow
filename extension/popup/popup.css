@@ -1,0 +1,62 @@
+/* Panda's theme (Sources/VocalFlow/Theme.swift, after agentropic.ai): warm near-black, warm
+   off-white text, stone secondary text, hairline borders, one green accent. Space Grotesk for
+   text, IBM Plex Mono for labels and buttons (bundled in ../fonts, SIL OFL). */
+@font-face { font-family: "Space Grotesk"; src: url("../fonts/SpaceGrotesk-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: "Space Grotesk"; src: url("../fonts/SpaceGrotesk-Medium.ttf"); font-weight: 500 700; }
+@font-face { font-family: "IBM Plex Mono"; src: url("../fonts/IBMPlexMono-Medium.ttf"); font-weight: 400 700; }
+
+:root {
+  --bg: #141412;
+  --card: #191917;
+  --line: #2f2e2a;
+  --text: #f3efe4;
+  --muted: #b5af9f;
+  --accent: #5db57c;
+  --ok: #5db57c;
+  --off: #4a4842;
+  --sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  width: 320px;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 var(--sans);
+}
+
+header { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+header img { border-radius: 7px; }
+h1 { margin: 0; font: 500 15px/1.2 var(--sans); letter-spacing: -0.01em; }
+.muted { color: var(--muted); margin: 0; font-size: 12px; }
+
+.checks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.checks li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; }
+.checks li + li { border-top: 1px solid var(--line); }
+.checks strong { display: block; font: 500 11px/1.4 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; }
+.checks small { display: block; color: var(--muted); font-size: 12px; }
+.dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--off); }
+.ok .dot { background: var(--ok); }
+.warn .dot { background: #f2c94c; }
+
+.hint { margin: 12px 2px 0; color: var(--muted); font-size: 12px; }
+.hint:empty { display: none; }
+
+footer { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+footer #version { margin-left: auto; }
+button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #201f1c;
+  color: var(--text);
+  font: 500 11px/1.4 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }

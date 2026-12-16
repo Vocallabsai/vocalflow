@@ -125,14 +125,14 @@ struct SettingsView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 9) {
-                BeeMark(size: 28)
+                PandaMark(size: 28)
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Zibi")
-                        .font(.system(size: 14, weight: .bold))
+                    Text("Panda")
+                        .font(.vl(14, .bold))
                         .foregroundStyle(Color.vlTextPrimary)
                     Text("Settings")
-                        .font(.system(size: 10))
+                        .font(.vl(10))
                         .foregroundStyle(Color.vlTextSecondary)
                 }
             }
@@ -153,7 +153,7 @@ struct SettingsView: View {
             Spacer(minLength: 0)
 
             Text("Version \(Self.appVersion)")
-                .font(.system(size: 10))
+                .font(.vl(10))
                 .foregroundStyle(Color.vlTextSecondary.opacity(0.7))
                 .padding(.horizontal, 10)
         }
@@ -198,10 +198,10 @@ struct SettingsView: View {
                     aboutSection
                 }
             }
-            .padding(.horizontal, isEmbedded ? 40 : 20)
-            .padding(.top, isEmbedded ? 40 : 34)
-            .padding(.bottom, isEmbedded ? 40 : 20)
-            .frame(maxWidth: isEmbedded ? 740 : .infinity, alignment: .leading)
+            .padding(.horizontal, isEmbedded ? VLPage.horizontal : 20)
+            .padding(.top, isEmbedded ? VLPage.top : 34)
+            .padding(.bottom, isEmbedded ? VLPage.bottom : 20)
+            .frame(maxWidth: isEmbedded ? VLPage.width : .infinity, alignment: .leading)
             .frame(maxWidth: .infinity)
             .id(section)                 // new identity per page → crossfade on switch
             .transition(.opacity)
@@ -220,14 +220,14 @@ struct SettingsView: View {
         }
     }
 
-    /// Like the main window's other settings pages: large serif title, plain subtitle.
+    /// Like the main window's other settings pages: large title, plain subtitle.
     private var embeddedHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(section.title)
-                .font(.system(size: 34, weight: .regular, design: .serif))
+                .vlHeading(34)
                 .foregroundStyle(Color.vlTextPrimary)
             Text(section.subtitle)
-                .font(.system(size: 13))
+                .font(.vl(13))
                 .foregroundStyle(Color.vlTextSecondary)
         }
         .padding(.bottom, 16)
@@ -238,7 +238,7 @@ struct SettingsView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 8).fill(section.chipColor)
                 Image(systemName: section.icon)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.vl(14, .semibold))
                     .foregroundStyle(.white)
             }
             .frame(width: 30, height: 30)
@@ -246,10 +246,10 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(section.title)
-                    .font(.system(size: 19, weight: .bold))
+                    .font(.vl(19, .bold))
                     .foregroundStyle(Color.vlTextPrimary)
                 Text(section.subtitle)
-                    .font(.system(size: 11))
+                    .font(.vl(11))
                     .foregroundStyle(Color.vlTextSecondary)
             }
             Spacer()
@@ -267,7 +267,7 @@ struct SettingsView: View {
                 isLoading: isFetchingModels,
                 action: { Task { await fetchModels() } }
             )
-            Text("Runs on Zibi's servers with Deepgram. Nothing to set up: no API key needed.").vlCaption()
+            Text("Runs on Panda's servers with Deepgram. Nothing to set up: no API key needed.").vlCaption()
 
             Group {
                 VLInlineDivider()
@@ -306,10 +306,22 @@ struct SettingsView: View {
                         .labelsHidden()
                     }
                 }
+
+                if appState.selectedLanguage == "multi" && appState.selectedModel.hasPrefix("nova-3") {
+                    // Its own block under the pickers: the chips need the card's full width.
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Languages you speak").foregroundStyle(Color.vlTextPrimary)
+                        LanguageHintChips(selection: $appState.languageHints)
+                        Text("Code-switching guesses the language as you talk. Telling it yours (say English and Hindi) stops Hinglish turning into Telugu or Kannada.")
+                            .vlCaption()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+                }
             }
 
             if let error = modelFetchError {
-                Text(error).font(.system(size: 11)).foregroundStyle(Color.vlError)
+                Text(error).font(.vl(11)).foregroundStyle(Color.vlError)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -318,9 +330,9 @@ struct SettingsView: View {
     private var llmSection: some View {
         VLCard {
             VLCardHeader(title: "AI Polish")
-            Text("Runs on Zibi's servers with DeepSeek. Nothing to set up: no API key or model to choose. Turn on what you want under Corrections.").vlCaption()
+            Text("Runs on Panda's servers with DeepSeek. Nothing to set up: no API key or model to choose. Turn on what you want under Corrections.").vlCaption()
             if !llmConfigured {
-                Text("Sign in to Zibi to use AI Polish.").font(.system(size: 11)).foregroundStyle(Color.vlError)
+                Text("Sign in to Panda to use AI Polish.").font(.vl(11)).foregroundStyle(Color.vlError)
             }
         }
     }
@@ -329,7 +341,7 @@ struct SettingsView: View {
         VLCard {
             VLCardHeader(title: "Features")
             if !llmConfigured {
-                Text("Sign in to Zibi to use these features.").vlCaption()
+                Text("Sign in to Panda to use these features.").vlCaption()
             }
 
             toggleRow("Spelling Correction", isOn: $appState.correctionModeEnabled)
@@ -371,7 +383,7 @@ struct SettingsView: View {
             Text("Prepended to the LLM system prompt on every dictation. Use it to bias output (e.g. \"always formal English\", \"use Markdown lists\", or supply a glossary).").vlCaption()
 
             TextEditor(text: $appState.customSystemPrompt)
-                .font(.system(.body, design: .monospaced))
+                .font(.vlMono(13))
                 .foregroundStyle(Color.vlTextPrimary)
                 .scrollContentBackground(.hidden)
                 .padding(8)
@@ -379,7 +391,7 @@ struct SettingsView: View {
                 .vlControlSurface()
 
             if !llmConfigured {
-                Text("Sign in to Zibi to use custom instructions.").vlCaption()
+                Text("Sign in to Panda to use custom instructions.").vlCaption()
             } else if appState.customSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Empty — no custom instructions applied.").vlCaption()
             }
@@ -481,7 +493,7 @@ struct SettingsView: View {
                     .padding(.horizontal, 8).padding(.vertical, 6)
                     .vlControlSurface()
                 Image(systemName: "arrow.right")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.vl(11, .semibold))
                     .foregroundStyle(Color.vlTextSecondary)
                 TextField("Replacement (optional)", text: $newReplacement)
                     .textFieldStyle(.plain)
@@ -506,7 +518,7 @@ struct SettingsView: View {
         VLCard {
             VLCardHeader(title: "Entries (\(dictionaryEntries.count))")
             if dictionaryEntries.isEmpty {
-                Text("Nothing here yet. Words you add — or spellings Zibi auto-learns when you correct a dictated word — will show up in this list.").vlCaption()
+                Text("Nothing here yet. Words you add — or spellings Panda auto-learns when you correct a dictated word — will show up in this list.").vlCaption()
             } else {
                 ForEach(Array(displayedEntries.enumerated()), id: \.element.key) { index, entry in
                     if index > 0 { VLInlineDivider() }
@@ -618,7 +630,7 @@ struct SettingsView: View {
                 .disabled(!updater.canCheckForUpdates)
             }
             toggleRow("Automatically check for updates", isOn: $updater.automaticChecksEnabled)
-            Text("Zibi — dictate into any text field using ASR").vlCaption()
+            Text("Panda — dictate into any text field using ASR").vlCaption()
         }
     }
 
@@ -693,7 +705,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .aiPolish:      return "LLM cleanup applied after transcription"
         case .corrections:   return "Spelling, grammar, code-mix & translation"
         case .focusWords:    return "Exact spellings & spoken text expansions"
-        case .permissions:   return "System access Zibi needs to work"
+        case .permissions:   return "System access Panda needs to work"
         case .about:         return "Version & software updates"
         }
     }
@@ -712,14 +724,14 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
     /// Icon-chip tint, System Settings-style: one hue per area so pages are
     /// recognizable at a glance. Hues picked to sit comfortably on the
-    /// dark-purple ground.
+    /// graphite ground.
     var chipColor: Color {
         switch self {
-        case .dictation:     return Color(hex: 0xD97706) // honey-amber
+        case .dictation:     return Color(hex: 0x4F9F69) // bamboo
         case .transcription: return Color(hex: 0x3B82F6) // blue
-        case .aiPolish:      return Color(hex: 0xEC4899) // magenta
-        case .corrections:   return Color(hex: 0x10B981) // emerald
-        case .focusWords:    return Color(hex: 0xF59E0B) // amber
+        case .aiPolish:      return Color(hex: 0x8B5CF6) // violet
+        case .corrections:   return Color(hex: 0xEC4899) // magenta
+        case .focusWords:    return Color(hex: 0xF97316) // orange
         case .permissions:   return Color(hex: 0xEF4444) // red
         case .about:         return Color(hex: 0x64748B) // slate
         }
@@ -741,13 +753,13 @@ private struct SidebarRow: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6).fill(section.chipColor)
                     Image(systemName: section.icon)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.vl(11, .semibold))
                         .foregroundStyle(.white)
                 }
                 .frame(width: 22, height: 22)
 
                 Text(section.title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .font(.vl(13, isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? Color.vlOnAccent : Color.vlTextSecondary)
                 Spacer(minLength: 0)
             }
@@ -785,7 +797,7 @@ private struct DictionaryEntryRow: View {
         HStack(spacing: 10) {
             Button(action: onFavorite) {
                 Image(systemName: isFavorite ? "star.fill" : "star")
-                    .font(.system(size: 12))
+                    .font(.vl(12))
                     .foregroundStyle(isFavorite ? Color(hex: 0xF59E0B) : Color.vlTextSecondary.opacity(hovering ? 1 : 0.5))
             }
             .buttonStyle(.plain)
@@ -797,7 +809,7 @@ private struct DictionaryEntryRow: View {
                     .foregroundStyle(isEditing ? Color.vlAccentHover : Color.vlTextPrimary)
                 if entry.value != entry.key {
                     Text("→ \(entry.value)")
-                        .font(.system(size: 11))
+                        .font(.vl(11))
                         .foregroundStyle(Color.vlTextSecondary)
                         .lineLimit(1)
                 }
@@ -807,7 +819,7 @@ private struct DictionaryEntryRow: View {
             if hovering || isEditing {
                 Button(action: onEdit) {
                     Image(systemName: "pencil")
-                        .font(.system(size: 12))
+                        .font(.vl(12))
                         .foregroundStyle(Color.vlTextSecondary)
                 }
                 .buttonStyle(.plain)
@@ -815,7 +827,7 @@ private struct DictionaryEntryRow: View {
 
                 Button(action: onDelete) {
                     Image(systemName: "trash")
-                        .font(.system(size: 12))
+                        .font(.vl(12))
                         .foregroundStyle(Color.vlError.opacity(0.85))
                 }
                 .buttonStyle(.plain)
@@ -837,7 +849,7 @@ private struct PermissionRowView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label).fontWeight(.medium).foregroundStyle(Color.vlTextPrimary)
-                Text(detail).font(.system(size: 11)).foregroundStyle(Color.vlTextSecondary)
+                Text(detail).font(.vl(11)).foregroundStyle(Color.vlTextSecondary)
             }
             Spacer()
             Button("Open Settings") {
@@ -845,5 +857,78 @@ private struct PermissionRowView: View {
             }
             .buttonStyle(VLSecondaryButtonStyle())
         }
+    }
+}
+
+/// Toggles for the languages sent as Deepgram hints with "multi" (`AppState.languageHints`).
+private struct LanguageHintChips: View {
+    @Binding var selection: [String]
+
+    var body: some View {
+        FlowLayout(spacing: 6, lineSpacing: 6) {
+            ForEach(AppState.hintableLanguages, id: \.code) { language in
+                let on = selection.contains(language.code)
+                Button {
+                    if on { selection.removeAll { $0 == language.code } } else { selection.append(language.code) }
+                } label: {
+                    Text(language.name)
+                        .font(.vl(12, on ? .medium : .regular))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .foregroundStyle(on ? Color.vlOnAccent : Color.vlTextSecondary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(on ? Color.vlAccent : Color.vlControlBg))
+                        .overlay(Capsule().strokeBorder(on ? Color.clear : Color.vlControlBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// Lays its children out left to right, wrapping onto the next line when the row is full.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: proposal.width.map { min($0, width) } ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.items {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                                      proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = [Row()]
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = rows[rows.count - 1].items.isEmpty ? size.width : rows[rows.count - 1].width + spacing + size.width
+            if needed > width && !rows[rows.count - 1].items.isEmpty {
+                rows.append(Row())
+            }
+            var row = rows[rows.count - 1]
+            row.width = row.items.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.items.append(index)
+            rows[rows.count - 1] = row
+        }
+        return rows
     }
 }

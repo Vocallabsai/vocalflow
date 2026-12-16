@@ -3,13 +3,14 @@ import Combine
 import CryptoKit
 import Foundation
 
-/// Sends each meeting's AI notes to the signed-in account's `karlo_zibi_notes` table on the
-/// Subspace Hasura (the database Oplo/Karlo uses), so Oplo's MCP can read a day's meeting
-/// notes. The table and its Hasura permissions are set up on the Oplo side.
+/// Sends each meeting's AI notes and transcript to the signed-in account's `karlo_panda_notes`
+/// table on the Subspace Hasura (the database Oplo/Karlo uses), so Oplo's MCP can read a day's
+/// meetings. The table and its Hasura permissions are set up on the Oplo side.
 ///
-/// - Only the title, meeting time and AI notes (Markdown) leave the Mac — never the transcript,
-///   the user's own typed notes or audio.
-/// - Writes only to `karlo_zibi_notes`, only with the user's own login token (Hasura sets
+/// - The title, meeting time, AI notes (Markdown) and the transcript (JSON of who said what and
+///   when, `transcript` jsonb column; see `transcriptJSON`; the user asked for it on 2026-12-16)
+///   leave the Mac — never the user's own typed notes or audio.
+/// - Writes only to `karlo_panda_notes`, only with the user's own login token (Hasura sets
 ///   `user_id` from it). No admin secret, no other Oplo table.
 /// - One row per Zibi note (`id` = the note's id): (re)generating or editing the AI notes
 ///   updates that row; deleting the note in Zibi soft-deletes it (`deleted_at`, like
@@ -20,7 +21,7 @@ import Foundation
 @MainActor
 final class ZibiNotesSync {
     nonisolated static let defaultEndpoint = URL(string: "https://db.subspace.money/v1/graphql")!
-    static let table = "karlo_zibi_notes"
+    static let table = "karlo_panda_notes"
 
     private enum Op: String { case upsert, delete }
 
@@ -31,6 +32,10 @@ final class ZibiNotesSync {
     /// The "Send AI notes to your account" setting. Deletes go out even when it's off.
     private let isEnabled: () -> Bool
     private let loadNote: (UUID) -> Note?
+    /// The note's transcript lines (from NotesStore's database).
+    private let loadTranscript: (UUID) async -> [TranscriptSegment]
+    /// The name in Settings → Profile: who "Me" is when Google Meet didn't say.
+    private let myName: () -> String
     private let debounce: TimeInterval
 
     private var flushing = false
@@ -46,7 +51,9 @@ final class ZibiNotesSync {
 
     init(account: AccountManager, endpoint: URL = ZibiNotesSync.defaultEndpoint, session: URLSession = .shared,
          defaults: UserDefaults = .standard, debounce: TimeInterval = 3,
-         isEnabled: @escaping () -> Bool, loadNote: @escaping (UUID) -> Note?) {
+         isEnabled: @escaping () -> Bool, loadNote: @escaping (UUID) -> Note?,
+         loadTranscript: @escaping (UUID) async -> [TranscriptSegment] = { _ in [] },
+         myName: @escaping () -> String = { "" }) {
         self.account = account
         self.endpoint = endpoint
         self.session = session
@@ -54,6 +61,8 @@ final class ZibiNotesSync {
         self.debounce = debounce
         self.isEnabled = isEnabled
         self.loadNote = loadNote
+        self.loadTranscript = loadTranscript
+        self.myName = myName
 
         adopt(account.session)
         account.$session
@@ -76,9 +85,10 @@ final class ZibiNotesSync {
     // MARK: - Events from NotesStore
 
     /// A note was saved. Queues an upload when its AI notes (or title / times) changed since the
-    /// last one that went out.
+    /// last one that went out. A finished recording goes up even without AI notes, for its
+    /// transcript (the transcript is complete by the time the recording's end is saved).
     func noteSaved(_ note: Note) {
-        guard isEnabled(), Self.hasAINotes(note) else { return }
+        guard isEnabled(), Self.hasAINotes(note) || note.endedAt != nil else { return }
         guard pending[note.id] != nil || fingerprints[note.id] != Self.fingerprint(note) else { return }
         setPending(note.id, .upsert)
         scheduleFlush()
@@ -109,12 +119,19 @@ final class ZibiNotesSync {
                 switch op {
                 case .upsert:
                     guard isEnabled() else { continue }
-                    guard let note = loadNote(id), Self.hasAINotes(note) else {
+                    let note = loadNote(id)
+                    var transcript: [String: Any]?
+                    if let note {
+                        transcript = Self.transcriptJSON(await loadTranscript(id),
+                                                         me: note.selfName ?? myName(),
+                                                         participants: note.participants ?? [])
+                    }
+                    guard let note, Self.hasAINotes(note) || transcript != nil else {
                         // Gone or emptied meanwhile: remove what was sent, if anything.
                         setPending(id, fingerprints[id] != nil ? .delete : nil)
                         continue
                     }
-                    try await upsert(note)
+                    try await upsert(note, transcript: transcript)
                     setFingerprint(id, Self.fingerprint(note))
                     setPending(id, nil)
                 case .delete:
@@ -142,20 +159,20 @@ final class ZibiNotesSync {
         }
     }
 
-    private func upsert(_ note: Note) async throws {
+    private func upsert(_ note: Note, transcript: [String: Any]?) async throws {
         let data = try await gql("""
-            mutation UpsertZibiNote($object: karlo_zibi_notes_insert_input!) {
-              insert_karlo_zibi_notes_one(
+            mutation UpsertZibiNote($object: karlo_panda_notes_insert_input!) {
+              insert_karlo_panda_notes_one(
                 object: $object,
                 on_conflict: {
-                  constraint: karlo_zibi_notes_pkey,
-                  update_columns: [title, body_md, body_text, meeting_started_at, meeting_ended_at, duration_seconds, deleted_at, updated_at]
+                  constraint: karlo_panda_notes_pkey,
+                  update_columns: [title, body_md, body_text, transcript, meeting_started_at, meeting_ended_at, duration_seconds, deleted_at, updated_at]
                 }
               ) { id }
             }
-            """, ["object": Self.row(for: note, now: Date())])
+            """, ["object": Self.row(for: note, transcript: transcript, now: Date())])
         // null: the row exists but isn't this account's (Hasura's check refused it).
-        guard (data["insert_karlo_zibi_notes_one"] as? [String: Any])?["id"] != nil else {
+        guard (data["insert_karlo_panda_notes_one"] as? [String: Any])?["id"] != nil else {
             throw GraphQLRequestError(message: "The note wasn't saved")
         }
     }
@@ -164,7 +181,7 @@ final class ZibiNotesSync {
         let now = Self.timestamp(Date())
         _ = try await gql("""
             mutation SoftDeleteZibiNote($id: uuid!, $now: timestamptz!) {
-              update_karlo_zibi_notes(where: {id: {_eq: $id}}, _set: {deleted_at: $now, updated_at: $now}) { affected_rows }
+              update_karlo_panda_notes(where: {id: {_eq: $id}}, _set: {deleted_at: $now, updated_at: $now}) { affected_rows }
             }
             """, ["id": id.uuidString.lowercased(), "now": now])
     }
@@ -191,7 +208,7 @@ final class ZibiNotesSync {
     // MARK: - The row (internal for tests)
 
     /// The columns Zibi writes. `user_id`, `created_at` and `source` come from Hasura / defaults.
-    static func row(for note: Note, now: Date) -> [String: Any] {
+    static func row(for note: Note, transcript: [String: Any]? = nil, now: Date) -> [String: Any] {
         let markdown = (note.enhancedNotes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let title = note.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let started = note.startedAt ?? note.createdAt
@@ -200,6 +217,7 @@ final class ZibiNotesSync {
             "title": title,
             "body_md": markdown,
             "body_text": plainText(title: title, markdown: markdown),
+            "transcript": transcript ?? NSNull(),
             "meeting_started_at": timestamp(started),
             "meeting_ended_at": note.endedAt.map(timestamp) ?? NSNull(),
             "duration_seconds": NSNull(),
@@ -226,6 +244,83 @@ final class ZibiNotesSync {
             if !line.isEmpty { lines.append(line) }
         }
         return lines.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// The most transcript JSON one row carries, in bytes (about five hours of talk). The column's
+    /// own check allows 1,000,000. Longer meetings are cut (the mentor asked for truncation).
+    static let transcriptByteLimit = 500_000
+
+    /// The transcript as the `transcript` column's JSON, or nil when nothing was said:
+    ///
+    ///     {"version": 1,
+    ///      "speakers": ["Sneha", "Riya"],               // who spoke, in order of their first turn
+    ///      "participants": ["Sneha", "Riya", "Amit"],   // Google Meet's list with the user; else []
+    ///      "turns": [{"at": "00:05", "speaker": "Sneha", "text": "…"}, …],
+    ///      "truncated": false}
+    ///
+    /// One turn per run of the same speaker (`NoteEnhancer.turns`), `at` from the recording's
+    /// start. The user's own lines say `me` (their name in the Meet call, else their profile name)
+    /// or "Me"; everyone else has Meet's names where the extension gave them, else "Speaker 2" or
+    /// "Them". When the JSON would pass `limit` bytes, the turn that doesn't fit is cut and later
+    /// ones are left out, and `truncated` is true.
+    static func transcriptJSON(_ segments: [TranscriptSegment], me: String = "", participants: [String] = [],
+                               limit: Int = transcriptByteLimit) -> [String: Any]? {
+        let myName = SpeakerNamer.clean(me)
+        let turns = NoteEnhancer.turns(from: segments).map { turn -> (speaker: String, at: String, text: String) in
+            let speaker = turn.speaker == .me && turn.name.isEmpty && !myName.isEmpty ? myName : turn.label
+            return (speaker, NoteEnhancer.timestamp(ms: turn.startMs), turn.text)
+        }
+        guard !turns.isEmpty else { return nil }
+
+        var people: [String] = []
+        if !participants.isEmpty {
+            for name in [myName] + participants.map(SpeakerNamer.clean)
+            where !name.isEmpty && !people.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+                people.append(name)
+            }
+        }
+        func ordered(_ names: [String]) -> [String] {
+            var seen: [String] = []
+            for name in names where !seen.contains(name) { seen.append(name) }
+            return seen
+        }
+        func bytes(_ object: Any) -> Int {
+            (try? JSONSerialization.data(withJSONObject: object))?.count ?? 0
+        }
+        func item(_ turn: (speaker: String, at: String, text: String), text: String? = nil) -> [String: Any] {
+            ["at": turn.at, "speaker": turn.speaker, "text": text ?? turn.text]
+        }
+
+        // Room for the turns: the limit minus everything else (with every speaker, an upper bound).
+        var room = limit - bytes(["version": 1, "speakers": ordered(turns.map(\.speaker)),
+                                  "participants": people, "turns": [], "truncated": true] as [String: Any])
+        var kept: [[String: Any]] = []
+        var spoke: [String] = []
+        var truncated = false
+        for turn in turns {
+            let cost = bytes(item(turn)) + 1 // + the comma between turns
+            if cost <= room {
+                room -= cost
+                kept.append(item(turn))
+                spoke.append(turn.speaker)
+                continue
+            }
+            truncated = true
+            // Keep as much of this turn's text as fits (longest prefix, found by halving).
+            var low = 0, high = turn.text.count
+            while low < high {
+                let mid = (low + high + 1) / 2
+                if bytes(item(turn, text: String(turn.text.prefix(mid)) + "…")) + 1 <= room { low = mid } else { high = mid - 1 }
+            }
+            if low > 0 {
+                kept.append(item(turn, text: String(turn.text.prefix(low)) + "…"))
+                spoke.append(turn.speaker)
+            }
+            break
+        }
+        guard !kept.isEmpty else { return nil }
+        return ["version": 1, "speakers": ordered(spoke), "participants": people,
+                "turns": kept, "truncated": truncated]
     }
 
     static func timestamp(_ date: Date) -> String {

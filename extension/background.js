@@ -1,0 +1,146 @@
+// Panda for Google Meet: the background service worker. It keeps one WebSocket to the Panda app on
+// this Mac and forwards what the Meet tab reports. The socket lives here, not in the Meet page:
+// Chrome asks before a website talks to localhost, but an extension's own pages and workers may.
+//
+// Chrome stops an idle service worker after 30 s. While Panda is connected a ping every 20 s keeps
+// it running (Chrome 116+); if it does stop, the Meet tab's next message starts it again and it
+// reconnects. Messages wait in a short queue while Panda isn't running.
+
+/** Must match `MeetExtensionBridge.defaultPort` in the Panda app. */
+export const ZIBI_PORT = 47823;
+const ZIBI_URL = `ws://127.0.0.1:${ZIBI_PORT}`;
+const VERSION = chrome.runtime.getManifest().version;
+const MAX_QUEUE = 500;
+const RETRY_MS = [1000, 2000, 5000, 10000, 20000];
+
+let socket = null;
+let link = 'offline'; // 'connecting' | 'connected' | 'offline'
+let recording = false;
+let retries = 0;
+let retryTimer = null;
+let pingTimer = null;
+let queue = [];
+const meetPorts = new Set();
+// The latest meeting and roster, re-sent whenever the socket (re)opens.
+let meeting = null;
+let roster = null;
+const stats = { speakingEvents: 0, captionLines: 0, lastSpeaker: null, lastSpeakerAt: null };
+
+function connect() {
+  if (socket || retryTimer) return;
+  link = 'connecting';
+  let ws;
+  try {
+    ws = new WebSocket(ZIBI_URL);
+  } catch {
+    return scheduleRetry();
+  }
+  socket = ws;
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'hello', v: 1, version: VERSION }));
+    pingTimer = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send('{"type":"ping"}'), 20_000);
+  };
+  ws.onmessage = (event) => {
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (message.type === 'welcome') {
+      link = 'connected';
+      retries = 0;
+      recording = Boolean(message.recording);
+      if (meeting) ws.send(JSON.stringify(meeting));
+      if (roster) ws.send(JSON.stringify(roster));
+      for (const queued of queue) ws.send(JSON.stringify(queued));
+      queue = [];
+    } else if (message.type === 'status') {
+      recording = Boolean(message.recording);
+    }
+  };
+  ws.onclose = () => {
+    clearInterval(pingTimer);
+    pingTimer = null;
+    if (socket === ws) socket = null;
+    link = 'offline';
+    recording = false;
+    // Keep trying only while a Meet tab needs Panda.
+    if (meetPorts.size > 0) scheduleRetry();
+  };
+  ws.onerror = () => {}; // onclose follows
+}
+
+function scheduleRetry() {
+  if (retryTimer) return;
+  link = 'offline';
+  const wait = RETRY_MS[Math.min(retries, RETRY_MS.length - 1)];
+  retries += 1;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    connect();
+  }, wait);
+}
+
+function forward(message) {
+  if (socket && link === 'connected' && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(message));
+    return;
+  }
+  // The meeting and roster go first on reconnect anyway; queue the rest.
+  if (message.type === 'speaking' || message.type === 'caption') {
+    queue.push(message);
+    if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
+  }
+  connect();
+}
+
+function fromMeet(message) {
+  if (!message || typeof message.type !== 'string') return;
+  switch (message.type) {
+    case 'meeting':
+      meeting = message;
+      if (message.state === 'left') roster = null;
+      break;
+    case 'roster':
+      roster = message;
+      break;
+    case 'speaking':
+      if (message.on) {
+        stats.speakingEvents += 1;
+        stats.lastSpeaker = message.name || null;
+        stats.lastSpeakerAt = message.at;
+      }
+      break;
+    case 'caption':
+      stats.captionLines += 1;
+      break;
+    default:
+      return;
+  }
+  forward(message);
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'meet') return;
+  meetPorts.add(port);
+  connect();
+  port.onMessage.addListener(fromMeet);
+  port.onDisconnect.addListener(() => meetPorts.delete(port));
+});
+
+// The popup's questions.
+chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+  if (message?.type === 'status') {
+    if (!socket) connect();
+    reply({
+      version: VERSION,
+      link,
+      recording,
+      meeting: meeting && meeting.state === 'joined'
+        ? { code: meeting.code || null, title: meeting.title || null,
+            self: roster?.self?.name || null,
+            people: (roster?.people || []).map((p) => p.name).filter((n) => n && n !== roster?.self?.name) }
+        : null,
+      stats: { ...stats },
+      queued: queue.length,
+    });
+  }
+  return false;
+});

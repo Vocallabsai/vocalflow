@@ -102,7 +102,7 @@ enum NotesChat {
         let todayFormatter = DateFormatter()
         todayFormatter.dateFormat = "EEEE d MMMM yyyy"
         let system = """
-        You are Zibi's assistant. You answer questions using the user's meeting notes below.
+        You are Panda's assistant. You answer questions using the user's meeting notes below.
         - Use only these notes. If the answer isn't in them, say you couldn't find it in their notes.
         - Say which meeting (title and date) information comes from.
         - Be concise. Use Markdown bullets and short headings when helpful.
@@ -144,7 +144,7 @@ final class NotesChatStore: ObservableObject {
 
         guard appState.isLLMConfigured else {
             messages.append(ChatMessage(role: .assistant,
-                                        text: "Sign in to Zibi to chat with your notes.",
+                                        text: "Sign in to Panda to chat with your notes.",
                                         isError: true))
             return
         }
