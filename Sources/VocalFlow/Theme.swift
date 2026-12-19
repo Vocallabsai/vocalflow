@@ -56,6 +56,9 @@ enum VLPage {
     static let width: CGFloat = 820
     /// A note's text, a little narrower for reading.
     static let readingWidth: CGFloat = 760
+    /// Every main-window page's title (Home's "Coming up", Chat, My notes, folders, settings pages),
+    /// so they all start the same size (the user asked, 2026-12-19).
+    static let titleSize: CGFloat = 28
 }
 
 // MARK: - Type

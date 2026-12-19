@@ -1,7 +1,7 @@
 'use strict';
 // Panda for Google Meet: the toolbar popup. Shows whether Panda and the Meet tab are talking, and
-// "Copy report" copies what the extension can see on the Meet page (names and counts, never
-// caption text), for fixing it when Meet changes.
+// "Copy report" copies what the extension can see on the Meet page (names and counts), for
+// fixing it when Meet changes.
 
 function row(id, state, detail) {
   const el = document.getElementById(id);
@@ -56,11 +56,6 @@ async function refresh() {
   row('speaking', stats?.speakingEvents ? 'ok' : inCall ? 'warn' : '', stats?.speakingEvents
     ? now || `${stats.lastSpeaker || 'Someone'}, ${ago(stats.lastSpeakerAt)}`
     : inCall ? 'Waiting for someone to talk' : '—');
-
-  const captionsOn = Boolean(page?.captions);
-  row('captions', captionsOn ? 'ok' : '', captionsOn
-    ? `On · ${stats?.captionLines || 0} lines read`
-    : 'Off (optional: press c in Meet for even better names)');
 
   let hint = '';
   if (!linked) hint = 'Panda listens only on this Mac (127.0.0.1). Start the Panda app and this turns green.';

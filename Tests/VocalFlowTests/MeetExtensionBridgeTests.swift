@@ -116,13 +116,14 @@ final class MeetExtensionBridgeTests: XCTestCase {
         XCTAssertEqual(t.speakingSpans(from: 1000, to: 1010, now: 1005), [])
     }
 
-    func testCaptionsAreKeptWithTheirTimes() {
+    /// Names come from speaker timing only (the mentor's rule, 2026-12-19). Extension 0.1.2 and
+    /// older still send Meet's captions: they're accepted, so the link stays healthy, but dropped.
+    func testCaptionsFromOldExtensionsAreDropped() {
         var t = MeetTimeline()
-        apply(&t, #"{"type":"roster","at":1000000,"self":{"id":"me","name":"Sneha"},"people":[]}"#)
+        apply(&t, #"{"type":"roster","at":1000000,"self":{"id":"me","name":"Sneha"},"people":[{"id":"p2","name":"Riya"},{"id":"p3","name":"Aman"}]}"#)
         apply(&t, #"{"type":"caption","at":1003000,"name":"Riya","text":"Friday works.","start":1001000,"end":1003000}"#)
-        apply(&t, #"{"type":"caption","at":1004000,"name":"Sneha","text":"Great.","start":1003500,"end":1004000}"#)
-        XCTAssertEqual(t.captions(from: 1000, to: 1010),
-                       [SpeakerNamer.Caption(name: "Riya", text: "Friday works.", start: 1001, end: 1003)])
+        XCTAssertEqual(t.speakingSpans(from: 1000, to: 1010, now: 1005), [])
+        XCTAssertEqual(t.remoteNames(from: 1000, to: 1010), ["Aman", "Riya"])
     }
 
     func testOldHistoryIsForgotten() {

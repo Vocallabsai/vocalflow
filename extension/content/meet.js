@@ -4,13 +4,14 @@
 //   meeting  — joined / left, with the meeting code and title
 //   roster   — you and everyone else, by Meet's participant id
 //   speaking — when Meet shows someone else talking, and when they stop
-//   caption  — Meet's captions with the speaker's name, if you have captions on
+// Only speaker timing: it never reads what anyone says (no audio, no captions). Panda's own
+// transcript is the only one; the app lines these times up with it (the mentor's rule, 2026-12-19).
 // Message formats: extension/README.md.
 
 (() => {
   const tracker = new PandaCore.SpeakingTracker();
-  const captions = new PandaCore.CaptionCommitter();
-  const stats = { speakingEvents: 0, captionLines: 0, lastSpeaker: null, lastSpeakerAt: null };
+  const presence = new PandaCore.CallPresence();
+  const stats = { speakingEvents: 0, lastSpeaker: null, lastSpeakerAt: null };
   let people = new Map();
   let me = '';
   let joined = false;
@@ -66,13 +67,16 @@
   }
 
   function checkCall() {
-    const inCall = PandaDom.inCall();
-    if (inCall && !joined) {
+    const change = presence.update({
+      onCallPage: Boolean(PandaCore.meetingCode(location.pathname)),
+      tilesShown: PandaDom.inCall(),
+    }, Date.now());
+    if (change === 'joined') {
       joined = true;
       me = PandaDom.selfName();
       refreshPeople();
       announce();
-    } else if (!inCall && joined) {
+    } else if (change === 'left') {
       leave();
     }
   }
@@ -81,7 +85,6 @@
     if (!joined) return;
     const now = Date.now();
     for (const event of tracker.stopAll(now)) send({ type: 'speaking', ...event });
-    for (const line of captions.flush()) send({ type: 'caption', at: now, ...line });
     send({ type: 'meeting', state: 'left', at: now });
     joined = false;
   }
@@ -93,6 +96,8 @@
   }
 
   function sendRoster() {
+    // While the tiles are briefly gone (screen sharing, a layout change), keep the last list.
+    if (presence.unsure) return;
     refreshPeople();
     const self = [...people.entries()].find(([, p]) => p.self);
     const roster = {
@@ -118,18 +123,6 @@
     }
   }
 
-  function readCaptions() {
-    const region = PandaDom.captionRegion();
-    const blocks = region
-      ? PandaDom.captionBlocks(region.el).filter((b) => !PandaCore.isSelfLabel(b.name) && PandaCore.cleanName(b.name) !== me)
-      : [];
-    const now = Date.now();
-    for (const line of captions.update(blocks, now)) {
-      send({ type: 'caption', at: now, ...line });
-      stats.captionLines += 1;
-    }
-  }
-
   function every(ms, task, onlyInCall = true) {
     timers.push(setInterval(() => {
       if (onlyInCall && !joined) return;
@@ -145,10 +138,12 @@
   every(1000, checkCall, false);
   every(2000, sendRoster);
   every(150, tickSpeaking);
-  every(400, readCaptions);
-  window.addEventListener('pagehide', leave);
+  window.addEventListener('pagehide', () => {
+    presence.leave();
+    leave();
+  });
 
-  // The popup asks what this page offers ("Copy report"): names and counts, no caption text.
+  // The popup asks what this page offers ("Copy report"): names and counts.
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     if (message?.type !== 'report') return false;
     reply({ ...PandaDom.report(me, people), joined, stats: { ...stats }, speakingNow: tracker.speakingNow });

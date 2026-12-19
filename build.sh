@@ -29,6 +29,8 @@ cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
 cp -R "Resources/en.lproj" "${RESOURCES_DIR}/en.lproj"
 # Bundled typefaces (Space Grotesk, IBM Plex Mono; SIL OFL), loaded via ATSApplicationFontsPath.
 cp -R "Resources/Fonts" "${RESOURCES_DIR}/Fonts"
+# The landing page's photos (CC0 / public domain, sources in Resources/Landing/CREDITS.txt).
+cp -R "Resources/Landing" "${RESOURCES_DIR}/Landing"
 # Embed Sparkle.framework so the app can launch (the executable finds it via the
 # @executable_path/../Frameworks rpath baked in at link time). --deep ad-hoc
 # signs the nested helpers too — fine for the local dev loop.

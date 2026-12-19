@@ -74,20 +74,23 @@ final class SystemAudioCapture {
         }
         aggregateID = newAggregate
 
-        // 3. Read the tap's native format and build a converter to Deepgram's format.
+        // 3. Read the tap's sample layout and the rate the aggregate delivers it at, and build a
+        //    converter to Deepgram's format.
         var asbd = AudioStreamBasicDescription()
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         var address = AudioObjectPropertyAddress(mSelector: kAudioTapPropertyFormat,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
         let formatStatus = AudioObjectGetPropertyData(tapID, &address, 0, nil, &size, &asbd)
-        guard formatStatus == noErr, let sourceFormat = AVAudioFormat(streamDescription: &asbd),
+        let deviceRate = Self.nominalSampleRate(of: newAggregate)
+        var ioDescription = Self.ioFormat(tap: asbd, deviceRate: deviceRate)
+        guard formatStatus == noErr, let sourceFormat = AVAudioFormat(streamDescription: &ioDescription),
               let converter = AVAudioConverter(from: sourceFormat, to: targetFormat) else {
             stop()
             throw SystemAudioCaptureError.formatUnavailable
         }
         converter.downmix = true
-        sacLogger.info("System audio tap format: \(sourceFormat.sampleRate) Hz, \(sourceFormat.channelCount) ch")
+        sacLogger.notice("System audio: the tap reports \(asbd.mSampleRate) Hz, the capture device runs at \(deviceRate) Hz; converting from \(sourceFormat.sampleRate) Hz, \(sourceFormat.channelCount) ch")
 
         // 4. Convert each IO cycle's input and hand it on.
         let target = targetFormat
@@ -141,6 +144,28 @@ final class SystemAudioCapture {
     deinit { stop() }
 
     // MARK: - Helpers
+
+    /// The layout of the samples the IO proc receives: the tap's, at the rate the aggregate device
+    /// actually runs at. The tap reports its own rate (48 kHz), but the aggregate delivers the tap
+    /// at its clock, the output device's (a MacBook Air's speakers run at 44.1 kHz). Taking the tap's
+    /// rate made 44.1 kHz audio count as 48 kHz: the other side reached Deepgram ~9% fast and pitched
+    /// up, so lines went missing or came out garbled, and their times drifted away from the mic's
+    /// (seen in a real call on 2026-12-19).
+    static func ioFormat(tap: AudioStreamBasicDescription, deviceRate: Double) -> AudioStreamBasicDescription {
+        var format = tap
+        if deviceRate > 0 { format.mSampleRate = deviceRate }
+        return format
+    }
+
+    private static func nominalSampleRate(of device: AudioObjectID) -> Double {
+        var rate = Float64(0)
+        var size = UInt32(MemoryLayout<Float64>.size)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        let status = AudioObjectGetPropertyData(device, &address, 0, nil, &size, &rate)
+        return status == noErr ? rate : 0
+    }
 
     private func check(_ status: OSStatus, _ step: String) throws {
         guard status == noErr else {

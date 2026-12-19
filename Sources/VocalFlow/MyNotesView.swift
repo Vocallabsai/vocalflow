@@ -103,7 +103,7 @@ struct MyNotesPage: View {
             .padding(.bottom, 6)
 
             Text("My notes")
-                .vlHeading(40)
+                .vlHeading(VLPage.titleSize)
                 .foregroundStyle(Color.vlTextPrimary)
             Text("All your meeting notes, in one place.")
                 .font(.vl(14))

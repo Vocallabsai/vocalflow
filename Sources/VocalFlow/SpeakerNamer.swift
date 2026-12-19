@@ -5,9 +5,10 @@ import Foundation
 /// Two independent signals, neither enough alone:
 /// - **Voices** — Deepgram's diarization on the system-audio stream groups lines by voice
 ///   ("Speaker 1", "Speaker 2"), but doesn't know names.
-/// - **Meet** — the Zibi browser extension reports when Meet shows each participant speaking
-///   (and, if captions are on, Meet's caption text with the speaker's name), but that indicator
-///   flickers, lags the audio, and lights up for "mm-hm"s while someone else talks.
+/// - **Meet** — the Zibi browser extension reports when Meet shows each participant speaking, but
+///   that indicator flickers, lags the audio, and lights up for "mm-hm"s while someone else talks.
+///   Timing is all it sends: it never reads what anyone says (no audio, no captions), so Panda's
+///   own transcript is the only one (the mentor's rule, 2026-12-19).
 ///
 /// So a voice gets the name Meet showed most while that voice was talking, over the whole meeting:
 /// one wrong moment doesn't rename a line. Meet's lag is measured instead of assumed. A line keeps
@@ -31,14 +32,6 @@ enum SpeakerNamer {
         let end: TimeInterval
     }
 
-    /// A line of Meet's own captions, attributed by Meet.
-    struct Caption: Equatable {
-        let name: String
-        let text: String
-        let start: TimeInterval
-        let end: TimeInterval
-    }
-
     /// How far Meet's indicator may run behind (or ahead of) the audio; searched in 0.1 s steps.
     static let lagRange: ClosedRange<Double> = -1.5...1.5
     /// A voice needs about this many seconds of matching evidence before it's named.
@@ -48,8 +41,7 @@ enum SpeakerNamer {
 
     /// Names for the lines it can name, by line id. Lines left out keep their "Speaker N" label.
     /// `remoteNames`: everyone Meet listed on the other side during the recording (not the user).
-    static func names(for lines: [Line], spans: [Span], captions: [Caption],
-                      remoteNames: [String]) -> [UUID: String] {
+    static func names(for lines: [Line], spans: [Span], remoteNames: [String]) -> [UUID: String] {
         guard !lines.isEmpty else { return [:] }
         // A one-to-one call: whoever is on the other side said every line from there.
         let others = Set(remoteNames.map(clean).filter { !$0.isEmpty })
@@ -60,7 +52,7 @@ enum SpeakerNamer {
         let lag = estimateLag(lines: lines, spans: spans)
         let shifted = spans.map { Span(name: clean($0.name), start: $0.start - lag, end: $0.end - lag) }
             .filter { !$0.name.isEmpty }
-        let evidence = lines.map { lineEvidence($0, spans: shifted, captions: captions) }
+        let evidence = lines.map { lineEvidence($0, spans: shifted) }
 
         // Add up each voice's evidence over the whole meeting.
         var byVoice: [String: [String: Double]] = [:]
@@ -102,8 +94,8 @@ enum SpeakerNamer {
     // MARK: - Evidence
 
     /// Name → how strongly this line points at them: the share of the line Meet showed them
-    /// speaking (0…1), plus up to 1.5 when a caption from them repeats the line's words.
-    static func lineEvidence(_ line: Line, spans: [Span], captions: [Caption]) -> [String: Double] {
+    /// speaking (0…1).
+    static func lineEvidence(_ line: Line, spans: [Span]) -> [String: Double] {
         var scores: [String: Double] = [:]
         let duration = max(0.3, line.end - line.start)
         for span in spans {
@@ -111,17 +103,6 @@ enum SpeakerNamer {
             if shared > 0 { scores[span.name, default: 0] += shared / duration }
         }
         for (name, score) in scores { scores[name] = min(1, score) }
-
-        let words = Set(normalizedWords(line.text))
-        if !words.isEmpty {
-            for caption in captions where caption.end >= line.start - 2 && caption.start <= line.end + 4 {
-                let name = clean(caption.name)
-                guard !name.isEmpty else { continue }
-                let heard = Set(normalizedWords(caption.text))
-                let ratio = Double(words.intersection(heard).count) / Double(words.count)
-                if ratio >= 0.4 { scores[name] = max(scores[name] ?? 0, 0) + 1.5 * ratio }
-            }
-        }
         return scores
     }
 
@@ -232,10 +213,4 @@ enum SpeakerNamer {
         return name
     }
 
-    /// Lowercased words without accents or punctuation, for comparing a line with a caption.
-    static func normalizedWords(_ text: String) -> [String] {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { $0.count >= 2 }
-    }
 }
