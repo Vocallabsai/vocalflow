@@ -57,12 +57,33 @@ async function refresh() {
     ? now || `${stats.lastSpeaker || 'Someone'}, ${ago(stats.lastSpeakerAt)}`
     : inCall ? 'Waiting for someone to talk' : '—');
 
+  // Start / Stop notes in Panda, only on the user's click.
+  const notes = document.getElementById('notes');
+  notes.hidden = !linked;
+  if (!busy) {
+    notes.disabled = false;
+    notes.textContent = status?.recording ? 'Stop notes' : 'Start notes';
+    notes.dataset.action = status?.recording ? 'stop' : 'start';
+  }
+
   let hint = '';
   if (!linked) hint = 'Panda listens only on this Mac (127.0.0.1). Start the Panda app and this turns green.';
   else if (inCall && !status.recording) hint = 'Names go into the transcript while Panda records the meeting.';
   document.getElementById('hint').textContent = hint;
   return { status, page };
 }
+
+let busy = false;
+document.getElementById('notes').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  busy = true;
+  button.disabled = true;
+  button.textContent = button.dataset.action === 'stop' ? 'Stopping…' : 'Starting…';
+  const answer = await chrome.runtime.sendMessage({ type: 'command', action: button.dataset.action }).catch(() => null);
+  if (!answer?.ok) document.getElementById('hint').textContent = 'Panda isn\u2019t connected. Open Panda on this Mac.';
+  // Panda says when it starts or stops recording; the next refresh shows it.
+  setTimeout(() => { busy = false; refresh(); }, 1500);
+});
 
 document.getElementById('report').addEventListener('click', async () => {
   const { status, page } = await refresh();

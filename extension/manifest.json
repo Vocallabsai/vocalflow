@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Panda for Google Meet",
   "short_name": "Panda",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Tells the Panda Mac app who is speaking in Google Meet, so meeting transcripts show real names. Talks only to Panda on this Mac.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtK4X6TABH6aFipY/V07OTIVw8U4SdOsdvwg8DQtZFPmg58ko2sMbMNq3MCaOSkgfIyJoL8JSmoVUrjbWpOn1dl6C6mSr1dzoMtPAkSkI5e76EffW+l3nJwGsrnrqlZcTKc41ZkK2XhbfTnHnisPASXkW51r1Zely+ESbdBGmTb6VsCOIxo0QWia0XW+fGsLkqosfEh2cmlpBHw5SU0hBCZXwYWJYAG9qdnHYhb3SH7WpKeHEu/T1n06l4N66wH3ExBbrPd/ruOs3w0B4VwotihTf1QhKydFBwu48MMFRuyKSAv9mlDPGGxFRvBnMEEMRoiuqm28nUQPqN51R0vxlzwIDAQAB",
