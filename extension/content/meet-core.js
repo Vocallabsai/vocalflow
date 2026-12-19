@@ -110,26 +110,38 @@ const PandaCore = (() => {
    * Whether the user is in a call, steadied. Meet's participant tiles drop out of the page for a few
    * seconds at a time (sharing a screen, switching layouts, a hidden tab), and a real call on
    * 2026-12-19 was reported as left and rejoined every few seconds. So a call starts when tiles show
-   * on a meeting page, and ends when the page leaves the meeting or after `grace` ms without tiles.
+   * on a meeting page, and ends when the page leaves the meeting or after `grace` ms without tiles
+   * while the tab is in view. A hidden tab (the user watching Panda's window instead) has no tiles
+   * at all, since Chrome stops drawing them, and that isn't leaving: 0.1.4 ended calls that way
+   * and the people in them lost their names.
    */
   class CallPresence {
     constructor({ grace = 15000 } = {}) {
       this.grace = grace;
       this.inCall = false;
       this.missingSince = null;
+      /** Tiles are missing right now, though the call isn't over: keep the last list of people. */
+      this.unsure = false;
     }
 
-    /** onCallPage: the URL is a meeting's; tilesShown: someone's tile is on the page.
-     *  Returns 'joined', 'left' or null (no change). */
-    update({ onCallPage, tilesShown }, now) {
+    /** onCallPage: the URL is a meeting's; tilesShown: someone's tile is on the page;
+     *  hidden: the tab is out of view. Returns 'joined', 'left' or null (no change). */
+    update({ onCallPage, tilesShown, hidden = false }, now) {
       if (!this.inCall) {
         if (!onCallPage || !tilesShown) return null;
         this.inCall = true;
         this.missingSince = null;
+        this.unsure = false;
         return 'joined';
       }
       if (!onCallPage) return this.leave();
       if (tilesShown) {
+        this.missingSince = null;
+        this.unsure = false;
+        return null;
+      }
+      this.unsure = true;
+      if (hidden) {
         this.missingSince = null;
         return null;
       }
@@ -137,15 +149,11 @@ const PandaCore = (() => {
       return now - this.missingSince >= this.grace ? this.leave() : null;
     }
 
-    /** Tiles are missing right now, though the call isn't over yet. */
-    get unsure() {
-      return this.inCall && this.missingSince !== null;
-    }
-
     leave() {
       const was = this.inCall;
       this.inCall = false;
       this.missingSince = null;
+      this.unsure = false;
       return was ? 'left' : null;
     }
   }

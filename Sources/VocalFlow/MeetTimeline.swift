@@ -46,6 +46,10 @@ struct MeetTimeline {
                 if let title = message["title"] as? String, !title.isEmpty { meetingTitle = title }
             } else {
                 closeAll(at: at)
+                // Everyone still listed was there until now.
+                for name in people.values {
+                    if let seen = listed[name] { listed[name] = (seen.first, max(seen.last, at)) }
+                }
                 people = [:]
             }
             inMeeting = joined
@@ -96,9 +100,15 @@ struct MeetTimeline {
             .map { SpeakerNamer.Span(name: $0.name, start: $0.start, end: $0.end) }
     }
 
-    /// Everyone on the other side Meet listed between `from` and `to`.
+    /// Everyone on the other side Meet listed between `from` and `to`. Whoever is on the latest list
+    /// of a call that's still on counts as there until now: the extension stops sending lists while
+    /// the Meet tab is hidden (Chrome stops drawing Meet's tiles), and a recording watched from
+    /// Panda's window got no names on 2026-12-19 because the last list predated it.
     func remoteNames(from: TimeInterval, to: TimeInterval) -> [String] {
-        listed.filter { $0.value.last >= from - 10 && $0.value.first <= to }.map(\.key).sorted()
+        let present = inMeeting ? Set(people.values) : []
+        return listed
+            .filter { ($0.value.last >= from - 10 || present.contains($0.key)) && $0.value.first <= to }
+            .map(\.key).sorted()
     }
 
     /// Forgets what's older than `cutoff`, so a long-running app doesn't grow without bound.

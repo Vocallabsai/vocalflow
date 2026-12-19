@@ -52,6 +52,8 @@ final class MeetingRecorder: ObservableObject {
     private var meArrivals: [UUID: Date] = [:]
     private static let echoHoldSeconds: TimeInterval = 6
     private var echoLinesRemoved = 0
+    /// Lines of the user's that held some of the other side's words, cut out.
+    private var echoLinesTrimmed = 0
     private var flushTimer: Timer?
     /// This recording's place in today's streaming time (`UsageMeter`).
     private var usageToken: UUID?
@@ -112,6 +114,7 @@ final class MeetingRecorder: ObservableObject {
         unsavedSegments = []
         meArrivals = [:]
         echoLinesRemoved = 0
+        echoLinesTrimmed = 0
         themVoices = [:]
         renamedSaved = [:]
         namedLines = 0
@@ -238,7 +241,7 @@ final class MeetingRecorder: ObservableObject {
         activeNoteID = nil
         recordingStartedAt = nil
         appState.isMeetingActive = false
-        recLogger.notice("Meeting recording stopped; \(self.segments.count) transcript lines, \(self.echoLinesRemoved) echo lines from the speakers removed, \(self.namedLines) of \(self.themVoices.count) other-side lines named from Google Meet")
+        recLogger.notice("Meeting recording stopped; \(self.segments.count) transcript lines, \(self.echoLinesRemoved) echo lines from the speakers removed, \(self.echoLinesTrimmed) lines with their words cut out, \(self.namedLines) of \(self.themVoices.count) other-side lines named from Google Meet")
 
         if appState.isLLMConfigured && appState.autoGenerateNotes {
             await enhance(noteID: noteID)
@@ -300,7 +303,7 @@ final class MeetingRecorder: ObservableObject {
         stream.onFinal = { [weak self] text, start, end, voice, connection in
             guard let self, self.activeNoteID == noteID else { return }
             let fallback = speaker == .them ? voice.map { "Speaker \($0 + 1)" } : nil
-            let segment = TranscriptSegment(
+            var segment = TranscriptSegment(
                 id: UUID(), noteID: noteID, speaker: speaker, text: text,
                 startMs: self.sessionOffsetMs + Int(start * 1000),
                 endMs: self.sessionOffsetMs + Int(end * 1000),
@@ -313,6 +316,12 @@ final class MeetingRecorder: ObservableObject {
             if speaker == .me, EchoFilter.isEcho(segment, otherSide: self.segments) {
                 self.echoLinesRemoved += 1
                 return
+            }
+            // …or only some of their words, inside the user's own sentence.
+            if speaker == .me, let kept = EchoFilter.trimmed(segment, otherSide: self.segments) {
+                self.echoLinesTrimmed += 1
+                guard !kept.isEmpty else { return }
+                segment.text = kept
             }
             // Keep the list ordered: the two streams' finals can arrive slightly out of order.
             if let index = self.segments.lastIndex(where: { $0.startMs <= segment.startMs }) {
@@ -335,16 +344,27 @@ final class MeetingRecorder: ObservableObject {
         return stream
     }
 
-    /// Drops unsaved "Me" lines that turn out to repeat the other side (`EchoFilter`).
+    /// Drops unsaved "Me" lines that turn out to repeat the other side, and cuts their words out
+    /// of the ones that hold some (`EchoFilter`).
     private func removeEchoes() {
-        let echoes = Set(unsavedSegments.filter {
+        var echoes = Set(unsavedSegments.filter {
             $0.speaker == .me && EchoFilter.isEcho($0, otherSide: segments)
         }.map(\.id))
+        echoLinesRemoved += echoes.count
+        for segment in unsavedSegments where segment.speaker == .me && !echoes.contains(segment.id) {
+            guard let kept = EchoFilter.trimmed(segment, otherSide: segments) else { continue }
+            echoLinesTrimmed += 1
+            if kept.isEmpty {
+                echoes.insert(segment.id)
+                continue
+            }
+            if let i = segments.firstIndex(where: { $0.id == segment.id }) { segments[i].text = kept }
+            if let i = unsavedSegments.firstIndex(where: { $0.id == segment.id }) { unsavedSegments[i].text = kept }
+        }
         guard !echoes.isEmpty else { return }
         segments.removeAll { echoes.contains($0.id) }
         unsavedSegments.removeAll { echoes.contains($0.id) }
         for id in echoes { meArrivals[id] = nil }
-        echoLinesRemoved += echoes.count
     }
 
     /// Puts Google Meet's names on this session's "Them" lines (`SpeakerNamer`), or puts back
