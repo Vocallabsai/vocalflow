@@ -152,6 +152,8 @@ final class MeetingDetector {
 
 /// Identifiers shared by the notifier and its (nonisolated) delegate callbacks.
 private enum NotificationID {
+    /// One "take notes?" notice for the call going on: a newer one replaces it.
+    static let detectedCall = "vocalflow-detected-call"
     static let category = "VOCALFLOW_MEETING"
     static let takeNotesAction = "TAKE_NOTES"
     static let scheduledPrefix = "vocalflow-meeting-"
@@ -169,6 +171,7 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
     private let recorder: MeetingRecorder
     private let detector = MeetingDetector()
     private let center = UNUserNotificationCenter.current()
+    private var meetNotices = MeetJoinNotices()
     private var cancellables = Set<AnyCancellable>()
 
 
@@ -261,9 +264,35 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
         var info: [String: String] = [:]
         if let current { info["eventID"] = current.id; info["title"] = current.title }
         content.userInfo = info
-        center.add(UNNotificationRequest(identifier: "vocalflow-detected-\(UUID().uuidString)",
-                                         content: content, trigger: nil))
+        // A Google Meet call the extension just reported already has its own notice.
+        if meetNotices.recentlyShown(at: now) { return }
+        center.add(UNNotificationRequest(identifier: NotificationID.detectedCall, content: content, trigger: nil))
+        meetNotices.micNoticeShown(at: now)
         notifyLogger.info("Call detected (\(app?.bundleID ?? "unknown app", privacy: .public))")
+    }
+
+    /// The browser extension says a Google Meet call started: offer notes for it, named after the
+    /// meeting. It takes the place of the vaguer "Google Chrome is using your microphone" notice
+    /// (same identifier), and comes once per meeting (`MeetJoinNotices`).
+    func meetCallJoined(code: String?, title: String?) {
+        guard appState.notifyDetectedMeetings, recorder.state == .idle else { return }
+        if appState.detectionMutedApps.contains("com.google.Chrome") { return }
+        let now = Date()
+        guard meetNotices.shouldShow(code: code, at: now) else { return }
+        let current = calendar.upcoming.first { $0.start.addingTimeInterval(-5 * 60) <= now && $0.end > now }
+
+        let content = UNMutableNotificationContent()
+        content.title = current?.title ?? title ?? "Google Meet call"
+        content.body = "Take notes with Panda? Names come from Google Meet."
+        // Quiet when it only updates the microphone notice of a moment ago.
+        content.sound = meetNotices.micNoticeRecently(at: now) ? nil : .default
+        content.categoryIdentifier = NotificationID.category
+        var info: [String: String] = [:]
+        if let current { info["eventID"] = current.id }
+        if let name = current?.title ?? title { info["title"] = name }
+        content.userInfo = info
+        center.add(UNNotificationRequest(identifier: NotificationID.detectedCall, content: content, trigger: nil))
+        notifyLogger.notice("Google Meet call offered for notes")
     }
 
     // MARK: - UNUserNotificationCenterDelegate
@@ -287,5 +316,40 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
             if isOurs && tapped { self?.onTakeNotes?(eventID, title) }
         }
         completionHandler()
+    }
+}
+
+/// When to offer notes for a Google Meet call the extension reported. Pure, tested in
+/// `MeetJoinNoticesTests`: once per meeting code in half an hour (the extension may report the
+/// same call again after a reload), a call without a code at most every five minutes, and the
+/// microphone notice stays quiet for a while after a Meet one.
+struct MeetJoinNotices {
+    static let perMeeting: TimeInterval = 30 * 60
+    static let withoutCode: TimeInterval = 5 * 60
+    static let quietAfter: TimeInterval = 2 * 60
+
+    private var shown: [String: Date] = [:]
+    private var lastMeet: Date?
+    private var lastMic: Date?
+
+    mutating func shouldShow(code: String?, at now: Date) -> Bool {
+        let key = code ?? ""
+        let wait = code == nil ? Self.withoutCode : Self.perMeeting
+        if let last = shown[key], now.timeIntervalSince(last) < wait { return false }
+        shown = shown.filter { now.timeIntervalSince($0.value) < Self.perMeeting }
+        shown[key] = now
+        lastMeet = now
+        return true
+    }
+
+    /// A Meet notice went out a moment ago: no microphone notice for the same call.
+    func recentlyShown(at now: Date) -> Bool {
+        lastMeet.map { now.timeIntervalSince($0) < Self.quietAfter } ?? false
+    }
+
+    mutating func micNoticeShown(at now: Date) { lastMic = now }
+
+    func micNoticeRecently(at now: Date) -> Bool {
+        lastMic.map { now.timeIntervalSince($0) < Self.quietAfter } ?? false
     }
 }

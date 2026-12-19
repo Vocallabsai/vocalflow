@@ -122,8 +122,20 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => meetPorts.delete(port));
 });
 
-// The popup's questions.
-chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+// The popup's questions, and its Start / Stop notes button.
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === 'command') {
+    // Only the toolbar popup (no tab) may ask, and only for these two.
+    const fromPopup = sender.id === chrome.runtime.id && !sender.tab;
+    if (!fromPopup || !['start', 'stop'].includes(message.action)) {
+      reply({ ok: false });
+      return false;
+    }
+    const linked = socket && link === 'connected' && socket.readyState === WebSocket.OPEN;
+    if (linked) socket.send(JSON.stringify({ type: 'command', action: message.action }));
+    reply({ ok: Boolean(linked) });
+    return false;
+  }
   if (message?.type === 'status') {
     if (!socket) connect();
     reply({

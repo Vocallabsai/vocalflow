@@ -146,6 +146,32 @@ final class MeetExtensionBridgeTests: XCTestCase {
         XCTAssertTrue(t.speakingSpans(from: 0, to: 2000, now: 2000).isEmpty)
     }
 
+    /// The popup's button: only "start" and "stop" reach the app.
+    func testThePopupCanOnlyStartOrStopNotes() {
+        let bridge = MeetExtensionBridge(port: 0)
+        var asked: [String] = []
+        bridge.onCommand = { asked.append($0) }
+        bridge.handle(["type": "command", "action": "start"])
+        bridge.handle(["type": "command", "action": "stop"])
+        bridge.handle(["type": "command", "action": "delete-all-notes"])
+        bridge.handle(["type": "command"])
+        XCTAssertEqual(asked, ["start", "stop"])
+    }
+
+    /// A Meet call starting is announced once, not again with every list of people.
+    func testAMeetCallStartingIsAnnouncedOnce() {
+        let bridge = MeetExtensionBridge(port: 0)
+        var joins: [String?] = []
+        bridge.onMeetingJoined = { code, _ in joins.append(code) }
+        bridge.handle(["type": "meeting", "state": "joined", "code": "abc-defg-hij", "title": "Weekly sync", "at": 1_000_000.0])
+        bridge.handle(["type": "roster", "at": 1_000_500.0, "people": [["id": "p2", "name": "Riya"]]])
+        bridge.handle(["type": "roster", "at": 1_002_500.0, "people": [["id": "p2", "name": "Riya"]]])
+        XCTAssertEqual(joins, ["abc-defg-hij"])
+        bridge.handle(["type": "meeting", "state": "left", "at": 1_010_000.0])
+        bridge.handle(["type": "meeting", "state": "joined", "code": "xyz-abcd-efg", "at": 1_020_000.0])
+        XCTAssertEqual(joins, ["abc-defg-hij", "xyz-abcd-efg"])
+    }
+
     func testUnknownMessagesAreIgnored() {
         var t = MeetTimeline()
         XCTAssertFalse(t.apply(["type": "something-new"]))

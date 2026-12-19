@@ -4,6 +4,7 @@
 //   meeting  — joined / left, with the meeting code and title
 //   roster   — you and everyone else, by Meet's participant id
 //   speaking — when Meet shows someone else talking, and when they stop
+// The popup can also ask Panda to start or stop notes (background.js), only on the user's click.
 // Only speaker timing: it never reads what anyone says (no audio, no captions). Panda's own
 // transcript is the only one; the app lines these times up with it (the mentor's rule, 2026-12-19).
 // Message formats: extension/README.md.

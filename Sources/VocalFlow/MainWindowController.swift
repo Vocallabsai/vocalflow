@@ -60,7 +60,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     /// Take notes for a calendar meeting (or a new untitled one): reuse the event's
     /// note if it exists, otherwise create it, then start recording.
-    func startNotes(calendarEventID: String?, title: String?) {
+    func startNotes(calendarEventID: String?, title: String?, bringToFront: Bool = true) {
         guard requireSignIn() else { return }
         Task {
             leaveSettings()
@@ -77,9 +77,18 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 noteID = note.id
             }
             router.openNoteID = noteID
-            show()
+            if bringToFront { show() }
             if recorder.state == .idle { await recorder.start(noteID: noteID) }
         }
+    }
+
+    /// The extension's popup asked to start notes: for the calendar meeting going on, else a note
+    /// named after the Meet call. Panda stays behind the browser, so the Meet tab stays in view.
+    func startNotesFromBrowser(meetTitle: String?) {
+        guard recorder.state == .idle else { return }
+        let now = Date()
+        let current = calendar.upcoming.first { $0.start.addingTimeInterval(-5 * 60) <= now && $0.end > now }
+        startNotes(calendarEventID: current?.id, title: current?.title ?? meetTitle, bringToFront: false)
     }
 
     /// The dashboard is for signed-in, set-up users: otherwise show the welcome / setup flow.
