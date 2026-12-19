@@ -82,6 +82,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         notifier.onTakeNotes = { [weak mainWindow] eventID, title in
             mainWindow?.startNotes(calendarEventID: eventID, title: title)
         }
+        // Google Meet in the browser: offer notes when a call starts, and let the extension's
+        // popup start or stop them.
+        meetBridge.onMeetingJoined = { [weak notifier] code, title in
+            notifier?.meetCallJoined(code: code, title: title)
+        }
+        meetBridge.onCommand = { [weak mainWindow, weak recorder, weak meetBridge] action in
+            switch action {
+            case "start": mainWindow?.startNotesFromBrowser(meetTitle: meetBridge?.meetingTitle)
+            case "stop":
+                if recorder?.isRecording == true { Task { await recorder?.stop() } }
+            default: break
+            }
+        }
         mainWindow.notifier = notifier
         self.notesStore = store
         self.meetingRecorder = recorder

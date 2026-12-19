@@ -2,7 +2,7 @@
 // node --test extension/tests
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { cleanName, isSelfLabel, meetingCode, meetingTitle, SpeakingTracker, CaptionCommitter } =
+const { cleanName, isSelfLabel, meetingCode, meetingTitle, SpeakingTracker, CallPresence } =
   require('../content/meet-core.js');
 
 test('names lose the "(You)" mark and stray commas', () => {
@@ -23,7 +23,7 @@ test('a name Meet wrote twice is kept once', () => {
   assert.equal(cleanName('Anna'), 'Anna');
 });
 
-test('captions call the user "You"', () => {
+test('Meet calls the user "You"', () => {
   assert.ok(isSelfLabel('You'));
   assert.ok(isSelfLabel(' du '));
   assert.ok(!isSelfLabel('Riya'));
@@ -68,22 +68,40 @@ test('leaving the call ends everyone who was speaking', () => {
   assert.deepEqual(tracker.stopAll(400), [{ id: 'p2', name: 'Riya', on: false, at: 200 }]);
 });
 
-test('a growing caption is sent once it settles, then only its new words', () => {
-  const captions = new CaptionCommitter({ settle: 1000 });
-  assert.deepEqual(captions.update([{ key: 'b1', name: 'Riya', text: 'Friday' }], 0), []);
-  assert.deepEqual(captions.update([{ key: 'b1', name: 'Riya', text: 'Friday works' }], 400), []);
-  assert.deepEqual(captions.update([{ key: 'b1', name: 'Riya', text: 'Friday works' }], 1500),
-    [{ name: 'Riya', text: 'Friday works', start: 0, end: 400 }]);
-  assert.deepEqual(captions.update([{ key: 'b1', name: 'Riya', text: 'Friday works' }], 3000), [], 'nothing new');
-  captions.update([{ key: 'b1', name: 'Riya', text: 'Friday works. Priya will finish it.' }], 3200);
-  assert.deepEqual(captions.update([{ key: 'b1', name: 'Riya', text: 'Friday works. Priya will finish it.' }], 4300),
-    [{ name: 'Riya', text: '. Priya will finish it.', start: 3200, end: 3200 }]);
+test('tiles dropping out for a few seconds is not leaving the call', () => {
+  const call = new CallPresence({ grace: 15000 });
+  assert.equal(call.update({ onCallPage: true, tilesShown: false }, 0), null, 'the lobby, before joining');
+  assert.equal(call.update({ onCallPage: true, tilesShown: true }, 1000), 'joined');
+  // Screen sharing: the tiles go for 12 s, come back, go again.
+  assert.equal(call.update({ onCallPage: true, tilesShown: false }, 2000), null);
+  assert.ok(call.unsure);
+  assert.equal(call.update({ onCallPage: true, tilesShown: false }, 14000), null);
+  assert.equal(call.update({ onCallPage: true, tilesShown: true }, 15000), null);
+  assert.ok(!call.unsure);
+  assert.equal(call.update({ onCallPage: true, tilesShown: false }, 20000), null);
+  // Gone for 15 s: the call is over.
+  assert.equal(call.update({ onCallPage: true, tilesShown: false }, 35000), 'left');
+  assert.equal(call.update({ onCallPage: true, tilesShown: false }, 36000), null, 'only once');
 });
 
-test('a caption block that disappears is sent at once', () => {
-  const captions = new CaptionCommitter({ settle: 1000 });
-  captions.update([{ key: 'b1', name: 'Aman', text: 'Can we move it' }], 0);
-  assert.deepEqual(captions.update([], 200), [{ name: 'Aman', text: 'Can we move it', start: 0, end: 0 }]);
-  captions.update([{ key: 'b2', name: 'Riya', text: 'Sure' }], 300);
-  assert.deepEqual(captions.flush(), [{ name: 'Riya', text: 'Sure', start: 300, end: 300 }]);
+test('leaving the meeting page ends the call at once', () => {
+  const call = new CallPresence();
+  call.update({ onCallPage: true, tilesShown: true }, 0);
+  assert.equal(call.update({ onCallPage: false, tilesShown: false }, 500), 'left');
+  assert.equal(call.leave(), null, 'nothing more to leave');
+});
+
+test('a hidden Meet tab has no tiles, and that is not leaving the call', () => {
+  const call = new CallPresence({ grace: 15000 });
+  call.update({ onCallPage: true, tilesShown: true }, 0);
+  // The user switches to Panda's window for minutes: Chrome stops drawing Meet's tiles.
+  assert.equal(call.update({ onCallPage: true, tilesShown: false, hidden: true }, 1000), null);
+  assert.equal(call.update({ onCallPage: true, tilesShown: false, hidden: true }, 300000), null);
+  assert.ok(call.unsure, 'keep the last list of people meanwhile');
+  assert.ok(call.inCall);
+  assert.equal(call.update({ onCallPage: true, tilesShown: true }, 301000), null, 'back in view: same call');
+  assert.ok(!call.unsure);
+  // In view with no tiles for 15 s (the "you left the meeting" screen): over.
+  call.update({ onCallPage: true, tilesShown: false, hidden: false }, 302000);
+  assert.equal(call.update({ onCallPage: true, tilesShown: false, hidden: false }, 317000), 'left');
 });

@@ -16,11 +16,10 @@ struct NoteDetailView: View {
     var backTitle = "Home"
     let onBack: () -> Void
 
-    private enum Tab { case myNotes, enhanced }
+    private enum Tab { case myNotes, enhanced, transcript }
 
     @State private var tab: Tab = .myNotes
     @State private var editingEnhanced = false
-    @State private var showTranscript = false
     @State private var asking = false
     @State private var askedQuestion = ""
     @State private var askAnswer: String?
@@ -35,19 +34,9 @@ struct NoteDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            HStack(spacing: 0) {
-                ZStack(alignment: .bottom) {
-                    mainColumn
-                    askArea
-                }
-                if showTranscript {
-                    TranscriptPanel(segments: segments,
-                                    interimMe: isRecordingThis ? recorder.interimMe : "",
-                                    interimThem: isRecordingThis ? recorder.interimThem : "",
-                                    isRecording: isRecordingThis)
-                        .frame(width: 330)
-                        .transition(.move(edge: .trailing))
-                }
+            ZStack(alignment: .bottom) {
+                mainColumn
+                askArea
             }
         }
         .task(id: noteID) {
@@ -136,6 +125,13 @@ struct NoteDetailView: View {
                            placeholder: "Write notes. Panda adds the rest from the meeting when it ends.")
                 case .enhanced:
                     enhancedContent
+                case .transcript:
+                    TranscriptView(segments: segments,
+                                   interimMe: isRecordingThis ? recorder.interimMe : "",
+                                   interimThem: isRecordingThis ? recorder.interimThem : "",
+                                   isRecording: isRecordingThis,
+                                   startedAt: note?.startedAt,
+                                   myName: note?.selfName ?? appState.profileName)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -151,19 +147,6 @@ struct NoteDetailView: View {
     private var toolbar: some View {
         HStack(spacing: 8) {
             tabPicker
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { showTranscript.toggle() }
-            } label: {
-                Image(systemName: "quote.closing")
-                    .font(.vl(12, .medium))
-                    .foregroundStyle(showTranscript ? Color.vlTextPrimary : Color.vlTextSecondary)
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(showTranscript ? Color.vlControlBg : .clear))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.vlControlBorder, lineWidth: 1))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(showTranscript ? "Hide the transcript" : "Show the transcript")
             if let note {
                 Chip(icon: "calendar", text: Self.dateText(note) + durationText(note))
                     .lineLimit(1)
@@ -198,6 +181,7 @@ struct NoteDetailView: View {
         HStack(spacing: 4) {
             tabButton("My notes", icon: "pencil", tab: .myNotes)
             tabButton("Enhanced", icon: "sparkles", tab: .enhanced)
+            tabButton("Transcript", icon: "quote.bubble", tab: .transcript)
         }
         .padding(3)
         .background(Color.vlSidebarBg, in: RoundedRectangle(cornerRadius: 9))
@@ -487,107 +471,169 @@ private struct Chip: View {
 
 // MARK: - Transcript panel
 
-private struct TranscriptPanel: View {
+/// The meeting's transcript in the note's own column, Granola-style (the user's screenshot,
+/// 2026-12-19): each speaker's run under their name, each line a bubble, and the clock time in the
+/// left margin when the minute changes. The user's lines say "<name>'s mic" in green; names from
+/// Google Meet (the extension) get a steady colour; voices without a name stay "Speaker 2" in grey.
+/// While recording, a line on top says whether Google Meet is giving names.
+struct TranscriptView: View {
     let segments: [TranscriptSegment]
     let interimMe: String
     let interimThem: String
     let isRecording: Bool
-    var body: some View {
-        let turns = NoteEnhancer.turns(from: segments)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Transcript").font(.vl(13, .semibold)).foregroundStyle(Color.vlTextPrimary)
-                Spacer()
-                if isRecording {
-                    HStack(spacing: 5) { PulsingDot(); Text("Live").font(.vl(11)) }
-                        .foregroundStyle(Color.vlTextSecondary)
-                }
+    /// When the recording began, for the margin's clock times (offsets without it).
+    let startedAt: Date?
+    /// The user's name ("" for none): their lines read "<name>'s mic".
+    let myName: String
+    @ObservedObject var meet: MeetExtensionBridge = .shared
+
+    private static let gutter: CGFloat = 52
+
+    /// A run of lines from one voice: the user, a named person, or an unnamed voice.
+    struct Block: Equatable {
+        let speaker: Speaker
+        /// Google Meet's name or Deepgram's "Speaker N"; nil for an unnamed other side.
+        let name: String?
+        let startMs: Int
+        var lines: [String]
+    }
+
+    /// Consecutive lines of one voice, in time order. A pause of over a minute starts a new block,
+    /// so the margin's times stay close to what they label.
+    static func blocks(from segments: [TranscriptSegment]) -> [Block] {
+        var blocks: [Block] = []
+        var lastEndMs = 0
+        for segment in segments.sorted(by: { $0.startMs < $1.startMs }) {
+            let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            let name = segment.speaker == .me ? nil : segment.speakerName
+            if let last = blocks.last, last.speaker == segment.speaker, last.name == name,
+               segment.startMs - lastEndMs <= 60_000 {
+                blocks[blocks.count - 1].lines.append(text)
+            } else {
+                blocks.append(Block(speaker: segment.speaker, name: name, startMs: segment.startMs, lines: [text]))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            lastEndMs = max(lastEndMs, segment.endMs)
+        }
+        return blocks
+    }
 
-            Rectangle().fill(Color.vlCardBorder).frame(height: 1)
+    /// Whether a name came from Google Meet (not Deepgram's "Speaker 2").
+    static func isPersonName(_ name: String?) -> Bool {
+        guard let name, !name.isEmpty else { return false }
+        return name.range(of: #"^Speaker \d+$"#, options: .regularExpression) == nil
+    }
 
-            if turns.isEmpty && interimMe.isEmpty && interimThem.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "text.bubble").font(.vl(22))
-                    Text(isRecording ? "Listening…" : "The transcript appears here while you record.")
-                        .font(.vl(12))
-                        .multilineTextAlignment(.center)
-                }
-                .foregroundStyle(Color.vlTextSecondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(20)
+    var body: some View {
+        let blocks = Self.blocks(from: segments)
+        VStack(alignment: .leading, spacing: 12) {
+            if isRecording { meetStatus }
+            if blocks.isEmpty && interimMe.isEmpty && interimThem.isEmpty {
+                Text(isRecording ? "Listening…" : "No transcript for this note yet.")
+                    .font(.vl(13)).foregroundStyle(Color.vlTextSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
-                                TurnBubble(speaker: turn.speaker, label: turn.label, text: turn.text,
-                                           time: NoteEnhancer.timestamp(ms: turn.startMs), isInterim: false)
+                        LazyVStack(alignment: .leading, spacing: 16) {
+                            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                                blockView(block, time: marginTime(block, previous: index > 0 ? blocks[index - 1] : nil))
                             }
                             if !interimThem.isEmpty {
-                                TurnBubble(speaker: .them, label: Speaker.them.displayName,
-                                           text: interimThem, time: nil, isInterim: true)
+                                blockView(Block(speaker: .them, name: nil, startMs: 0, lines: [interimThem]), time: nil, live: true)
                             }
                             if !interimMe.isEmpty {
-                                TurnBubble(speaker: .me, label: Speaker.me.displayName, text: interimMe, time: nil, isInterim: true)
+                                blockView(Block(speaker: .me, name: nil, startMs: 0, lines: [interimMe]), time: nil, live: true)
                             }
-                            Color.clear.frame(height: 1).id("bottom")
+                            Color.clear.frame(height: 1).id("end")
                         }
-                        .padding(12)
+                        .padding(.vertical, 6)
                     }
                     .onChange(of: segments.count) { _ in
-                        withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                        if isRecording { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                     }
-                    .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
         }
-        .background(Color.vlSidebarBg)
-        .overlay(alignment: .leading) { Rectangle().fill(Color.vlCardBorder).frame(width: 1) }
     }
-}
 
-private struct TurnBubble: View {
-    let speaker: Speaker
-    /// "Priya", "Speaker 2", "Me" or "Them".
-    let label: String
-    let text: String
-    let time: String?
-    let isInterim: Bool
-
-    var body: some View {
-        VStack(alignment: speaker == .me ? .trailing : .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                if speaker == .them {
-                    Circle().fill(SpeakerColors.color(for: label)).frame(width: 7, height: 7)
+    private func blockView(_ block: Block, time: String?, live: Bool = false) -> some View {
+        let style = Self.style(for: block, myName: myName)
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(style.label)
+                .font(.vl(12.5, .medium))
+                .foregroundStyle(style.labelColor)
+                .padding(.leading, Self.gutter)
+            ForEach(Array(block.lines.enumerated()), id: \.offset) { index, line in
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(index == 0 ? (time ?? "") : "")
+                        .font(.vlMono(11))
+                        .foregroundStyle(Color.vlTextSecondary)
+                        .frame(width: Self.gutter - 10, alignment: .trailing)
+                        .padding(.trailing, 10)
+                    Text(line)
+                        .font(.vl(13.5))
+                        .italic(live)
+                        .foregroundStyle(live ? Color.vlTextSecondary : Color.vlTextPrimary)
+                        .lineSpacing(3)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(style.bubble))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(label).font(.vl(10, .semibold))
-                    .foregroundStyle(speaker == .them ? SpeakerColors.color(for: label) : Color.vlTextSecondary)
-                if let time { Text(time).font(.vlMono(10)) }
             }
-            .foregroundStyle(Color.vlTextSecondary)
-            Text(text)
-                .font(.vl(12.5))
-                .italic(isInterim)
-                .foregroundStyle(isInterim ? Color.vlTextSecondary : Color.vlTextPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(speaker == .me ? Color.vlAccent.opacity(0.28) : Color.vlControlBg)
-                )
-                .textSelection(.enabled)
         }
-        .frame(maxWidth: .infinity, alignment: speaker == .me ? .trailing : .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The label and colours of a block's speaker.
+    static func style(for block: Block, myName: String) -> (label: String, labelColor: Color, bubble: Color) {
+        if block.speaker == .me {
+            let name = myName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (name.isEmpty ? "Your mic" : "\(name)'s mic", Color.vlAccent, Color.vlAccent.opacity(0.16))
+        }
+        if isPersonName(block.name), let name = block.name {
+            let color = SpeakerColors.color(for: name)
+            return (name, color, color.opacity(0.13))
+        }
+        return (block.name ?? "Other side", Color.vlTextSecondary, Color.vlControlBg)
+    }
+
+    /// The clock time (or offset) for a block, shown when its minute differs from the last block's.
+    private func marginTime(_ block: Block, previous: Block?) -> String? {
+        let minute = { (b: Block) in b.startMs / 60_000 }
+        if let previous, minute(previous) == minute(block) { return nil }
+        guard let startedAt else { return NoteEnhancer.timestamp(ms: block.startMs) }
+        let date = startedAt.addingTimeInterval(Double(block.startMs) / 1000)
+        return date.clockTime
+    }
+
+    /// While recording: whether Google Meet is giving names, so a call without them is noticed.
+    @ViewBuilder
+    private var meetStatus: some View {
+        let (dot, text): (Color, String) = {
+            if meet.isConnected && meet.inMeeting {
+                let people = meet.participantCount == 1 ? "1 other person" : "\(meet.participantCount) other people"
+                return (.vlSuccess, "Names from Google Meet · \(meet.meetingTitle ?? "call") · \(people)")
+            }
+            if meet.isConnected { return (.vlTextSecondary, "Panda for Google Meet is on. Join the call in Chrome to get names.") }
+            return (.vlTextSecondary, "No names from Google Meet: open the call in Chrome with the Panda extension.")
+        }()
+        HStack(spacing: 7) {
+            Circle().fill(dot).frame(width: 7, height: 7)
+            Text(text).font(.vl(12)).foregroundStyle(Color.vlTextSecondary).lineLimit(1)
+        }
+        .padding(.leading, Self.gutter)
     }
 }
 
 /// A steady colour per person, so a busy call is easy to follow.
 enum SpeakerColors {
+    /// No green: green means the user's own mic in the transcript.
     static let palette: [Color] = [
-        Color(hex: 0xA5B4FC), Color(hex: 0x7DD3FC), Color(hex: 0xF9A8D4), Color(hex: 0x86EFAC),
+        Color(hex: 0xA5B4FC), Color(hex: 0x7DD3FC), Color(hex: 0xF9A8D4), Color(hex: 0xF0ABFC),
         Color(hex: 0xC4B5FD), Color(hex: 0xFDBA74), Color(hex: 0x5EEAD4), Color(hex: 0xFCA5A5),
     ]
 

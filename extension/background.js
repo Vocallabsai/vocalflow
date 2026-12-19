@@ -24,7 +24,7 @@ const meetPorts = new Set();
 // The latest meeting and roster, re-sent whenever the socket (re)opens.
 let meeting = null;
 let roster = null;
-const stats = { speakingEvents: 0, captionLines: 0, lastSpeaker: null, lastSpeakerAt: null };
+const stats = { speakingEvents: 0, lastSpeaker: null, lastSpeakerAt: null };
 
 function connect() {
   if (socket || retryTimer) return;
@@ -84,7 +84,7 @@ function forward(message) {
     return;
   }
   // The meeting and roster go first on reconnect anyway; queue the rest.
-  if (message.type === 'speaking' || message.type === 'caption') {
+  if (message.type === 'speaking') {
     queue.push(message);
     if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
   }
@@ -108,9 +108,6 @@ function fromMeet(message) {
         stats.lastSpeakerAt = message.at;
       }
       break;
-    case 'caption':
-      stats.captionLines += 1;
-      break;
     default:
       return;
   }
@@ -125,8 +122,20 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => meetPorts.delete(port));
 });
 
-// The popup's questions.
-chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+// The popup's questions, and its Start / Stop notes button.
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === 'command') {
+    // Only the toolbar popup (no tab) may ask, and only for these two.
+    const fromPopup = sender.id === chrome.runtime.id && !sender.tab;
+    if (!fromPopup || !['start', 'stop'].includes(message.action)) {
+      reply({ ok: false });
+      return false;
+    }
+    const linked = socket && link === 'connected' && socket.readyState === WebSocket.OPEN;
+    if (linked) socket.send(JSON.stringify({ type: 'command', action: message.action }));
+    reply({ ok: Boolean(linked) });
+    return false;
+  }
   if (message?.type === 'status') {
     if (!socket) connect();
     reply({

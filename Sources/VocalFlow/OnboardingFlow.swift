@@ -82,7 +82,6 @@ struct OnboardingFlow: View {
     @ObservedObject var appState: AppState
     @ObservedObject var account: AccountManager
     @StateObject private var model: OnboardingFlowModel
-    @State private var pointer: CGPoint?
 
     init(appState: AppState, account: AccountManager, onPermissionsReady: @escaping () -> Void) {
         self.appState = appState
@@ -94,7 +93,6 @@ struct OnboardingFlow: View {
     var body: some View {
         ZStack {
             Color.vlWindowBg
-            JungleBackdrop(pointer: pointer)
 
             Group {
                 switch model.step {
@@ -111,17 +109,11 @@ struct OnboardingFlow: View {
             .transition(.asymmetric(
                 insertion: .move(edge: model.forward ? .trailing : .leading).combined(with: .opacity),
                 removal: .opacity))
-            // The landing page is full-bleed (it scrolls); the setup steps sit centred.
-            .padding(.horizontal, model.step == .welcome ? 0 : 40)
-            .padding(.vertical, model.step == .welcome ? 0 : 70)
+            // The landing page and sign-in are full-bleed; the setup steps sit centred.
+            .padding(.horizontal, fullBleed ? 0 : 40)
+            .padding(.vertical, fullBleed ? 0 : 70)
 
             chrome
-        }
-        .onContinuousHover(coordinateSpace: .local) { phase in
-            switch phase {
-            case .active(let location): pointer = location
-            case .ended: pointer = nil
-            }
         }
         .onChange(of: account.isSignedIn) { signedIn in
             signedIn ? model.didSignIn() : model.didSignOut()
@@ -134,6 +126,7 @@ struct OnboardingFlow: View {
     }
 
     private var hotkey: String { appState.selectedHotkey.displayName }
+    private var fullBleed: Bool { model.step == .welcome || model.step == .signIn }
 
     /// Progress dots on top, Back at the bottom left.
     private var chrome: some View {
@@ -175,35 +168,124 @@ struct OnboardingFlow: View {
 
 // MARK: - Steps
 
+/// Sign-in: a meeting photo with the note Panda would write about it, and the phone form beside it,
+/// both centred in the window at a size that stays moderate on a big screen. The user asked for a
+/// nicer login page (2026-12-19), then for a smaller picture, tidier spacing and a meeting photo.
 private struct SignInStep: View {
     @ObservedObject var account: AccountManager
 
     var body: some View {
-        HStack(spacing: 56) {
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    PandaMark(size: 26)
-                    Text("Panda").vlHeading(28, weight: .medium)
-                        .foregroundStyle(Color.vlTextPrimary)
-                }
-                .padding(.top, 38)
-                Spacer()
-                PandaMark(size: 170, animated: true)
-                Spacer()
-                Text("Hold a key. Say it. Done.")
-                    .font(.vl(15))
-                    .foregroundStyle(Color.vlTextSecondary)
-                    .padding(.bottom, 34)
+        GeometryReader { geo in
+            let photoWidth = min(500, geo.size.width * 0.4)
+            let photoHeight = min(600, geo.size.height - 150)
+            let gap = min(80, max(40, geo.size.width * 0.05))
+            HStack(alignment: .center, spacing: gap) {
+                SignInPhotoPanel()
+                    .frame(width: photoWidth, height: photoHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.vlCardBorder, lineWidth: 1))
+                form
+                    .frame(width: min(380, geo.size.width - photoWidth - gap - 80), alignment: .leading)
             }
-            .frame(width: 330, height: 470)
-            .background(
-                LinearGradient(colors: [Color.vlAccent.opacity(0.14), Color.vlCardBg.opacity(0.95)],
-                               startPoint: .top, endPoint: .bottom),
-                in: RoundedRectangle(cornerRadius: 28))
-            .overlay(RoundedRectangle(cornerRadius: 28).stroke(Color.vlAccent.opacity(0.25), lineWidth: 1))
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
 
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                PandaMark(size: 26, animated: true)
+                Text("Panda").vlHeading(21, weight: .medium).foregroundStyle(Color.vlTextPrimary)
+            }
+            .padding(.bottom, 40)
             SignInView(account: account, showsMascot: false)
-                .frame(width: 380)
+            Text("By continuing you agree to Panda's [Terms](https://www.vocallabs.ai/terms-and-conditions) and [Privacy policy](https://www.vocallabs.ai/privacy-policy).")
+                .font(.vl(12))
+                .foregroundStyle(Color.vlTextSecondary)
+                .tint(Color.vlTextPrimary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 28)
+        }
+    }
+}
+
+/// Meeting photos that cross-fade every few seconds and drift in slowly, the note Panda wrote about
+/// the meeting floating near the top, and a line about Panda at the bottom.
+private struct SignInPhotoPanel: View {
+    static let photos = ["meeting-laptop", "meeting-table"]
+    private static let slot = 7.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            let index = reduceMotion ? 0 : Int(t / Self.slot) % Self.photos.count
+            let into = t.truncatingRemainder(dividingBy: Self.slot) / Self.slot
+            ZStack {
+                LandingPhoto(name: Self.photos[index])
+                    .scaleEffect(reduceMotion ? 1 : 1.03 + 0.05 * into)
+                    .id(index)
+                    .transition(.opacity)
+                LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0),
+                                       .init(color: .clear, location: 0.3),
+                                       .init(color: .clear, location: 0.5),
+                                       .init(color: .black.opacity(0.8), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 0) {
+                    SignInNoteCard()
+                        .frame(maxWidth: 310)
+                        .offset(y: reduceMotion ? 0 : 4 * sin(t * 0.9))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    Spacer(minLength: 20)
+                    Text("Every meeting,\nwritten up for you.")
+                        .vlHeading(30)
+                        .foregroundStyle(Color.vlTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Notes in the language you spoke, and typing by voice in any app.")
+                        .font(.vl(14))
+                        .foregroundStyle(Color.vlTextPrimary.opacity(0.8))
+                        .lineSpacing(2)
+                        .padding(.top, 10)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(26)
+            }
+            .animation(.easeInOut(duration: 1.2), value: index)
+        }
+    }
+}
+
+/// A note as Panda leaves it after a call: the title, "Notes ready" and what was decided.
+private struct SignInNoteCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text").font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
+                Text("Weekly launch sync").font(.vl(13.5, .semibold)).foregroundStyle(Color.vlTextPrimary)
+                Spacer(minLength: 8)
+                Label("Notes ready", systemImage: "checkmark")
+                    .font(.vl(11.5, .medium))
+                    .foregroundStyle(Color.vlAccent)
+            }
+            Text("Me, Priya, Arjun · 28 min").font(.vl(11.5)).foregroundStyle(Color.vlTextSecondary)
+            VStack(alignment: .leading, spacing: 6) {
+                bullet("Launch moves to Friday")
+                bullet("Arjun sends pricing by noon")
+                bullet("Priya drafts the announcement")
+            }
+            .padding(.top, 2)
+        }
+        .padding(16)
+        .background(Color.vlWindowBg.opacity(0.88), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.vlCardBorder, lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+    }
+
+    private func bullet(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Circle().fill(Color.vlAccent).frame(width: 4.5, height: 4.5).offset(y: -2)
+            Text(text).font(.vl(13)).foregroundStyle(Color.vlTextPrimary)
         }
     }
 }

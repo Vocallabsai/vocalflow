@@ -60,3 +60,17 @@ button {
   cursor: pointer;
 }
 button:hover { border-color: var(--accent); }
+
+/* Start / Stop notes: the popup's one main action. */
+button.primary {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #141412;
+}
+button.primary:hover { filter: brightness(1.08); }
+button.primary:disabled { opacity: 0.6; cursor: default; }
+button[hidden] { display: none; }

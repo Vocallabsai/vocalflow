@@ -6,7 +6,7 @@
 const PandaCore = (() => {
   // "(You)" as Meet writes it after the user's own name, in the languages it's most used in.
   const YOU_MARK = /\s*\(\s*(you|vous|du|sie|tú|tu|ty|voi|jij|あなた|您|你|나|आप)\s*\)\s*$/i;
-  // What Meet calls the user in captions instead of their name.
+  // What Meet shows instead of the user's name ("You"), in the same languages.
   const SELF_LABELS = new Set(['you', 'vous', 'du', 'sie', 'tú', 'tu', 'ty', 'voi', 'jij', 'あなた', '您', '你', '나', 'आप']);
 
   /** "Riya Sharma (You)," → "Riya Sharma". Empty for nothing usable. */
@@ -29,7 +29,7 @@ const PandaCore = (() => {
     return spaced ? spaced[1] : name;
   }
 
-  /** Whether a caption's speaker label means the user ("You"). */
+  /** Whether a label means the user ("You"). */
   function isSelfLabel(name) {
     return SELF_LABELS.has(String(name || '').trim().toLowerCase());
   }
@@ -107,66 +107,58 @@ const PandaCore = (() => {
   }
 
   /**
-   * Meet's captions grow word by word (and get corrected) inside one block per speaker turn.
-   * This commits a block's new text once it has stopped changing for `settle` ms, or when the
-   * block disappears, as { name, text, start, end }.
+   * Whether the user is in a call, steadied. Meet's participant tiles drop out of the page for a few
+   * seconds at a time (sharing a screen, switching layouts, a hidden tab), and a real call on
+   * 2026-12-19 was reported as left and rejoined every few seconds. So a call starts when tiles show
+   * on a meeting page, and ends when the page leaves the meeting or after `grace` ms without tiles
+   * while the tab is in view. A hidden tab (the user watching Panda's window instead) has no tiles
+   * at all, since Chrome stops drawing them, and that isn't leaving: 0.1.4 ended calls that way
+   * and the people in them lost their names.
    */
-  class CaptionCommitter {
-    constructor({ settle = 1500 } = {}) {
-      this.settle = settle;
-      this.blocks = new Map(); // key → { name, text, committed, start, changedAt }
+  class CallPresence {
+    constructor({ grace = 15000 } = {}) {
+      this.grace = grace;
+      this.inCall = false;
+      this.missingSince = null;
+      /** Tiles are missing right now, though the call isn't over: keep the last list of people. */
+      this.unsure = false;
     }
 
-    /** blocks: [{ key, name, text }] currently shown. Returns captions ready to send. */
-    update(blocks, now) {
-      const out = [];
-      const seen = new Set();
-      for (const { key, name, text } of blocks) {
-        if (!key) continue;
-        seen.add(key);
-        const clean = String(text || '').replace(/\s+/g, ' ').trim();
-        let block = this.blocks.get(key);
-        if (!block) {
-          block = { name, text: '', committed: '', start: null, changedAt: now };
-          this.blocks.set(key, block);
-        }
-        if (name) block.name = name;
-        if (clean !== block.text) {
-          block.text = clean;
-          block.changedAt = now;
-          if (block.start === null && clean.length > block.committed.length) block.start = now;
-        }
-        if (now - block.changedAt >= this.settle) this.commit(block, out);
+    /** onCallPage: the URL is a meeting's; tilesShown: someone's tile is on the page;
+     *  hidden: the tab is out of view. Returns 'joined', 'left' or null (no change). */
+    update({ onCallPage, tilesShown, hidden = false }, now) {
+      if (!this.inCall) {
+        if (!onCallPage || !tilesShown) return null;
+        this.inCall = true;
+        this.missingSince = null;
+        this.unsure = false;
+        return 'joined';
       }
-      for (const [key, block] of this.blocks) {
-        if (!seen.has(key)) {
-          this.commit(block, out);
-          this.blocks.delete(key);
-        }
+      if (!onCallPage) return this.leave();
+      if (tilesShown) {
+        this.missingSince = null;
+        this.unsure = false;
+        return null;
       }
-      return out;
+      this.unsure = true;
+      if (hidden) {
+        this.missingSince = null;
+        return null;
+      }
+      if (this.missingSince === null) this.missingSince = now;
+      return now - this.missingSince >= this.grace ? this.leave() : null;
     }
 
-    /** Commits everything pending (leaving the call). */
-    flush() {
-      const out = [];
-      for (const block of this.blocks.values()) this.commit(block, out);
-      this.blocks.clear();
-      return out;
-    }
-
-    commit(block, out) {
-      if (block.start === null || !block.text || block.text === block.committed) return;
-      // Only the new part when the block kept growing; all of it when Meet rewrote the start.
-      const fresh = block.text.startsWith(block.committed) ? block.text.slice(block.committed.length) : block.text;
-      const text = fresh.trim();
-      if (text && block.name) out.push({ name: block.name, text, start: block.start, end: block.changedAt });
-      block.committed = block.text;
-      block.start = null;
+    leave() {
+      const was = this.inCall;
+      this.inCall = false;
+      this.missingSince = null;
+      this.unsure = false;
+      return was ? 'left' : null;
     }
   }
 
-  return { cleanName, isSelfLabel, meetingCode, meetingTitle, SpeakingTracker, CaptionCommitter };
+  return { cleanName, isSelfLabel, meetingCode, meetingTitle, SpeakingTracker, CallPresence };
 })();
 
 if (typeof module !== 'undefined') module.exports = PandaCore;

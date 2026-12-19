@@ -191,7 +191,7 @@ private struct SettingsPageScaffold<Content: View>: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
-                        .vlHeading(34)
+                        .vlHeading(VLPage.titleSize)
                         .foregroundStyle(Color.vlTextPrimary)
                     if let subtitle {
                         Text(subtitle)
@@ -539,6 +539,7 @@ private extension View {
 private struct CalendarSettingsPage: View {
     @ObservedObject var appState: AppState
     @ObservedObject var calendar: CalendarService
+    @State private var confirmDisconnect = false
 
     var body: some View {
         SettingsPageScaffold(title: "Calendar",
@@ -562,19 +563,33 @@ private struct CalendarSettingsPage: View {
                 SettingsRow(icon: "calendar", title: "Calendar access",
                             subtitle: calendar.isAuthorized
                                 ? "Panda can read your events (it never changes them)"
-                                : "Allow Panda to read your calendar events") {
+                                : appState.calendarDisconnected
+                                    ? "Disconnected: Panda doesn't read your calendar"
+                                    : "Allow Panda to read your calendar events") {
                     if calendar.isAuthorized {
-                        Label("Allowed", systemImage: "checkmark")
-                            .font(.vl(12))
-                            .foregroundStyle(Color.vlSuccess)
+                        HStack(spacing: 10) {
+                            Label("Allowed", systemImage: "checkmark")
+                                .font(.vl(12))
+                                .foregroundStyle(Color.vlSuccess)
+                            Button("Disconnect") { confirmDisconnect = true }
+                                .buttonStyle(VLSecondaryButtonStyle())
+                        }
                     } else if calendar.accessDenied {
                         Button("Open System Settings") { NSWorkspace.shared.open(SystemPrefsURL.calendars) }
                             .buttonStyle(VLSecondaryButtonStyle())
                     } else {
-                        Button("Allow access") { Task { await calendar.requestAccess() } }
-                            .buttonStyle(VLAccentButtonStyle())
+                        Button(appState.calendarDisconnected ? "Connect" : "Allow access") {
+                            Task { await calendar.requestAccess() }
+                        }
+                        .buttonStyle(VLAccentButtonStyle())
                     }
                 }
+            }
+            .alert("Disconnect your calendar?", isPresented: $confirmDisconnect) {
+                Button("Disconnect", role: .destructive) { calendar.disconnect() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Panda stops reading your events: no “Coming up” and no meeting reminders. macOS also removes Panda's calendar access. You can connect again any time.")
             }
 
             if calendar.isAuthorized {
