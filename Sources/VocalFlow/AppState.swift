@@ -32,6 +32,7 @@ private enum DefaultsKey: String {
     case profileCompanyAbout     = "profile_company_about"
     // Calendar
     case showUpcomingMeetings    = "show_upcoming_meetings"
+    case calendarDisconnected    = "calendar_disconnected"
     case showEventsWithoutPeople = "show_events_without_participants"
     case hiddenCalendarIDs       = "hidden_calendar_ids"
     // Notifications
@@ -296,6 +297,11 @@ class AppState: ObservableObject {
     @Published var showUpcomingMeetings: Bool {
         didSet { UserDefaults.standard.set(showUpcomingMeetings, forKey: .showUpcomingMeetings) }
     }
+    /// The user disconnected their calendar in Settings: Panda reads no events (even if macOS still
+    /// allows it) until they connect again.
+    @Published var calendarDisconnected: Bool {
+        didSet { UserDefaults.standard.set(calendarDisconnected, forKey: .calendarDisconnected) }
+    }
     /// Include events with no attendees and no video link in "Coming up".
     @Published var showEventsWithoutParticipants: Bool {
         didSet { UserDefaults.standard.set(showEventsWithoutParticipants, forKey: .showEventsWithoutPeople) }
@@ -387,6 +393,7 @@ class AppState: ObservableObject {
         self.profileCompany = defaults.string(forKey: .profileCompany) ?? ""
         self.profileCompanyAbout = defaults.string(forKey: .profileCompanyAbout) ?? ""
         self.showUpcomingMeetings = flag(.showUpcomingMeetings, default: true)
+        self.calendarDisconnected = flag(.calendarDisconnected, default: false)
         self.showEventsWithoutParticipants = flag(.showEventsWithoutPeople, default: false)
         self.hiddenCalendarIDs = Set(defaults.stringArray(forKey: DefaultsKey.hiddenCalendarIDs.rawValue) ?? [])
         self.notifyScheduledMeetings = flag(.notifyScheduledMeetings, default: true)

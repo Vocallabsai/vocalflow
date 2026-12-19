@@ -32,7 +32,8 @@ final class CalendarService: ObservableObject {
     private let store = EKEventStore()
     private var changeObserver: NSObjectProtocol?
     private var refreshTimer: Timer?
-    static let lookaheadDays = 3
+    /// Two weeks, for Home's "Coming up" pages (‹ ›).
+    static let lookaheadDays = 14
 
     init(appState: AppState) {
         self.appState = appState
@@ -50,6 +51,7 @@ final class CalendarService: ObservableObject {
     }
 
     func requestAccess() async {
+        appState.calendarDisconnected = false
         do {
             if #available(macOS 14.0, *) {
                 _ = try await store.requestFullAccessToEvents()
@@ -61,6 +63,26 @@ final class CalendarService: ObservableObject {
         }
         updateAuthorization()
         reload()
+    }
+
+    /// "Disconnect" in Settings: stop reading events now, and take back macOS's calendar access
+    /// for Panda (`tccutil reset`, which needs no admin rights for the user's own app), so
+    /// connecting again asks afresh.
+    func disconnect() {
+        appState.calendarDisconnected = true
+        reload()
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.vocalflow.app"
+        let reset = Process()
+        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        reset.arguments = ["reset", "Calendar", bundleID]
+        reset.terminationHandler = { process in
+            calendarLogger.notice("Calendar disconnected; tccutil reset exited \(process.terminationStatus)")
+        }
+        do {
+            try reset.run()
+        } catch {
+            calendarLogger.error("Couldn't reset calendar access: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func setCalendar(_ calendar: EKCalendar, visible: Bool) {
@@ -98,6 +120,11 @@ final class CalendarService: ObservableObject {
     func meeting(id: String) -> UpcomingMeeting? { upcoming.first { $0.id == id } }
 
     private func updateAuthorization() {
+        if appState.calendarDisconnected {
+            isAuthorized = false
+            accessDenied = false
+            return
+        }
         let status = EKEventStore.authorizationStatus(for: .event)
         if #available(macOS 14.0, *) {
             isAuthorized = status == .fullAccess

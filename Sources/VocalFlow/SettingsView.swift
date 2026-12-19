@@ -224,7 +224,7 @@ struct SettingsView: View {
     private var embeddedHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(section.title)
-                .vlHeading(34)
+                .vlHeading(VLPage.titleSize)
                 .foregroundStyle(Color.vlTextPrimary)
             Text(section.subtitle)
                 .font(.vl(13))

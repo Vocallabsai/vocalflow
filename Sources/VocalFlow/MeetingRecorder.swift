@@ -42,6 +42,8 @@ final class MeetingRecorder: ObservableObject {
     private let store: NotesStore
     private let micEngine = AudioEngine()
     private var systemCapture: AnyObject?
+    /// How much audio each stream produced, checked against the clock at stop.
+    private var audioTally = AudioTally()
     private var meStream: MeetingTranscriber?
     private var themStream: MeetingTranscriber?
     private var unsavedSegments: [TranscriptSegment] = []
@@ -136,9 +138,12 @@ final class MeetingRecorder: ObservableObject {
         let me = makeStream(label: "me", speaker: .me, options: options, noteID: noteID)
         me.start(sessionStart: sessionStart)
         meStream = me
+        let tally = AudioTally()
+        audioTally = tally
 
         do {
             try micEngine.startCapture(deviceUID: appState.selectedAudioDeviceUID) { buffer, _ in
+                tally.add(mic: buffer.frameLength)
                 me.send(buffer)
             }
         } catch {
@@ -154,7 +159,10 @@ final class MeetingRecorder: ObservableObject {
             themStream = them
             let capture = SystemAudioCapture()
             do {
-                try capture.start { buffer in them.send(buffer) }
+                try capture.start { buffer in
+                    tally.add(system: buffer.frameLength)
+                    them.send(buffer)
+                }
                 systemCapture = capture
             } catch {
                 them.cancel()
@@ -172,7 +180,21 @@ final class MeetingRecorder: ObservableObject {
                 await self?.flush()
             }
         }
-        recLogger.info("Meeting recording started for note \(noteID.uuidString, privacy: .public)")
+        let meetState = meet.map { "extension \($0.isConnected ? "connected" : "not connected"), \($0.timeline.inMeeting ? "in a Meet call" : "no Meet call")" } ?? "no extension bridge"
+        recLogger.notice("Meeting recording started for note \(noteID.uuidString, privacy: .public); Google Meet: \(meetState, privacy: .public)")
+    }
+
+    /// Each stream should have produced as many seconds of audio as the recording lasted. A wrong
+    /// sample rate shows up here, e.g. 231 s of system audio in 252 s (44.1 kHz read as 48 kHz).
+    private func logAudioCheck(wall: TimeInterval, systemAudio: Bool) {
+        let seconds = audioTally.seconds
+        let system = systemAudio ? String(format: "%.1f s", seconds.system) : "off"
+        recLogger.notice("Audio check: mic \(String(format: "%.1f", seconds.mic), privacy: .public) s, system audio \(system, privacy: .public), in \(String(format: "%.1f", wall), privacy: .public) s of recording")
+        for (name, audio) in [("mic", seconds.mic), ("system audio", systemAudio ? seconds.system : 0)] {
+            if let off = AudioTally.drift(audio: audio, wall: wall), off > 0.03 {
+                recLogger.error("Audio check: \(name, privacy: .public) is \(Int((off * 100).rounded()))% off the clock; its sample rate is probably wrong")
+            }
+        }
     }
 
     func stop() async {
@@ -187,7 +209,11 @@ final class MeetingRecorder: ObservableObject {
         if #available(macOS 14.2, *) {
             (systemCapture as? SystemAudioCapture)?.stop()
         }
+        let hadSystemAudio = systemCapture != nil
         systemCapture = nil
+        if let startedAt = recordingStartedAt {
+            logAudioCheck(wall: Date().timeIntervalSince(startedAt), systemAudio: hadSystemAudio)
+        }
 
         // Let both streams deliver their last finals before flushing.
         let streams = [meStream, themStream].compactMap { $0 }
@@ -212,7 +238,7 @@ final class MeetingRecorder: ObservableObject {
         activeNoteID = nil
         recordingStartedAt = nil
         appState.isMeetingActive = false
-        recLogger.info("Meeting recording stopped; \(self.segments.count) transcript lines, \(self.echoLinesRemoved) echo lines from the speakers removed, \(self.namedLines) of \(self.themVoices.count) other-side lines named from Google Meet")
+        recLogger.notice("Meeting recording stopped; \(self.segments.count) transcript lines, \(self.echoLinesRemoved) echo lines from the speakers removed, \(self.namedLines) of \(self.themVoices.count) other-side lines named from Google Meet")
 
         if appState.isLLMConfigured && appState.autoGenerateNotes {
             await enhance(noteID: noteID)
@@ -344,7 +370,6 @@ final class MeetingRecorder: ObservableObject {
         }
         let names = SpeakerNamer.names(for: lines,
                                        spans: meet.timeline.speakingSpans(from: from, to: now, now: now).filter { notUser($0.name) },
-                                       captions: meet.timeline.captions(from: from, to: now).filter { notUser($0.name) },
                                        remoteNames: meet.timeline.remoteNames(from: from, to: now).filter(notUser))
         namedLines = names.count
         let unsaved = Set(unsavedSegments.map(\.id))
@@ -429,5 +454,33 @@ final class MeetingRecorder: ObservableObject {
             unsavedSegments.insert(contentsOf: batch.map { current[$0.id] ?? $0 }, at: 0)
             for line in batch { renamedSaved[line.id] = nil }
         }
+    }
+}
+
+/// Counts the 16 kHz frames each meeting stream handed on, from the audio threads, so a recording
+/// can check that its audio kept pace with the clock (`MeetingRecorder.logAudioCheck`).
+final class AudioTally: @unchecked Sendable {
+    private let lock = NSLock()
+    private var micFrames: Int64 = 0
+    private var systemFrames: Int64 = 0
+
+    func add(mic frames: AVAudioFrameCount) {
+        lock.lock(); micFrames += Int64(frames); lock.unlock()
+    }
+
+    func add(system frames: AVAudioFrameCount) {
+        lock.lock(); systemFrames += Int64(frames); lock.unlock()
+    }
+
+    var seconds: (mic: Double, system: Double) {
+        lock.lock(); defer { lock.unlock() }
+        return (Double(micFrames) / 16_000, Double(systemFrames) / 16_000)
+    }
+
+    /// How far `audio` seconds are from `wall` seconds of recording, as a share (0.08 = 8% off).
+    /// nil when there's no audio or the recording is too short to tell.
+    static func drift(audio: Double, wall: Double) -> Double? {
+        guard wall >= 20, audio > 0 else { return nil }
+        return abs(audio - wall) / wall
     }
 }

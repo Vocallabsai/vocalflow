@@ -7,9 +7,9 @@ private let bridgeLogger = Logger(subsystem: "com.vocalflow.app", category: "mee
 
 /// The local link to the Zibi browser extension (`extension/` in this repo): a WebSocket server
 /// on this Mac only (127.0.0.1 / ::1, never the network). The extension's service worker connects
-/// and reports what it sees in Google Meet: who's in the call, who Meet shows speaking, and Meet's
-/// captions; that goes into `timeline` for `SpeakerNamer`. Zibi answers with whether it's
-/// recording, which the extension's popup shows.
+/// and reports what it sees in Google Meet: who's in the call and when Meet shows each of them
+/// speaking (timing only, never captions or audio). That goes into `timeline` for `SpeakerNamer`.
+/// Zibi answers with whether it's recording, which the extension's popup shows.
 ///
 /// Only the extension may connect: the handshake's `Origin` must be its `chrome-extension://` id.
 /// Browsers always send a page's real origin with a WebSocket, so no website can talk to Zibi
@@ -86,7 +86,10 @@ final class MeetExtensionBridge: ObservableObject {
 
         do {
             let port = requestedPort == 0 ? NWEndpoint.Port.any : NWEndpoint.Port(rawValue: requestedPort) ?? .any
-            let listener = try NWListener(using: parameters, on: port)
+            // Bound to 127.0.0.1 itself, not every address: a listener on `*` made macOS ask for
+            // "Local Network" access again after every rebuild (it keys that on the binary).
+            parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
+            let listener = try NWListener(using: parameters)
             listener.stateUpdateHandler = { [weak self] state in
                 Task { @MainActor in self?.listenerChanged(state) }
             }
@@ -160,7 +163,7 @@ final class MeetExtensionBridge: ObservableObject {
                     self.connections.removeValue(forKey: id)
                     if self.greeted.remove(id) != nil {
                         self.connectionCount = self.greeted.count
-                        bridgeLogger.info("Extension disconnected")
+                        bridgeLogger.notice("Extension disconnected")
                     }
                 default:
                     break
@@ -201,7 +204,7 @@ final class MeetExtensionBridge: ObservableObject {
             greeted.insert(id)
             connectionCount = greeted.count
             send(["type": "welcome", "v": 1, "app": "Panda", "recording": recording], on: connection)
-            bridgeLogger.info("Extension connected (version \(message["version"] as? String ?? "?", privacy: .public))")
+            bridgeLogger.notice("Extension connected (version \(message["version"] as? String ?? "?", privacy: .public))")
         }
         guard greeted.contains(id) else { return }
         handle(message, from: connection)
@@ -223,7 +226,11 @@ final class MeetExtensionBridge: ObservableObject {
         default:
             break
         }
-        if inMeeting != timeline.inMeeting { inMeeting = timeline.inMeeting }
+        if inMeeting != timeline.inMeeting {
+            inMeeting = timeline.inMeeting
+            // Kept on disk (notice), so a meeting whose names didn't come can be looked into later.
+            bridgeLogger.notice("Google Meet call \(self.inMeeting ? "joined" : "left", privacy: .public) (\(self.timeline.people.count) others listed)")
+        }
         if meetingTitle != timeline.meetingTitle { meetingTitle = timeline.meetingTitle }
         if participantCount != timeline.people.count { participantCount = timeline.people.count }
     }

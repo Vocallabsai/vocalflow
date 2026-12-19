@@ -113,6 +113,8 @@ cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
 cp -R "Resources/en.lproj" "${RESOURCES_DIR}/en.lproj"
 # Bundled typefaces (Space Grotesk, IBM Plex Mono; SIL OFL), loaded via ATSApplicationFontsPath.
 cp -R "Resources/Fonts" "${RESOURCES_DIR}/Fonts"
+# The landing page's photos (CC0 / public domain, sources in Resources/Landing/CREDITS.txt).
+cp -R "Resources/Landing" "${RESOURCES_DIR}/Landing"
 # The "who said what" Chrome extension, offered from Settings → Preferences.
 
 # Embed Sparkle.framework (universal). The executable finds it via the

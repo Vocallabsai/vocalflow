@@ -24,7 +24,7 @@ const meetPorts = new Set();
 // The latest meeting and roster, re-sent whenever the socket (re)opens.
 let meeting = null;
 let roster = null;
-const stats = { speakingEvents: 0, captionLines: 0, lastSpeaker: null, lastSpeakerAt: null };
+const stats = { speakingEvents: 0, lastSpeaker: null, lastSpeakerAt: null };
 
 function connect() {
   if (socket || retryTimer) return;
@@ -84,7 +84,7 @@ function forward(message) {
     return;
   }
   // The meeting and roster go first on reconnect anyway; queue the rest.
-  if (message.type === 'speaking' || message.type === 'caption') {
+  if (message.type === 'speaking') {
     queue.push(message);
     if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
   }
@@ -107,9 +107,6 @@ function fromMeet(message) {
         stats.lastSpeaker = message.name || null;
         stats.lastSpeakerAt = message.at;
       }
-      break;
-    case 'caption':
-      stats.captionLines += 1;
       break;
     default:
       return;

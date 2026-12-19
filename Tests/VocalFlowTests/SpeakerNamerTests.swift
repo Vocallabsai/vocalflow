@@ -6,7 +6,6 @@ import XCTest
 final class SpeakerNamerTests: XCTestCase {
     private typealias Line = SpeakerNamer.Line
     private typealias Span = SpeakerNamer.Span
-    private typealias Caption = SpeakerNamer.Caption
 
     private func line(_ voice: String?, _ start: Double, _ end: Double, _ text: String = "some words here") -> Line {
         Line(id: UUID(), voice: voice, start: start, end: end, text: text)
@@ -28,14 +27,14 @@ final class SpeakerNamerTests: XCTestCase {
 
     func testEachVoiceGetsTheNameMeetShowedWhileItTalked() {
         let (lines, spans) = conversation()
-        let names = SpeakerNamer.names(for: lines, spans: spans, captions: [], remoteNames: ["Riya", "Aman"])
+        let names = SpeakerNamer.names(for: lines, spans: spans, remoteNames: ["Riya", "Aman"])
         for l in lines { XCTAssertEqual(names[l.id], l.voice == "1:0" ? "Riya" : "Aman") }
     }
 
     func testMeetsLagIsMeasuredNotAssumed() {
         let (lines, spans) = conversation(lag: 0.9)
         XCTAssertEqual(SpeakerNamer.estimateLag(lines: lines, spans: spans), 0.9, accuracy: 0.11)
-        let names = SpeakerNamer.names(for: lines, spans: spans, captions: [], remoteNames: ["Riya", "Aman"])
+        let names = SpeakerNamer.names(for: lines, spans: spans, remoteNames: ["Riya", "Aman"])
         for l in lines { XCTAssertEqual(names[l.id], l.voice == "1:0" ? "Riya" : "Aman") }
     }
 
@@ -49,9 +48,9 @@ final class SpeakerNamerTests: XCTestCase {
         spans.append(Span(name: "Riya", start: 2000, end: 2002))
         spans.append(Span(name: "Aman", start: 2002, end: 2007)) // Meet stuck on Aman while Riya talks
         spans.append(Span(name: "Riya", start: 2007, end: 2008))
-        let own = SpeakerNamer.lineEvidence(long, spans: spans, captions: [])
+        let own = SpeakerNamer.lineEvidence(long, spans: spans)
         XCTAssertGreaterThan(own["Aman"] ?? 0, own["Riya"] ?? 0, "the moment alone points at Aman")
-        let names = SpeakerNamer.names(for: lines, spans: spans, captions: [], remoteNames: ["Riya", "Aman"])
+        let names = SpeakerNamer.names(for: lines, spans: spans, remoteNames: ["Riya", "Aman"])
         XCTAssertEqual(names[long.id], "Riya")
     }
 
@@ -61,7 +60,7 @@ final class SpeakerNamerTests: XCTestCase {
         let split = line("1:2", 3000, 3005)
         lines.append(split)
         spans.append(Span(name: "Riya", start: 3000, end: 3005))
-        let names = SpeakerNamer.names(for: lines, spans: spans, captions: [], remoteNames: ["Riya", "Aman"])
+        let names = SpeakerNamer.names(for: lines, spans: spans, remoteNames: ["Riya", "Aman"])
         XCTAssertEqual(names[split.id], "Riya")
     }
 
@@ -70,26 +69,14 @@ final class SpeakerNamerTests: XCTestCase {
     func testVoicesFromDifferentConnectionsAreNamedSeparately() {
         let before = line("1:0", 100, 106), after = line("2:0", 200, 206)
         let spans = [Span(name: "Riya", start: 100, end: 106), Span(name: "Aman", start: 200, end: 206)]
-        let names = SpeakerNamer.names(for: [before, after], spans: spans, captions: [], remoteNames: ["Riya", "Aman"])
+        let names = SpeakerNamer.names(for: [before, after], spans: spans, remoteNames: ["Riya", "Aman"])
         XCTAssertEqual(names[before.id], "Riya")
         XCTAssertEqual(names[after.id], "Aman")
     }
 
-    func testMeetsCaptionsNameAVoiceWithoutTheIndicator() {
-        let a = line("1:0", 100, 104, "Friday works, Priya will finish the pricing page")
-        let b = line("1:1", 105, 108, "Can we move the launch to Monday?")
-        let captions = [
-            Caption(name: "Riya", text: "Friday works. Priya will finish the pricing page.", start: 100.8, end: 105),
-            Caption(name: "Aman", text: "Can we move the launch to Monday", start: 105.7, end: 108.9),
-        ]
-        let names = SpeakerNamer.names(for: [a, b], spans: [], captions: captions, remoteNames: ["Riya", "Aman"])
-        XCTAssertEqual(names[a.id], "Riya")
-        XCTAssertEqual(names[b.id], "Aman")
-    }
-
     func testAOneToOneCallNamesEveryLine() {
         let lines = [line("1:0", 10, 12), line(nil, 20, 22), line("1:1", 30, 31)]
-        let names = SpeakerNamer.names(for: lines, spans: [], captions: [], remoteNames: ["Riya Sharma (You)", "Riya Sharma"])
+        let names = SpeakerNamer.names(for: lines, spans: [], remoteNames: ["Riya Sharma (You)", "Riya Sharma"])
         XCTAssertEqual(Set(names.values), ["Riya Sharma"])
         XCTAssertEqual(names.count, 3)
     }
@@ -98,26 +85,25 @@ final class SpeakerNamerTests: XCTestCase {
         let a = line("1:0", 100, 110)
         // Meet showed Aman for a quarter second of a ten-second line.
         let spans = [Span(name: "Aman", start: 105, end: 105.25)]
-        let names = SpeakerNamer.names(for: [a], spans: spans, captions: [], remoteNames: ["Riya", "Aman"])
+        let names = SpeakerNamer.names(for: [a], spans: spans, remoteNames: ["Riya", "Aman"])
         XCTAssertNil(names[a.id])
     }
 
     func testNothingFromMeetNamesNothing() {
         let (lines, _) = conversation()
-        XCTAssertTrue(SpeakerNamer.names(for: lines, spans: [], captions: [], remoteNames: []).isEmpty)
+        XCTAssertTrue(SpeakerNamer.names(for: lines, spans: [], remoteNames: []).isEmpty)
     }
 
     /// A line without a Deepgram voice is named from its own evidence when that's clear.
     func testALineWithoutAVoiceUsesItsOwnEvidence() {
         let a = line(nil, 100, 104)
         let spans = [Span(name: "Aman", start: 100, end: 104)]
-        let names = SpeakerNamer.names(for: [a], spans: spans, captions: [], remoteNames: ["Riya", "Aman"])
+        let names = SpeakerNamer.names(for: [a], spans: spans, remoteNames: ["Riya", "Aman"])
         XCTAssertEqual(names[a.id], "Aman")
     }
 
     func testCleanDropsTheYouMarker() {
         XCTAssertEqual(SpeakerNamer.clean(" Riya Sharma (You), "), "Riya Sharma")
-        XCTAssertEqual(SpeakerNamer.normalizedWords("Ça va? Très BIEN."), ["ca", "va", "tres", "bien"])
     }
 
     /// Real calls (2026-12-16): Meet listed the user like anyone else. The profile name finds them

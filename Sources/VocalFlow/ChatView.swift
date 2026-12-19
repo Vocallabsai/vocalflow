@@ -11,7 +11,7 @@ struct ChatPage: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Chat")
-                    .vlHeading(34) // like Home and the settings pages
+                    .vlHeading(VLPage.titleSize) // like Home and the settings pages
                     .foregroundStyle(Color.vlTextPrimary)
                 Spacer()
                 Button {
