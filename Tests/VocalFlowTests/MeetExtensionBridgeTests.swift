@@ -116,13 +116,26 @@ final class MeetExtensionBridgeTests: XCTestCase {
         XCTAssertEqual(t.speakingSpans(from: 1000, to: 1010, now: 1005), [])
     }
 
-    func testCaptionsAreKeptWithTheirTimes() {
+    /// Names come from speaker timing only (the mentor's rule, 2026-12-19). Extension 0.1.2 and
+    /// older still send Meet's captions: they're accepted, so the link stays healthy, but dropped.
+    func testCaptionsFromOldExtensionsAreDropped() {
         var t = MeetTimeline()
-        apply(&t, #"{"type":"roster","at":1000000,"self":{"id":"me","name":"Sneha"},"people":[]}"#)
+        apply(&t, #"{"type":"roster","at":1000000,"self":{"id":"me","name":"Sneha"},"people":[{"id":"p2","name":"Riya"},{"id":"p3","name":"Aman"}]}"#)
         apply(&t, #"{"type":"caption","at":1003000,"name":"Riya","text":"Friday works.","start":1001000,"end":1003000}"#)
-        apply(&t, #"{"type":"caption","at":1004000,"name":"Sneha","text":"Great.","start":1003500,"end":1004000}"#)
-        XCTAssertEqual(t.captions(from: 1000, to: 1010),
-                       [SpeakerNamer.Caption(name: "Riya", text: "Friday works.", start: 1001, end: 1003)])
+        XCTAssertEqual(t.speakingSpans(from: 1000, to: 1010, now: 1005), [])
+        XCTAssertEqual(t.remoteNames(from: 1000, to: 1010), ["Aman", "Riya"])
+    }
+
+    /// The last list came before the recording (the Meet tab was hidden after it): the people on it
+    /// still count while the call is on, and until the moment it ends.
+    func testPeopleOnTheLastListCountUntilTheCallEnds() {
+        var t = MeetTimeline()
+        apply(&t, #"{"type":"meeting","state":"joined","code":"abc-defg-hij","at":1000000}"#)
+        apply(&t, #"{"type":"roster","at":1000000,"self":{"id":"me","name":"Sneha"},"people":[{"id":"p2","name":"Navjot Kumar Singh"}]}"#)
+        XCTAssertEqual(t.remoteNames(from: 1200, to: 1300), ["Navjot Kumar Singh"], "no newer list while the tab was hidden")
+        apply(&t, #"{"type":"meeting","state":"left","at":1250000}"#)
+        XCTAssertEqual(t.remoteNames(from: 1200, to: 1300), ["Navjot Kumar Singh"], "there until the call ended")
+        XCTAssertEqual(t.remoteNames(from: 1400, to: 1500), [], "not after it")
     }
 
     func testOldHistoryIsForgotten() {
@@ -131,6 +144,32 @@ final class MeetExtensionBridgeTests: XCTestCase {
         apply(&t, #"{"type":"speaking","at":1002000,"id":"p2","name":"Riya","on":false}"#)
         t.prune(before: 1005)
         XCTAssertTrue(t.speakingSpans(from: 0, to: 2000, now: 2000).isEmpty)
+    }
+
+    /// The popup's button: only "start" and "stop" reach the app.
+    func testThePopupCanOnlyStartOrStopNotes() {
+        let bridge = MeetExtensionBridge(port: 0)
+        var asked: [String] = []
+        bridge.onCommand = { asked.append($0) }
+        bridge.handle(["type": "command", "action": "start"])
+        bridge.handle(["type": "command", "action": "stop"])
+        bridge.handle(["type": "command", "action": "delete-all-notes"])
+        bridge.handle(["type": "command"])
+        XCTAssertEqual(asked, ["start", "stop"])
+    }
+
+    /// A Meet call starting is announced once, not again with every list of people.
+    func testAMeetCallStartingIsAnnouncedOnce() {
+        let bridge = MeetExtensionBridge(port: 0)
+        var joins: [String?] = []
+        bridge.onMeetingJoined = { code, _ in joins.append(code) }
+        bridge.handle(["type": "meeting", "state": "joined", "code": "abc-defg-hij", "title": "Weekly sync", "at": 1_000_000.0])
+        bridge.handle(["type": "roster", "at": 1_000_500.0, "people": [["id": "p2", "name": "Riya"]]])
+        bridge.handle(["type": "roster", "at": 1_002_500.0, "people": [["id": "p2", "name": "Riya"]]])
+        XCTAssertEqual(joins, ["abc-defg-hij"])
+        bridge.handle(["type": "meeting", "state": "left", "at": 1_010_000.0])
+        bridge.handle(["type": "meeting", "state": "joined", "code": "xyz-abcd-efg", "at": 1_020_000.0])
+        XCTAssertEqual(joins, ["abc-defg-hij", "xyz-abcd-efg"])
     }
 
     func testUnknownMessagesAreIgnored() {

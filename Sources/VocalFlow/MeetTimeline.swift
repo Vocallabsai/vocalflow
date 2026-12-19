@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the Zibi browser extension has reported from Google Meet: who's in the call, when Meet
-/// showed each of them speaking, and Meet's captions. `MeetExtensionBridge` feeds it the
+/// What the Zibi browser extension has reported from Google Meet: who's in the call and when Meet
+/// showed each of them speaking (timing only; no captions). `MeetExtensionBridge` feeds it the
 /// extension's messages; `MeetingRecorder` reads a recording's time window from it for
 /// `SpeakerNamer`. Pure (no clock, no I/O). Times are seconds since 1970; messages carry
 /// milliseconds (`Date.now()` in the browser, the same clock as this Mac's).
@@ -28,7 +28,6 @@ struct MeetTimeline {
     /// Everyone else Meet currently lists, by participant id.
     private(set) var people: [String: String] = [:]
     private(set) var spans: [Span] = []
-    private(set) var captions: [SpeakerNamer.Caption] = []
     /// Who speaks right now: participant id → (name, since).
     private var speaking: [String: (name: String, start: TimeInterval)] = [:]
     /// When each other participant was first and last listed.
@@ -47,6 +46,10 @@ struct MeetTimeline {
                 if let title = message["title"] as? String, !title.isEmpty { meetingTitle = title }
             } else {
                 closeAll(at: at)
+                // Everyone still listed was there until now.
+                for name in people.values {
+                    if let seen = listed[name] { listed[name] = (seen.first, max(seen.last, at)) }
+                }
                 people = [:]
             }
             inMeeting = joined
@@ -77,12 +80,9 @@ struct MeetTimeline {
                 }
             }
         case "caption":
-            let name = SpeakerNamer.clean(message["name"] as? String ?? "")
-            let text = (message["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty, !text.isEmpty else { return false }
-            let start = Self.seconds(message["start"]) ?? at
-            let end = Self.seconds(message["end"]) ?? at
-            captions.append(SpeakerNamer.Caption(name: name, text: text, start: min(start, end), end: max(start, end)))
+            // Extension 0.1.2 and older also sent Meet's captions. Names now come from speaker
+            // timing only, so their text is dropped unread.
+            break
         case "hello", "ping":
             break
         default:
@@ -100,19 +100,20 @@ struct MeetTimeline {
             .map { SpeakerNamer.Span(name: $0.name, start: $0.start, end: $0.end) }
     }
 
-    func captions(from: TimeInterval, to: TimeInterval) -> [SpeakerNamer.Caption] {
-        captions.filter { $0.end >= from && $0.start <= to && !isMe(id: nil, name: $0.name) }
-    }
-
-    /// Everyone on the other side Meet listed between `from` and `to`.
+    /// Everyone on the other side Meet listed between `from` and `to`. Whoever is on the latest list
+    /// of a call that's still on counts as there until now: the extension stops sending lists while
+    /// the Meet tab is hidden (Chrome stops drawing Meet's tiles), and a recording watched from
+    /// Panda's window got no names on 2026-12-19 because the last list predated it.
     func remoteNames(from: TimeInterval, to: TimeInterval) -> [String] {
-        listed.filter { $0.value.last >= from - 10 && $0.value.first <= to }.map(\.key).sorted()
+        let present = inMeeting ? Set(people.values) : []
+        return listed
+            .filter { ($0.value.last >= from - 10 || present.contains($0.key)) && $0.value.first <= to }
+            .map(\.key).sorted()
     }
 
     /// Forgets what's older than `cutoff`, so a long-running app doesn't grow without bound.
     mutating func prune(before cutoff: TimeInterval) {
         spans.removeAll { $0.end < cutoff }
-        captions.removeAll { $0.end < cutoff }
         listed = listed.filter { $0.value.last >= cutoff }
     }
 

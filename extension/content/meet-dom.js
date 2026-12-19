@@ -8,10 +8,6 @@ const PandaDom = (() => {
   // Each participant's tile (and their row in the People panel) carries this attribute.
   const PARTICIPANT = '[data-participant-id]';
   const NAME_IN_TILE = '[data-self-name], [jsname="gNMbOd"], .zWfAib, .XEazBc';
-  // Captions (jsname values seen in 2026; see extension/README.md "When Meet changes").
-  const CAPTION_CONTAINERS = ['[jsname="tgaKEf"]', '[jsname="DS9Ooe"]', '.nMcdL'];
-  const CAPTION_WORDS = ['captions', 'untertitel', 'sous-titres', 'subtítulos', 'legendas', 'sottotitoli',
-    'ondertiteling', 'napisy', 'субтитры', '字幕', '자막', 'उपशीर्षक', 'कैप्शन'];
 
   /** The user's own name: the Google Account button says "Google Account: Name (email)". */
   function selfName() {
@@ -126,59 +122,6 @@ const PandaDom = (() => {
     }
   }
 
-  /** Meet's caption area, if captions are on and someone has spoken. */
-  function captionRegion() {
-    for (const selector of CAPTION_CONTAINERS) {
-      const el = document.querySelector(selector);
-      if (el && !el.closest('[role="dialog"]')) return { el, hook: selector };
-    }
-    for (const el of document.querySelectorAll('[role="region"][aria-label]')) {
-      const label = (el.getAttribute('aria-label') || '').toLowerCase();
-      if (CAPTION_WORDS.some((w) => label.includes(w))) return { el, hook: 'region' };
-    }
-    return null;
-  }
-
-  const blockKeys = new WeakMap();
-  let nextBlock = 1;
-  function keyFor(el) {
-    if (!blockKeys.has(el)) blockKeys.set(el, `b${nextBlock++}`);
-    return blockKeys.get(el);
-  }
-
-  /** The caption blocks on screen: [{ key, name, text }], one per speaker turn. */
-  function captionBlocks(region) {
-    const blocks = [];
-    const byJsname = region.querySelectorAll('[jsname="YSxPC"]');
-    if (byJsname.length) {
-      for (const block of byJsname) {
-        const name = block.querySelector('[jsname="r4nke"]')?.textContent;
-        const text = block.querySelector('[jsname="bVV8Bd"]')?.textContent;
-        if (name && text) blocks.push({ key: keyFor(block), name: name.trim(), text });
-      }
-      return blocks;
-    }
-    const byClass = region.querySelectorAll('.nMcdL');
-    if (byClass.length) {
-      for (const block of byClass) {
-        const name = block.querySelector('.NWpY1d, .KcIKyf')?.textContent;
-        const text = block.querySelector('.ygicle, .bh44bd')?.textContent;
-        if (name && text) blocks.push({ key: keyFor(block), name: name.trim(), text });
-      }
-      return blocks;
-    }
-    // Structure: each turn is a block whose first short text is the name and last is the words.
-    for (const block of region.children) {
-      const texts = [...block.querySelectorAll('div, span')]
-        .filter((el) => el.children.length === 0 && el.textContent.trim())
-        .map((el) => el.textContent.trim());
-      if (texts.length >= 2 && texts[0].length <= 60) {
-        blocks.push({ key: keyFor(block), name: texts[0], text: texts.slice(1).join(' ') });
-      }
-    }
-    return blocks;
-  }
-
   /** In a call: a meeting code in the URL and someone's tile on screen. */
   function inCall() {
     return Boolean(PandaCore.meetingCode(location.pathname)) && Boolean(document.querySelector(PARTICIPANT));
@@ -190,9 +133,8 @@ const PandaDom = (() => {
     return PandaCore.meetingTitle(tagged ? `Meet - ${tagged}` : document.title, code);
   }
 
-  /** What the page offers, for the popup's "Copy report" (names and counts, never caption text). */
+  /** What the page offers, for the popup's "Copy report" (names and counts). */
   function report(me, people) {
-    const region = captionRegion();
     return {
       url: location.pathname,
       inCall: inCall(),
@@ -203,11 +145,10 @@ const PandaDom = (() => {
       })),
       selfMarkers: document.querySelectorAll('[data-self-name]').length,
       nameHooks: Object.fromEntries(NAME_IN_TILE.split(', ').map((s) => [s, document.querySelectorAll(s).length])),
-      captions: region ? { hook: region.hook, blocks: captionBlocks(region).length } : null,
-      jsnames: Object.fromEntries(['tgaKEf', 'DS9Ooe', 'YSxPC', 'r4nke', 'bVV8Bd', 'gNMbOd']
+      jsnames: Object.fromEntries(['gNMbOd']
         .map((j) => [j, document.querySelectorAll(`[jsname="${j}"]`).length])),
     };
   }
 
-  return { selfName, participants, SpeakingWatcher, captionRegion, captionBlocks, inCall, meetingTitle, report };
+  return { selfName, participants, SpeakingWatcher, inCall, meetingTitle, report };
 })();

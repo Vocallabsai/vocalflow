@@ -177,9 +177,9 @@ struct SignInView: View {
                 .foregroundStyle(Color.vlTextPrimary)
                 .padding(.top, 10)
             Text(model.step == .phone ? "Sign in with your phone number." : "Enter the 6-digit code we just sent you.")
-                .font(.vl(13))
+                .font(.vl(14))
                 .foregroundStyle(Color.vlTextSecondary)
-                .padding(.top, 4)
+                .padding(.top, 8)
             if let reason = account.signedOutReason, model.step == .phone {
                 Text(reason).font(.vl(12, .medium)).foregroundStyle(Color.vlError).padding(.top, 10)
             }
@@ -196,7 +196,7 @@ struct SignInView: View {
                 case .otp:   codeStep
                 }
             }
-            .padding(.top, 22)
+            .padding(.top, 26)
         }
         .frame(maxWidth: 380, alignment: .leading)
         .background(alignment: .topLeading) {
@@ -360,6 +360,8 @@ private struct PrimaryWideButton: View {
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
+    private var active: Bool { isEnabled || loading }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
@@ -372,11 +374,18 @@ private struct PrimaryWideButton: View {
                 }
             }
             .font(.vl(14, .semibold))
-            .foregroundStyle(Color.vlOnAccent)
+            .foregroundStyle(active ? Color.vlOnAccent : Color.vlTextSecondary)
             .frame(maxWidth: .infinity)
             .frame(height: 42)
-            .background(LinearGradient.vlAccent, in: RoundedRectangle(cornerRadius: 10))
-            .opacity(isEnabled || loading ? 1 : 0.45)
+            // Off (nothing typed yet): a plain grey button whose words still read, not a faded green.
+            .background {
+                if active {
+                    RoundedRectangle(cornerRadius: 10).fill(LinearGradient.vlAccent)
+                } else {
+                    RoundedRectangle(cornerRadius: 10).fill(Color.vlControlBg)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.vlControlBorder, lineWidth: 1))
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

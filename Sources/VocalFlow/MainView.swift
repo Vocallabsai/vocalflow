@@ -238,11 +238,11 @@ struct SidebarProfileCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Button(action: openProfile) {
-                    HStack(spacing: 10) {
-                        PandaMark(size: 34)
-                        Text(name).font(.vl(13.5, .semibold)).foregroundStyle(Color.vlTextPrimary)
+                    HStack(spacing: 8) {
+                        PandaMark(size: 30)
+                        Text(name).font(.vl(13, .semibold)).foregroundStyle(Color.vlTextPrimary)
                             .lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
                     }
@@ -251,6 +251,16 @@ struct SidebarProfileCard: View {
                 .buttonStyle(.plain)
                 .help("Settings")
                 SidebarHelpMenu(openSettings: openSettings)
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape")
+                        .font(.vl(11, .medium))
+                        .foregroundStyle(Color.vlTextSecondary)
+                        .frame(width: 24, height: 24)
+                        .overlay(Circle().stroke(Color.vlControlBorder, lineWidth: 1))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Settings")
             }
             UsageMeterBar(meter: meter)
         }
@@ -273,9 +283,9 @@ private struct SidebarHelpMenu: View {
             Button("Settings…", action: openSettings)
         } label: {
             Image(systemName: "questionmark")
-                .font(.vl(12, .medium))
+                .font(.vl(11, .medium))
                 .foregroundStyle(Color.vlTextSecondary)
-                .frame(width: 28, height: 28)
+                .frame(width: 24, height: 24)
                 .overlay(Circle().stroke(Color.vlControlBorder, lineWidth: 1))
                 .contentShape(Circle())
         }
@@ -422,9 +432,10 @@ private struct NotesListPage: View {
     let startEventNotes: (UpcomingMeeting) -> Void
 
     @State private var notePendingDelete: Note?
-    /// Which page of the meetings list is showing (10 meetings a page).
+    /// Which page of the meetings list is showing. 8 a page, so a page and "Coming up" fit in the
+    /// window without scrolling (the user asked, 2026-12-19).
     @State private var page = 0
-    static let pageSize = 10
+    static let pageSize = 8
 
     private var folder: Folder? {
         if case .folder(let id) = router.route { return store.folders.first { $0.id == id } }
@@ -442,53 +453,24 @@ private struct NotesListPage: View {
     var body: some View {
         ScrollViewReader { proxy in
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 12) {
                 banners
                     .id("top")
 
-                if folder == nil {
-                    Text("Home")
-                        .vlHeading(34)
-                        .foregroundStyle(Color.vlTextPrimary)
-                    HomeBanner(appState: appState)
-                    QuickAccessRow(appState: appState, router: router)
-                        .padding(.top, 10)
-                        .padding(.bottom, 14)
-                }
-
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(folder?.name ?? "Your meetings")
-                            .vlHeading(folder == nil ? 26 : 32)
-                            .foregroundStyle(Color.vlTextPrimary)
-                    }
-                    Spacer()
-                    Button {
-                        Task {
-                            let note = await store.createNote(folderID: folder?.id)
-                            router.openNoteID = note.id
-                        }
-                    } label: {
-                        Label("New note", systemImage: "square.and.pencil")
-                    }
-                    .buttonStyle(VLSecondaryButtonStyle())
-
-                    Button {
-                        Task {
-                            let note = await store.createNote(folderID: folder?.id)
-                            router.openNoteID = note.id
-                            await recorder.start(noteID: note.id)
-                        }
-                    } label: {
-                        Label("Start meeting", systemImage: "record.circle")
-                    }
-                    .buttonStyle(VLAccentButtonStyle())
-                    .disabled(recorder.state != .idle)
-                }
-
+                // Granola's layout. On Home the actions sit on "Coming up"'s heading line, so the
+                // card and the first meetings fit without scrolling; elsewhere they get their own row.
                 if folder == nil && appState.showUpcomingMeetings {
                     ComingUpCard(calendar: calendar, store: store, recorder: recorder, router: router,
-                                 startEventNotes: startEventNotes)
+                                 startEventNotes: startEventNotes, accessory: AnyView(actions))
+                        .padding(.bottom, 6)
+                } else {
+                    HStack(alignment: .center, spacing: 8) {
+                        if let folder {
+                            Text(folder.name).vlHeading(VLPage.titleSize).foregroundStyle(Color.vlTextPrimary)
+                        }
+                        Spacer()
+                        actions
+                    }
                 }
 
                 if store.isLoading && store.notes.isEmpty {
@@ -496,34 +478,25 @@ private struct NotesListPage: View {
                 } else if visibleNotes.isEmpty {
                     emptyState
                 } else {
-                    // Timeline: one card per day, one row per meeting (time | title + summary).
                     ForEach(groupedByDay, id: \.day) { group in
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(Self.dayTitle(group.day).uppercased())
-                                .font(.vlMono(11, .medium))
-                                .kerning(1.2)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(ComingUp.dayTitle(group.day))
+                                .font(.vl(13, .medium))
                                 .foregroundStyle(Color.vlTextSecondary)
-                                .padding(.leading, 2)
-                            VStack(spacing: 0) {
-                                ForEach(Array(group.notes.enumerated()), id: \.element.id) { index, note in
-                                    if index > 0 {
-                                        Rectangle().fill(Color.vlCardBorder).frame(height: 1)
-                                    }
-                                    TimelineRow(
-                                        note: note,
-                                        isRecording: recorder.activeNoteID == note.id,
-                                        isEnhancing: recorder.enhancingNoteIDs.contains(note.id),
-                                        folderName: folder == nil ? store.folders.first { $0.id == note.folderID }?.name : nil,
-                                        folders: store.folders,
-                                        onOpen: { router.openNoteID = note.id },
-                                        onMove: { move(note, to: $0) },
-                                        onDelete: { notePendingDelete = note }
-                                    )
-                                }
+                                .padding(.leading, 10)
+                                .padding(.bottom, 2)
+                            ForEach(group.notes) { note in
+                                NoteRow(
+                                    note: note,
+                                    isRecording: recorder.activeNoteID == note.id,
+                                    isEnhancing: recorder.enhancingNoteIDs.contains(note.id),
+                                    folderName: folder == nil ? store.folders.first { $0.id == note.folderID }?.name : nil,
+                                    folders: store.folders,
+                                    onOpen: { router.openNoteID = note.id },
+                                    onMove: { move(note, to: $0) },
+                                    onDelete: { notePendingDelete = note }
+                                )
                             }
-                            .background(Color.vlCardBg, in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.vlCardBorder, lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
                         .padding(.bottom, 8)
                     }
@@ -621,6 +594,33 @@ private struct NotesListPage: View {
         .padding(.top, 4)
     }
 
+    /// New note / Start meeting.
+    private var actions: some View {
+        HStack(spacing: 8) {
+            Button {
+                Task {
+                    let note = await store.createNote(folderID: folder?.id)
+                    router.openNoteID = note.id
+                }
+            } label: {
+                Label("New note", systemImage: "plus")
+            }
+            .buttonStyle(VLSecondaryButtonStyle())
+
+            Button {
+                Task {
+                    let note = await store.createNote(folderID: folder?.id)
+                    router.openNoteID = note.id
+                    await recorder.start(noteID: note.id)
+                }
+            } label: {
+                Label("Start meeting", systemImage: "record.circle")
+            }
+            .buttonStyle(VLAccentButtonStyle())
+            .disabled(recorder.state != .idle)
+        }
+    }
+
     private var groupedByDay: [(day: Date, notes: [Note])] {
         let calendar = Calendar.current
         var order: [Date] = []
@@ -631,270 +631,6 @@ private struct NotesListPage: View {
             groups[day, default: []].append(note)
         }
         return order.map { ($0, groups[$0] ?? []) }
-    }
-
-    static func dayTitle(_ day: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(day) { return "Today" }
-        if calendar.isDateInYesterday(day) { return "Yesterday" }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMMM d, yyyy"
-        return formatter.string(from: day)
-    }
-}
-
-/// "Coming up": the next meetings from the Mac's calendar, with one-click notes.
-private struct ComingUpCard: View {
-    @ObservedObject var calendar: CalendarService
-    @ObservedObject var store: NotesStore
-    @ObservedObject var recorder: MeetingRecorder
-    @ObservedObject var router: MainWindowRouter
-    let startEventNotes: (UpcomingMeeting) -> Void
-
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "h:mma"
-        f.amSymbol = "am"
-        f.pmSymbol = "pm"
-        return f
-    }()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("COMING UP")
-                .font(.vlMono(11, .medium))
-                .kerning(1.2)
-                .foregroundStyle(Color.vlTextSecondary)
-                .padding(.leading, 2)
-
-            Group {
-                if !calendar.isAuthorized {
-                    HStack(spacing: 12) {
-                        Image(systemName: "calendar").foregroundStyle(Color.vlAccentHover)
-                        Text("Connect your calendar")
-                            .font(.vl(13))
-                            .foregroundStyle(Color.vlTextSecondary)
-                        Spacer()
-                        Button("Connect") { router.route = .settings(.calendar) }
-                            .buttonStyle(VLSecondaryButtonStyle())
-                    }
-                    .padding(16)
-                } else if calendar.upcoming.isEmpty {
-                    HStack(spacing: 10) {
-                        Image(systemName: "calendar.badge.checkmark").foregroundStyle(Color.vlTextSecondary)
-                        Text("No upcoming meetings in the next \(CalendarService.lookaheadDays) days")
-                            .font(.vl(13))
-                            .foregroundStyle(Color.vlTextSecondary)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(calendar.upcoming.prefix(4).enumerated()), id: \.element.id) { index, meeting in
-                            if index > 0 { Rectangle().fill(Color.vlCardBorder).frame(height: 1) }
-                            row(meeting)
-                        }
-                    }
-                }
-            }
-            .background(Color.vlCardBg, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.vlCardBorder, lineWidth: 1))
-        }
-    }
-
-    private func row(_ meeting: UpcomingMeeting) -> some View {
-        let existing = store.notes.first { $0.calendarEventID == meeting.id }
-        let isLive = meeting.start <= Date() && meeting.end > Date()
-        return HStack(spacing: 14) {
-            VStack(spacing: 0) {
-                Text(Self.dayLabel(meeting.start))
-                    .font(.vl(10, .semibold))
-                    .foregroundStyle(isLive ? Color.vlError : Color.vlTextSecondary)
-                Text(Self.dayNumber(meeting.start))
-                    .font(.vl(18, .semibold))
-                    .foregroundStyle(Color.vlTextPrimary)
-            }
-            .frame(width: 40)
-
-            RoundedRectangle(cornerRadius: 2)
-                .fill(Color(cgColor: meeting.calendarColor ?? CGColor(gray: 0.5, alpha: 1)))
-                .frame(width: 3, height: 34)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(meeting.title)
-                    .font(.vl(14, .semibold))
-                    .foregroundStyle(Color.vlTextPrimary)
-                    .lineLimit(1)
-                HStack(spacing: 8) {
-                    Text("\(Self.timeFormatter.string(from: meeting.start)) – \(Self.timeFormatter.string(from: meeting.end))")
-                    if meeting.attendeeCount > 0 { Label("\(meeting.attendeeCount)", systemImage: "person.2") }
-                    if meeting.videoLink != nil { Label("Video call", systemImage: "video") }
-                }
-                .font(.vl(11.5))
-                .foregroundStyle(Color.vlTextSecondary)
-            }
-            Spacer()
-            if let link = meeting.videoLink {
-                Button {
-                    NSWorkspace.shared.open(link)
-                } label: {
-                    Image(systemName: "video")
-                }
-                .buttonStyle(VLSecondaryButtonStyle())
-                .help("Join the call")
-            }
-            if let existing, recorder.activeNoteID != existing.id {
-                Button("Open notes") { router.openNoteID = existing.id }
-                    .buttonStyle(VLSecondaryButtonStyle())
-            }
-            if recorder.state == .idle {
-                Button {
-                    startEventNotes(meeting)
-                } label: {
-                    Label(existing == nil ? "Take notes" : "Resume", systemImage: "record.circle")
-                }
-                .buttonStyle(VLAccentButtonStyle())
-            } else if recorder.activeNoteID == existing?.id {
-                HStack(spacing: 5) { PulsingDot(); Text("Recording") }
-                    .font(.vl(12))
-                    .foregroundStyle(Color.vlError)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-
-    private static func dayLabel(_ date: Date) -> String {
-        if Calendar.current.isDateInToday(date) { return "TODAY" }
-        if Calendar.current.isDateInTomorrow(date) { return "TMRW" }
-        let f = DateFormatter()
-        f.dateFormat = "EEE"
-        return f.string(from: date).uppercased()
-    }
-
-    private static func dayNumber(_ date: Date) -> String {
-        String(Calendar.current.component(.day, from: date))
-    }
-}
-
-/// One meeting in the Home timeline: time on the left, title + summary on the
-/// right, quick actions on hover.
-private struct TimelineRow: View {
-    let note: Note
-    let isRecording: Bool
-    let isEnhancing: Bool
-    let folderName: String?
-    let folders: [Folder]
-    let onOpen: () -> Void
-    let onMove: (UUID?) -> Void
-    let onDelete: () -> Void
-    @State private var hovering = false
-
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "h:mma"
-        f.amSymbol = "am"
-        f.pmSymbol = "pm"
-        return f
-    }()
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 18) {
-            Text(Self.timeFormatter.string(from: note.listDate))
-                .font(.vl(12))
-                .foregroundStyle(Color.vlTextSecondary)
-                .frame(width: 64, alignment: .leading)
-                .padding(.top, 2)
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(note.displayTitle)
-                    .font(.vl(14, .semibold))
-                    .foregroundStyle(Color.vlTextPrimary)
-                    .lineLimit(1)
-                let summary = Self.summary(of: note)
-                if !summary.isEmpty {
-                    Text(summary)
-                        .font(.vl(13))
-                        .foregroundStyle(Color.vlTextPrimary.opacity(0.82))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                metaLine
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if hovering {
-                HStack(spacing: 4) {
-                    Button {
-                        let pasteboard = NSPasteboard.general
-                        pasteboard.clearContents()
-                        pasteboard.setString(note.enhancedNotes ?? note.userNotes, forType: .string)
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                    }
-                    .buttonStyle(.plain)
-                    .help("Copy notes")
-
-                    Menu {
-                        Menu("Move to Folder") {
-                            Button("None") { onMove(nil) }
-                            ForEach(folders) { f in Button(f.name) { onMove(f.id) } }
-                        }
-                        Divider()
-                        Button("Delete Note…", role: .destructive, action: onDelete)
-                            .disabled(isRecording)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .frame(width: 22)
-                }
-                .font(.vl(13))
-                .foregroundStyle(Color.vlTextSecondary)
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
-        .background(hovering ? Color.vlControlBg.opacity(0.55) : .clear)
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture(perform: onOpen)
-    }
-
-    @ViewBuilder
-    private var metaLine: some View {
-        let duration: String? = {
-            guard let start = note.startedAt, let end = note.endedAt, end > start else { return nil }
-            return ElapsedText.format(end.timeIntervalSince(start))
-        }()
-        if isRecording || isEnhancing || duration != nil || folderName != nil {
-            HStack(spacing: 10) {
-                if isRecording {
-                    HStack(spacing: 5) { PulsingDot(); Text("Recording") }
-                        .foregroundStyle(Color.vlError)
-                } else if isEnhancing {
-                    Label("Writing notes…", systemImage: "sparkles")
-                }
-                if let duration { Label(duration, systemImage: "clock") }
-                if let folderName { Label(folderName, systemImage: "folder") }
-            }
-            .font(.vl(11))
-            .foregroundStyle(Color.vlTextSecondary)
-        }
-    }
-
-    /// The enhancer's one-line summary (first plain line after the title), else
-    /// the start of the user's own notes.
-    static func summary(of note: Note) -> String {
-        let source = note.hasEnhancedNotes ? (note.enhancedNotes ?? "") : note.userNotes
-        let lines = source.components(separatedBy: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-*• ")) }
-            .map { $0.hasPrefix("[ ] ") || $0.hasPrefix("[x] ") ? String($0.dropFirst(4)) : $0 }
-        return lines.prefix(note.hasEnhancedNotes ? 1 : 3).joined(separator: " ")
-            .replacingOccurrences(of: "**", with: "")
     }
 }
 
