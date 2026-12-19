@@ -126,6 +126,18 @@ final class MeetExtensionBridgeTests: XCTestCase {
         XCTAssertEqual(t.remoteNames(from: 1000, to: 1010), ["Aman", "Riya"])
     }
 
+    /// The last list came before the recording (the Meet tab was hidden after it): the people on it
+    /// still count while the call is on, and until the moment it ends.
+    func testPeopleOnTheLastListCountUntilTheCallEnds() {
+        var t = MeetTimeline()
+        apply(&t, #"{"type":"meeting","state":"joined","code":"abc-defg-hij","at":1000000}"#)
+        apply(&t, #"{"type":"roster","at":1000000,"self":{"id":"me","name":"Sneha"},"people":[{"id":"p2","name":"Navjot Kumar Singh"}]}"#)
+        XCTAssertEqual(t.remoteNames(from: 1200, to: 1300), ["Navjot Kumar Singh"], "no newer list while the tab was hidden")
+        apply(&t, #"{"type":"meeting","state":"left","at":1250000}"#)
+        XCTAssertEqual(t.remoteNames(from: 1200, to: 1300), ["Navjot Kumar Singh"], "there until the call ended")
+        XCTAssertEqual(t.remoteNames(from: 1400, to: 1500), [], "not after it")
+    }
+
     func testOldHistoryIsForgotten() {
         var t = MeetTimeline()
         apply(&t, #"{"type":"speaking","at":1000000,"id":"p2","name":"Riya","on":true}"#)

@@ -90,3 +90,18 @@ test('leaving the meeting page ends the call at once', () => {
   assert.equal(call.update({ onCallPage: false, tilesShown: false }, 500), 'left');
   assert.equal(call.leave(), null, 'nothing more to leave');
 });
+
+test('a hidden Meet tab has no tiles, and that is not leaving the call', () => {
+  const call = new CallPresence({ grace: 15000 });
+  call.update({ onCallPage: true, tilesShown: true }, 0);
+  // The user switches to Panda's window for minutes: Chrome stops drawing Meet's tiles.
+  assert.equal(call.update({ onCallPage: true, tilesShown: false, hidden: true }, 1000), null);
+  assert.equal(call.update({ onCallPage: true, tilesShown: false, hidden: true }, 300000), null);
+  assert.ok(call.unsure, 'keep the last list of people meanwhile');
+  assert.ok(call.inCall);
+  assert.equal(call.update({ onCallPage: true, tilesShown: true }, 301000), null, 'back in view: same call');
+  assert.ok(!call.unsure);
+  // In view with no tiles for 15 s (the "you left the meeting" screen): over.
+  call.update({ onCallPage: true, tilesShown: false, hidden: false }, 302000);
+  assert.equal(call.update({ onCallPage: true, tilesShown: false, hidden: false }, 317000), 'left');
+});

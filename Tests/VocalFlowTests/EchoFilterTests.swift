@@ -48,6 +48,37 @@ final class EchoFilterTests: XCTestCase {
                        "the user may answer with a word the other side also used")
     }
 
+    // A real call, 2026-12-19 (times in ms from the start).
+
+    func testTheirWordsInsideTheUsersSentenceAreCutOut() {
+        let theirs = [them("Nice. Nice. The exam looks fine.", 48_000, 52_800), them("हो गया तेरा?", 52_800, 55_500),
+                      them("अच्छा मतलब एक बचा.", 55_500, 59_600)]
+        XCTAssertEqual(EchoFilter.trimmed(me("क्या? Exam हो गया तेरा? एक ही exam हुआ अभी.", 52_700, 57_000), otherSide: theirs),
+                       "क्या? Exam एक ही exam हुआ अभी.")
+        XCTAssertEqual(EchoFilter.trimmed(me("अच्छा मतलब एक बचा? अभी तो बहुत बार", 57_000, 60_500), otherSide: theirs),
+                       "अभी तो बहुत बार")
+        XCTAssertEqual(EchoFilter.trimmed(me("हो गया तेरा", 52_900, 55_000), otherSide: theirs), "", "all theirs")
+    }
+
+    func testAMicLineInsideTheirsIsEchoEvenWhenHeardDifferently() {
+        // The same audio, heard as English on one stream and Hindi on the other.
+        let theirs = [them("Nice. Nice. The exam looks fine.", 48_000, 52_800)]
+        XCTAssertTrue(EchoFilter.isEcho(me("Nice. तरह exam होता है?", 48_500, 52_700), otherSide: theirs))
+        XCTAssertFalse(EchoFilter.isEcho(me("Nice. तरह exam होता है?", 53_500, 57_700), otherSide: theirs),
+                       "not inside their line: the user's own words")
+    }
+
+    func testTheUsersOwnWordsAreNotCut() {
+        let theirs = [them("the beta is on Friday", 10_000, 12_000)]
+        XCTAssertNil(EchoFilter.trimmed(
+            me("sorry to cut in but can we move the beta because the pricing page is not ready", 10_200, 15_000),
+            otherSide: theirs), "two shared words aren't their sentence")
+        let earlier = [them("अच्छा मतलब एक बचा.", 55_500, 59_600)]
+        XCTAssertNil(EchoFilter.trimmed(me("अभी तो बहुत बार, अच्छा मतलब एक बचा", 61_000, 66_000), otherSide: earlier),
+                     "said again after they finished: the user repeating it")
+        XCTAssertNil(EchoFilter.trimmed(me("हो गया तेरा", 52_900, 55_000), otherSide: []), "no system audio")
+    }
+
     func testWords() {
         XCTAssertEqual(EchoFilter.words("Don't — launch, on FRIDAY!"), ["dont", "launch", "on", "friday"])
         XCTAssertEqual(EchoFilter.words("कल मिलते हैं"), ["कल", "मिलते", "हैं"])

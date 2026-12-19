@@ -541,10 +541,10 @@ private extension View {
 
 private enum Landing {
     /// Every section's content width, and its side and vertical padding, so edges line up.
-    static let readable: CGFloat = 1080
+    static let readable: CGFloat = 1240
     static let side: CGFloat = 40
     /// Above and below each section, so two sections sit twice this apart.
-    static let section: CGFloat = 72
+    static let section: CGFloat = 56
 }
 
 /// The page's photos (`Resources/Landing`): CC0 and public-domain photos from Wikimedia Commons,
@@ -600,21 +600,25 @@ private struct LandingHero: View {
 
     var body: some View {
         let screen = max(560, viewport - LandingView.headerHeight)
-        let pin = top.isFinite ? min(screen, max(0, LandingView.headerHeight - top)) : 0
-        HStack(alignment: .top, spacing: 48) {
+        // The headline's screen, and the "Effortless notes" stretch the demo stays pinned through.
+        let introHeight = min(screen, 680)
+        let effortHeight = min(screen, 480)
+        let pin = top.isFinite ? min(effortHeight, max(0, LandingView.headerHeight - top)) : 0
+        HStack(alignment: .top, spacing: 56) {
             VStack(alignment: .leading, spacing: 0) {
-                intro.frame(height: screen, alignment: .center)
-                EffortlessPanel(viewport: viewport).frame(height: screen, alignment: .center)
+                intro.frame(height: introHeight, alignment: .center)
+                EffortlessPanel(viewport: viewport).frame(height: effortHeight, alignment: .center)
             }
-            .frame(width: 440, alignment: .leading)
+            .frame(width: 520, alignment: .leading)
 
             GeometryReader { column in
+                // Fills its column: smaller on a narrow window, up to a fifth bigger on a wide one.
                 HeroDemoStage(scroll: scroll)
-                    .scaleEffect(min(1, column.size.width / HeroDemoStage.width), anchor: .leading)
+                    .scaleEffect(min(1.2, column.size.width / HeroDemoStage.width), anchor: .leading)
                     .frame(width: column.size.width, height: column.size.height, alignment: .leading)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: screen)
+            .frame(height: introHeight)
             .offset(y: pin)
             .rise(appeared, 0.30)
         }
@@ -633,12 +637,12 @@ private struct LandingHero: View {
                 Text("that speaks").foregroundStyle(Color.vlTextPrimary)
                 SpokenLanguage()
             }
-            .vlHeading(64)
+            .vlHeading(70)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .rise(appeared, 0.10)
             Text("Panda writes up your meetings and types wherever you talk. No bots in your calls. No audio kept.")
-                .font(.vl(17))
+                .font(.vl(19))
                 .foregroundStyle(Color.vlTextSecondary)
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
@@ -673,7 +677,7 @@ private struct SpokenLanguage: View {
                                         removal: .move(edge: .top).combined(with: .opacity)))
                 .animation(.spring(response: 0.5, dampingFraction: 0.85), value: index)
         }
-        .frame(height: 72, alignment: .leading)
+        .frame(height: 84, alignment: .leading)
         .clipped()
     }
 }
@@ -903,7 +907,7 @@ private struct WorksWithStrip: View {
                                  startPoint: .leading, endPoint: .trailing))
         }
         .frame(maxWidth: Landing.readable)
-        .padding(.vertical, 72)
+        .padding(.vertical, 52)
         .padding(.horizontal, Landing.side)
         .frame(maxWidth: .infinity)
         .background(Paper.card)
@@ -954,7 +958,7 @@ private struct MomentsSection: View {
             Color.clear.frame(height: height)
             HStack(alignment: .center, spacing: 64) {
                 stageWords(stage)
-                    .frame(width: 360, alignment: .leading)
+                    .frame(width: 420, alignment: .leading)
                 MomentMock(stage: stage)
                     .frame(maxWidth: .infinity)
             }
@@ -981,12 +985,12 @@ private struct MomentsSection: View {
                 }
             }
             Text(Self.moments[stage].title)
-                .vlHeading(44)
+                .vlHeading(56)
                 .foregroundStyle(Color.vlTextPrimary)
                 .id("title\(stage)")
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
             Text(Self.moments[stage].text)
-                .font(.vl(16.5))
+                .font(.vl(19))
                 .foregroundStyle(Color.vlTextSecondary)
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1014,7 +1018,7 @@ private struct MomentMock: View {
                         subtitle: stage == 0 ? "Starts in 5 min" : stage == 1 ? "Recording · 12:40" : "Ended · 28 min") {
                 content.frame(minHeight: 200, alignment: .topLeading)
             }
-            .frame(width: 330)
+            .frame(maxWidth: 360)
             .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
             .padding(22)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: stage == 2 ? .bottomLeading : .bottomTrailing)
@@ -1022,7 +1026,7 @@ private struct MomentMock: View {
             .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
                                     removal: .move(edge: .top).combined(with: .opacity)))
         }
-        .frame(height: 480)
+        .frame(height: 600)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
@@ -1182,7 +1186,7 @@ private struct ForWhoSection: View {
         VStack(alignment: .leading, spacing: 30) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Who it's for").vlLabel(11.5).foregroundStyle(Paper.accentInk)
-                Text("For people who talk for a living").vlHeading(42).foregroundStyle(Color.vlTextPrimary)
+                Text("For people who talk for a living").vlHeading(48).foregroundStyle(Color.vlTextPrimary)
             }
             .reveal(viewport)
             HStack(alignment: .top, spacing: 16) {
@@ -1191,7 +1195,7 @@ private struct ForWhoSection: View {
                         Image(systemName: item.icon).font(.vl(18)).foregroundStyle(Paper.accentInk)
                             .frame(width: 40, height: 40)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Paper.line))
-                        Text(item.title).font(.vl(17, .semibold)).foregroundStyle(Paper.ink)
+                        Text(item.title).font(.vl(19, .semibold)).foregroundStyle(Paper.ink)
                         Text(item.text).font(.vl(14)).foregroundStyle(Paper.inkSoft).lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1220,7 +1224,7 @@ private struct FeatureRows: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Features").vlLabel(11.5).foregroundStyle(Paper.accentInk)
-                Text("Small app. Big memory.").vlHeading(42).foregroundStyle(Color.vlTextPrimary)
+                Text("Small app. Big memory.").vlHeading(48).foregroundStyle(Color.vlTextPrimary)
             }
             .padding(.bottom, 36)
             .reveal(viewport)
@@ -1259,11 +1263,11 @@ private struct FeatureRows: View {
             Rectangle().fill(Paper.line).frame(height: 1)
             HStack(alignment: .center, spacing: 56) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(title).vlHeading(28).foregroundStyle(Color.vlTextPrimary)
-                    Text(text).font(.vl(15.5)).foregroundStyle(Color.vlTextSecondary).lineSpacing(3)
+                    Text(title).vlHeading(32).foregroundStyle(Color.vlTextPrimary)
+                    Text(text).font(.vl(17.5)).foregroundStyle(Color.vlTextSecondary).lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(width: 380, alignment: .leading)
+                .frame(width: 420, alignment: .leading)
                 // The product on a photo, as Granola's feature rows do.
                 ZStack {
                     LandingPhoto(name: photo)
@@ -1271,15 +1275,15 @@ private struct FeatureRows: View {
                         .clipped()
                         .overlay(Color.black.opacity(0.18))
                     visual()
-                        .frame(maxWidth: 440)
+                        .frame(maxWidth: 520)
                         .padding(28)
                         .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
                 }
-                .frame(maxWidth: .infinity, minHeight: 320)
+                .frame(maxWidth: .infinity, minHeight: 400)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 40)
+            .padding(.vertical, 28)
             .reveal(viewport)
             if last { Rectangle().fill(Paper.line).frame(height: 1) }
         }
@@ -1387,7 +1391,7 @@ private struct FAQSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            Text("Good questions").vlHeading(42).foregroundStyle(Color.vlTextPrimary).reveal(viewport)
+            Text("Good questions").vlHeading(48).foregroundStyle(Color.vlTextPrimary).reveal(viewport)
             VStack(spacing: 0) {
                 ForEach(Array(Self.items.enumerated()), id: \.offset) { i, item in
                     Rectangle().fill(Paper.line).frame(height: 1)
@@ -1433,10 +1437,10 @@ private struct ClosingSection: View {
     var body: some View {
         HStack(spacing: 0) {
             LandingPhoto(name: "conference-room")
-            card.frame(width: 520)
+            card.frame(width: 580)
             LandingPhoto(name: "meeting-table")
         }
-        .frame(height: 470)
+        .frame(height: 520)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Paper.line, lineWidth: 1))
         .frame(maxWidth: Landing.readable)
@@ -1456,7 +1460,7 @@ private struct ClosingSection: View {
             }
             .frame(width: 90, height: 90)
             Text("Your next meeting\nwrites itself.")
-                .vlHeading(42)
+                .vlHeading(48)
                 .foregroundStyle(Color.vlTextPrimary)
                 .multilineTextAlignment(.center)
             Text("Free for Mac. Takes a minute to set up.")
@@ -1622,7 +1626,7 @@ private struct EffortlessPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text("Effortless notes,\nwritten for you.").vlHeading(42).foregroundStyle(Color.vlTextPrimary)
+            Text("Effortless notes,\nwritten for you.").vlHeading(48).foregroundStyle(Color.vlTextPrimary)
             item("pencil.and.outline", "Jot a word or two", "Panda fills in the rest from the conversation.")
             item("person.crop.circle.badge.xmark", "No bot joins your call", "It listens on your Mac, so any call app works.")
             item("globe", "In the language you spoke", "Hindi, English, Hinglish and more come back the same way.")
@@ -1657,12 +1661,12 @@ private struct StatementSection: View {
         FlowLayout(spacing: 14, lineSpacing: 2) {
             ForEach(Array(Self.words.enumerated()), id: \.offset) { i, word in
                 Text(word)
-                    .vlHeading(50)
+                    .vlHeading(58)
                     .foregroundStyle(Color.vlTextPrimary)
                     .opacity(0.16 + 0.84 * min(1, max(0, lit - Double(i))))
             }
         }
-        .frame(maxWidth: 860, alignment: .leading)
+        .frame(maxWidth: 1080, alignment: .leading)
         .frame(maxWidth: Landing.readable, alignment: .leading)
         .padding(.vertical, Landing.section)
         .padding(.horizontal, Landing.side)

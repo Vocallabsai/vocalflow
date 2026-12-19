@@ -70,6 +70,7 @@
     const change = presence.update({
       onCallPage: Boolean(PandaCore.meetingCode(location.pathname)),
       tilesShown: PandaDom.inCall(),
+      hidden: document.hidden,
     }, Date.now());
     if (change === 'joined') {
       joined = true;
@@ -146,7 +147,8 @@
   // The popup asks what this page offers ("Copy report"): names and counts.
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     if (message?.type !== 'report') return false;
-    reply({ ...PandaDom.report(me, people), joined, stats: { ...stats }, speakingNow: tracker.speakingNow });
+    reply({ ...PandaDom.report(me, people), joined, hidden: document.hidden, unsure: presence.unsure,
+      stats: { ...stats }, speakingNow: tracker.speakingNow });
     return false;
   });
 })();
