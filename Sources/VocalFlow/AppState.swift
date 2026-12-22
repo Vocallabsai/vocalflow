@@ -86,7 +86,7 @@ enum HotkeyOption: String, CaseIterable, Identifiable {
         case .leftOption:   return "Left Option (⌥)"
         case .rightCommand: return "Right Command (⌘)"
         case .leftCommand:  return "Left Command (⌘)"
-        case .fn:           return "Fn (🌐)"
+        case .fn:           return "Fn (Globe)"
         }
     }
 

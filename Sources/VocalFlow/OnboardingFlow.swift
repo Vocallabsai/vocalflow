@@ -3,7 +3,8 @@ import Combine
 import SwiftUI
 
 /// The main window until the user is signed in and set up, one step at a time:
-/// welcome → sign in → microphone → accessibility → a practice run → ready.
+/// welcome → sign in → microphone → accessibility → a practice run → the Chrome extension for
+/// Google Meet names → ready.
 /// Steps that are already done (granted permissions) are skipped. No API keys: speech-to-text
 /// and AI run on Zibi's server for any signed-in user. Finishing sets
 /// `appState.onboardingCompleted` and `MainView` switches to the dashboard. Signing out later
@@ -11,8 +12,8 @@ import SwiftUI
 @MainActor
 final class OnboardingFlowModel: ObservableObject {
     enum Step: Int, CaseIterable {
-        case welcome, signIn, microphone, accessibility, practice, ready
-        static let setupSteps: [Step] = [.microphone, .accessibility, .practice, .ready]
+        case welcome, signIn, microphone, accessibility, practice, meetNames, ready
+        static let setupSteps: [Step] = [.microphone, .accessibility, .practice, .meetNames, .ready]
     }
 
     @Published private(set) var step: Step = .welcome
@@ -41,6 +42,7 @@ final class OnboardingFlowModel: ObservableObject {
         switch s {
         case .microphone:    return setup.micGranted
         case .accessibility: return setup.axGranted
+        case .meetNames:     return MeetExtensionBridge.shared.isConnected
         default:             return false
         }
     }
@@ -61,6 +63,9 @@ final class OnboardingFlowModel: ObservableObject {
     }
 
     func didSignOut() { go(to: .welcome, forward: false) }
+
+    /// "Practice again" on the last step, past the extension step.
+    func practiceAgain() { go(to: .practice, forward: false) }
 
     func finish() { appState.onboardingCompleted = true }
 
@@ -97,12 +102,13 @@ struct OnboardingFlow: View {
             Group {
                 switch model.step {
                 case .welcome:       LandingView(appState: appState, onStart: model.advance)
-                case .signIn:        SignInStep(account: account)
+                case .signIn:        SignInStep(account: account, hotkey: appState.selectedHotkey)
                 case .microphone:    MicrophoneStep(setup: model.setup, hotkey: hotkey, next: model.advance)
                 case .accessibility: AccessibilityStep(setup: model.setup, next: model.advance)
                 case .practice:      PracticeStep(appState: appState, axGranted: model.setup.axGranted, hotkey: hotkey,
                                                   next: model.advance)
-                case .ready:         ReadyStep(hotkey: hotkey, finish: model.finish, again: model.back)
+                case .meetNames:     MeetNamesStep(bridge: .shared, next: model.advance)
+                case .ready:         ReadyStep(hotkey: hotkey, finish: model.finish, again: model.practiceAgain)
                 }
             }
             .id(model.step)
@@ -168,24 +174,22 @@ struct OnboardingFlow: View {
 
 // MARK: - Steps
 
-/// Sign-in: a meeting photo with the note Panda would write about it, and the phone form beside it,
-/// both centred in the window at a size that stays moderate on a big screen. The user asked for a
-/// nicer login page (2026-12-19), then for a smaller picture, tidier spacing and a meeting photo.
+/// Sign-in in the landing page's notype style (the user's request, 2026-12-22): a card with a
+/// typewriter headline in its blueprint box and the hotkey stage (the keycap with app tiles flying
+/// out of it), and the phone form beside it, both centred in the window. No photos since then.
 private struct SignInStep: View {
     @ObservedObject var account: AccountManager
+    let hotkey: HotkeyOption
 
     var body: some View {
         GeometryReader { geo in
-            let photoWidth = min(500, geo.size.width * 0.4)
-            let photoHeight = min(600, geo.size.height - 150)
+            let cardWidth = min(560, geo.size.width * 0.42)
+            let cardHeight = min(600, geo.size.height - 150)
             let gap = min(80, max(40, geo.size.width * 0.05))
             HStack(alignment: .center, spacing: gap) {
-                SignInPhotoPanel()
-                    .frame(width: photoWidth, height: photoHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.vlCardBorder, lineWidth: 1))
+                SignInPoster(hotkey: hotkey, width: cardWidth, height: cardHeight)
                 form
-                    .frame(width: min(380, geo.size.width - photoWidth - gap - 80), alignment: .leading)
+                    .frame(width: min(380, geo.size.width - cardWidth - gap - 80), alignment: .leading)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -194,98 +198,85 @@ private struct SignInStep: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
-                PandaMark(size: 26, animated: true)
-                Text("Panda").vlHeading(21, weight: .medium).foregroundStyle(Color.vlTextPrimary)
+                PandaMark(size: 28, animated: true)
+                Text("Panda")
+                    .font(NotypeFont.serif(25))
+                    .tracking(-0.5)
+                    .foregroundStyle(NotypePaper.ink)
             }
             .padding(.bottom, 40)
             SignInView(account: account, showsMascot: false)
             Text("By continuing you agree to Panda's [Terms](https://www.vocallabs.ai/terms-and-conditions) and [Privacy policy](https://www.vocallabs.ai/privacy-policy).")
-                .font(.vl(12))
-                .foregroundStyle(Color.vlTextSecondary)
-                .tint(Color.vlTextPrimary)
-                .lineSpacing(2)
+                .font(NotypeFont.sans(12.5))
+                .foregroundStyle(NotypePaper.muted)
+                .tint(NotypePaper.accentInk)
+                .lineSpacing(NotypeFont.lineGap(12.5))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 28)
         }
     }
 }
 
-/// Meeting photos that cross-fade every few seconds and drift in slowly, the note Panda wrote about
-/// the meeting floating near the top, and a line about Panda at the bottom.
-private struct SignInPhotoPanel: View {
-    static let photos = ["meeting-laptop", "meeting-table"]
-    private static let slot = 7.0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// The sign-in page's card: a kicker, "Sign in once. / Then just talk." drawn in with blueprint
+/// lines, a line about what comes next, and the landing page's hotkey stage, whose tiles fly out of
+/// the key a moment after the page opens.
+private struct SignInPoster: View {
+    let hotkey: HotkeyOption
+    let width: CGFloat
+    let height: CGFloat
+    @State private var shown = false
+    @State private var tilesOut = false
+
+    /// The landing page's stage, drawn at its full size and scaled to the card's width.
+    private static let stage = CGSize(width: 1100, height: 431)
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            let index = reduceMotion ? 0 : Int(t / Self.slot) % Self.photos.count
-            let into = t.truncatingRemainder(dividingBy: Self.slot) / Self.slot
-            ZStack {
-                LandingPhoto(name: Self.photos[index])
-                    .scaleEffect(reduceMotion ? 1 : 1.03 + 0.05 * into)
-                    .id(index)
-                    .transition(.opacity)
-                LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0),
-                                       .init(color: .clear, location: 0.3),
-                                       .init(color: .clear, location: 0.5),
-                                       .init(color: .black.opacity(0.8), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                VStack(alignment: .leading, spacing: 0) {
-                    SignInNoteCard()
-                        .frame(maxWidth: 310)
-                        .offset(y: reduceMotion ? 0 : 4 * sin(t * 0.9))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                    Spacer(minLength: 20)
-                    Text("Every meeting,\nwritten up for you.")
-                        .vlHeading(30)
-                        .foregroundStyle(Color.vlTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Notes in the language you spoke, and typing by voice in any app.")
-                        .font(.vl(14))
-                        .foregroundStyle(Color.vlTextPrimary.opacity(0.8))
-                        .lineSpacing(2)
-                        .padding(.top, 10)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(26)
-            }
-            .animation(.easeInOut(duration: 1.2), value: index)
+        let scale = width / Self.stage.width
+        VStack(spacing: 0) {
+            Spacer(minLength: 24)
+            Text("Almost there")
+                .font(NotypeFont.sans(13))
+                .textCase(.uppercase)
+                .tracking(13 * 0.14)
+                .foregroundStyle(NotypePaper.muted)
+                .opacity(shown ? 1 : 0)
+                .animation(.landing(1).delay(0.05), value: shown)
+            notypeHeadline(min(42, width * 0.075), [("Sign in once.\n", false), ("Then just talk.", true)],
+                           letters: -0.02, words: 0)
+                .foregroundStyle(NotypePaper.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(ConstructionLines(shown: shown, kind: .tagline))
+                .padding(.top, 16)
+                .opacity(shown ? 1 : 0)
+                .offset(y: shown ? 0 : 14)
+                .animation(.landing(1).delay(0.2), value: shown)
+            Text("Hold \(hotkey.displayName) and talk, in any app.")
+                .font(NotypeFont.sans(15))
+                .foregroundStyle(NotypePaper.muted)
+                .multilineTextAlignment(.center)
+                .lineSpacing(NotypeFont.lineGap(15))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: width - 80)
+                .padding(.top, 18)
+                .opacity(shown ? 1 : 0)
+                .animation(.landing(1).delay(0.35), value: shown)
+            Spacer(minLength: 24)
+            KeyStage(width: Self.stage.width, height: Self.stage.height, hotkey: hotkey, live: tilesOut)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: width, height: Self.stage.height * scale, alignment: .topLeading)
+                // The hill carries on below; the keycap and its ledge stay clear of the card's edge.
+                .padding(.bottom, 30)
         }
-    }
-}
-
-/// A note as Panda leaves it after a call: the title, "Notes ready" and what was decided.
-private struct SignInNoteCard: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "doc.text").font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
-                Text("Weekly launch sync").font(.vl(13.5, .semibold)).foregroundStyle(Color.vlTextPrimary)
-                Spacer(minLength: 8)
-                Label("Notes ready", systemImage: "checkmark")
-                    .font(.vl(11.5, .medium))
-                    .foregroundStyle(Color.vlAccent)
-            }
-            Text("Me, Priya, Arjun · 28 min").font(.vl(11.5)).foregroundStyle(Color.vlTextSecondary)
-            VStack(alignment: .leading, spacing: 6) {
-                bullet("Launch moves to Friday")
-                bullet("Arjun sends pricing by noon")
-                bullet("Priya drafts the announcement")
-            }
-            .padding(.top, 2)
-        }
-        .padding(16)
-        .background(Color.vlWindowBg.opacity(0.88), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.vlCardBorder, lineWidth: 1))
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-    }
-
-    private func bullet(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle().fill(Color.vlAccent).frame(width: 4.5, height: 4.5).offset(y: -2)
-            Text(text).font(.vl(13)).foregroundStyle(Color.vlTextPrimary)
+        .frame(width: width, height: height)
+        .background(NotypePaper.raised)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(NotypePaper.line, lineWidth: 1))
+        .onAppear {
+            shown = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { tilesOut = true }
         }
     }
 }
@@ -445,6 +436,45 @@ private struct PracticeStep: View {
     }
 }
 
+/// Real names in Google Meet need the Panda extension in Chrome, so a new user is offered it here,
+/// one click from the Web Store (the user's request, 2026-12-22). Skipped when the extension is
+/// already talking to Panda; once it connects, the step moves on by itself.
+private struct MeetNamesStep: View {
+    @ObservedObject var bridge: MeetExtensionBridge
+    let next: () -> Void
+
+    var body: some View {
+        StepCard {
+            HStack(spacing: 22) {
+                ZStack {
+                    Circle().fill(Color.vlControlBg).frame(width: 92, height: 92)
+                    Image(systemName: "puzzlepiece.extension.fill")
+                        .font(.vl(36))
+                        .foregroundStyle(bridge.isConnected ? Color.vlAccent : Color.vlTextPrimary)
+                }
+                SignalDots(active: bridge.isConnected)
+                PandaMark(size: 92, animated: true)
+            }
+            .padding(.bottom, 6)
+            StepTitle(title: bridge.isConnected ? "Names are on." : "Real names in Google Meet.",
+                      subtitle: bridge.isConnected ? "Join a Meet call in Chrome." : "Add Panda to Chrome. One click.")
+            PillButton(title: bridge.isConnected ? "Continue" : "Add to Chrome") {
+                bridge.isConnected ? next() : MeetExtensionBridge.openWebStore()
+            }
+            .keyboardShortcut(.defaultAction)
+            if !bridge.isConnected {
+                Button("Skip", action: next)
+                    .buttonStyle(.plain)
+                    .font(.vl(13))
+                    .foregroundStyle(Color.vlAccent)
+            }
+        }
+        .onChange(of: bridge.isConnected) { connected in
+            if connected { DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: next) }
+        }
+    }
+}
+
 private struct ReadyStep: View {
     let hotkey: String
     let finish: () -> Void
@@ -514,7 +544,8 @@ private struct PillButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if loading { ProgressView().controlSize(.small).tint(Color.vlOnAccent) }
-                Text(title).font(.vlMono(13, .medium)).textCase(.uppercase).tracking(1)
+                // notype's buttons: Courier Prime Bold in sentence case.
+                Text(title).font(.vl(14.5, .bold))
             }
             .foregroundStyle(secondary ? Color.vlTextPrimary : Color.vlOnAccent)
             .frame(minWidth: 240)
@@ -522,13 +553,15 @@ private struct PillButton: View {
             .padding(.horizontal, 20)
             .background {
                 if secondary {
-                    Capsule().fill(Color.vlControlBg).overlay(Capsule().stroke(Color.vlControlBorder, lineWidth: 1))
+                    // notype's outlined pill.
+                    Capsule().fill(Color.clear).overlay(Capsule().strokeBorder(Color.vlTextPrimary.opacity(0.55), lineWidth: 1))
                 } else {
-                    Capsule().fill(LinearGradient.vlAccent)
+                    // notype's ink button, turned light for the dark theme.
+                    Capsule().fill(Color.vlTextPrimary)
                 }
             }
-            .shadow(color: secondary ? .clear : Color.vlAccent.opacity(hovering ? 0.4 : 0.2), radius: hovering ? 18 : 10, y: 4)
-            .scaleEffect(hovering && isEnabled ? 1.02 : 1)
+            .shadow(color: .black.opacity(!secondary && hovering ? 0.55 : 0), radius: 15, y: 14)
+            .offset(y: !secondary && hovering && isEnabled ? -2 : 0)
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(Capsule())
         }

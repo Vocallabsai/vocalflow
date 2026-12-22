@@ -243,7 +243,7 @@ private struct MyNotesRow: View {
             }
             .frame(width: 34, height: 34)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(note.displayTitle)
                     .font(.vl(15, .medium))
                     .foregroundStyle(Color.vlTextPrimary)
@@ -259,7 +259,7 @@ private struct MyNotesRow: View {
                 .foregroundStyle(Color.vlTextSecondary)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
         .background(RoundedRectangle(cornerRadius: 10).fill(hovering ? Color.vlCardBg : .clear))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }

@@ -177,7 +177,7 @@ class MenuBarController {
     private func updateErrorIndicator(message: String?) {
         guard let item = errorMenuItem else { return }
         if let message {
-            item.title = "⚠ \(message)"
+            item.title = "Error: \(message)"
             item.isHidden = false
             menu.items.first(where: { $0.tag == 999 })?.isHidden = false
         } else {
