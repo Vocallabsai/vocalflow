@@ -1,5 +1,5 @@
 'use strict';
-// Panda for Google Meet: the content script's main loop. While you're in a call it reports to the
+// Panda (the Chrome extension for Google Meet): the content script's main loop. While you're in a call it reports to the
 // extension's background (which forwards to the Panda app on this Mac):
 //   meeting  — joined / left, with the meeting code and title
 //   roster   — you and everyone else, by Meet's participant id

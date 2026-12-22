@@ -1,5 +1,5 @@
 'use strict';
-// Panda for Google Meet: everything that reads Meet's page. Meet's class names are obfuscated and
+// Panda (the Chrome extension for Google Meet): everything that reads Meet's page. Meet's class names are obfuscated and
 // change with its releases, so each reader tries the most stable hooks first (data-* attributes,
 // jsname, ARIA) and falls back to structure. When Meet changes, this is the file to fix; the
 // popup's "Copy report" shows which hooks still match.

@@ -1,4 +1,4 @@
-// Panda for Google Meet: the background service worker. It keeps one WebSocket to the Panda app on
+// Panda (the Chrome extension for Google Meet): the background service worker. It keeps one WebSocket to the Panda app on
 // this Mac and forwards what the Meet tab reports. The socket lives here, not in the Meet page:
 // Chrome asks before a website talks to localhost, but an extension's own pages and workers may.
 //

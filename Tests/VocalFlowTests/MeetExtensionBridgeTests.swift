@@ -172,6 +172,17 @@ final class MeetExtensionBridgeTests: XCTestCase {
         XCTAssertEqual(joins, ["abc-defg-hij", "xyz-abcd-efg"])
     }
 
+    /// Both copies of the extension may connect: the unpacked one and the Chrome Web Store one.
+    func testTheStoreCopyOfTheExtensionIsAllowed() {
+        XCTAssertTrue(MeetExtensionBridge.extensionOrigins.contains("chrome-extension://jegnofpmgnfllifpdpkhcokaopeocpbb"))
+        XCTAssertTrue(MeetExtensionBridge.extensionOrigins.contains("chrome-extension://bmggdmojkdnlndlfmjafmjhbbplmlnlo"))
+        for origin in MeetExtensionBridge.extensionOrigins {
+            let id = origin.replacingOccurrences(of: "chrome-extension://", with: "")
+            XCTAssertEqual(id.count, 32, origin)
+            XCTAssertTrue(id.allSatisfy { ("a"..."p").contains($0) }, "Chrome ids use only a–p: \(origin)")
+        }
+    }
+
     func testUnknownMessagesAreIgnored() {
         var t = MeetTimeline()
         XCTAssertFalse(t.apply(["type": "something-new"]))
