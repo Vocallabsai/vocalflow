@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the Chrome Web Store upload for "Panda for Google Meet":
+# Builds the Chrome Web Store upload for the "Panda" Chrome extension (Google Meet speaker names):
 #   dist/panda-for-google-meet-<version>.zip
 # The zip leaves out tests and docs, and the manifest's "key": that key only pins the ID of the
 # unpacked developer copy (jegnofpmgnfllifpdpkhcokaopeocpbb); the store gives the item its own ID,

@@ -1,5 +1,5 @@
 'use strict';
-// Panda for Google Meet: the pure parts of the content script (no DOM, no chrome.*), so they can
+// Panda (the Chrome extension for Google Meet): the pure parts of the content script (no DOM, no chrome.*), so they can
 // be tested with `node --test extension/tests`. Loaded first; the other content scripts share
 // this global scope (content scripts can't be ES modules) and use `PandaCore`.
 

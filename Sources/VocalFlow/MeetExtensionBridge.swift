@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import Network
@@ -24,9 +25,27 @@ final class MeetExtensionBridge: ObservableObject {
     /// The app's bridge (`AppDelegate` starts it; Settings shows its status).
     static let shared = MeetExtensionBridge()
 
-    nonisolated static let extensionOrigins: Set<String> = ["chrome-extension://jegnofpmgnfllifpdpkhcokaopeocpbb"]
+    /// The unpacked developer copy (its id pinned by the manifest's `key`) and the Chrome Web Store
+    /// item (id assigned by the store on 2026-12-19, publisher EazyReach).
+    nonisolated static let extensionOrigins: Set<String> = [
+        "chrome-extension://jegnofpmgnfllifpdpkhcokaopeocpbb",
+        "chrome-extension://bmggdmojkdnlndlfmjafmjhbbplmlnlo",
+    ]
     /// Must match `ZIBI_PORT` in extension/background.js.
     nonisolated static let defaultPort: UInt16 = 47823
+    /// The extension's Chrome Web Store page. The listing is unlisted, so only this link finds it.
+    nonisolated static let webStoreURL = URL(string: "https://chromewebstore.google.com/detail/panda-for-google-meet/bmggdmojkdnlndlfmjafmjhbbplmlnlo")!
+
+    /// "Add to Chrome": opens the Web Store page in Chrome, which is where it installs, or in the
+    /// default browser when Chrome isn't on this Mac (the page then offers to get Chrome).
+    static func openWebStore() {
+        let workspace = NSWorkspace.shared
+        if let chrome = workspace.urlForApplication(withBundleIdentifier: "com.google.Chrome") {
+            workspace.open([webStoreURL], withApplicationAt: chrome, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            workspace.open(webStoreURL)
+        }
+    }
     /// Anything bigger isn't one of the extension's messages.
     private static let maximumMessageBytes = 64 * 1024
     /// What the popup may ask for.

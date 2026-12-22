@@ -1,5 +1,5 @@
 'use strict';
-// Panda for Google Meet: the toolbar popup. Shows whether Panda and the Meet tab are talking, and
+// Panda (the Chrome extension for Google Meet): the toolbar popup. Shows whether Panda and the Meet tab are talking, and
 // "Copy report" copies what the extension can see on the Meet page (names and counts), for
 // fixing it when Meet changes.
 
