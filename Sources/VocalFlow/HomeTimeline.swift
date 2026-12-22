@@ -79,7 +79,7 @@ struct ComingUpDays: View {
     var body: some View {
         let pages = max(1, Int((Double(days.count) / Double(ComingUp.daysPerPage)).rounded(.up)))
         let shown = Array(days.dropFirst(min(page, pages - 1) * ComingUp.daysPerPage).prefix(ComingUp.daysPerPage))
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 6) {
                 Text("Coming up").vlHeading(VLPage.titleSize).foregroundStyle(Color.vlTextPrimary)
                 pageButton("gearshape", enabled: true) { router.route = .settings(.calendar) }
@@ -272,7 +272,7 @@ struct NoteRow: View {
             }
             .frame(width: 30, height: 30)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(note.displayTitle).font(.vl(14.5, .medium)).foregroundStyle(Color.vlTextPrimary).lineLimit(1)
                 subtitle
             }
@@ -306,7 +306,7 @@ struct NoteRow: View {
                 .foregroundStyle(Color.vlTextSecondary)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, 9)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(hovering ? Color.vlControlBg.opacity(0.6) : .clear))
         .contentShape(Rectangle())

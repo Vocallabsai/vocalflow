@@ -2,478 +2,120 @@ import AppKit
 import SwiftUI
 
 /// The first step of `OnboardingFlow` while signed out: a scrolling landing page laid out like
-/// granola.ai (the user's request, 2026-12-19; see "Granola's layout" below), in Panda's theme, on a
-/// plain background (no pixel jungle or climbing panda since the user's review that day). "Get started"
-/// moves on to sign-in.
+/// notype.io's and set in notype's typefaces (the user's requests, 2026-12-22; see "notype's layout"
+/// below), in Panda's dark colours and with Panda's own words and demos. "Get started" moves on to
+/// sign-in.
 struct LandingView: View {
     @ObservedObject var appState: AppState
     let onStart: () -> Void
 
-    enum Anchor: String, CaseIterable {
-        case how = "How it works", features = "Features", faq = "FAQ"
+    /// Where the nav, the hero's buttons and the footer jump to.
+    enum Anchor: Hashable {
+        case top, voice, how, notes, languages, privacy, faq
     }
 
-    static let headerHeight: CGFloat = 74
-    static let contentWidth: CGFloat = 1100
-    /// How far the page is scrolled, for the panda. A plain object the panda reads on every frame,
-    /// so scrolling doesn't re-render the page.
-    @State private var scroll = LandingScroll()
-    /// Past the top: the header becomes a floating pill.
-    @State private var scrolled = false
+    /// How far the green bar on top has scrolled away. The nav sits under the bar at first and then
+    /// sticks to the top of the window (notype's sticky nav). It only changes over the bar's 52 pt,
+    /// so scrolling further down doesn't re-render the page.
+    @State private var barGone: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
+            let page = LandingPage(width: geo.size.width, viewport: geo.size.height)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
-                        LandingHero(hotkey: hotkey, viewport: geo.size.height, scroll: scroll, onStart: onStart)
-                            .id("top")
-                        WorksWithStrip(viewport: geo.size.height)
-                        MomentsSection(viewport: geo.size.height).id(Anchor.how)
-                        StatementSection(viewport: geo.size.height)
-                        AskStack(viewport: geo.size.height)
-                        FeatureRows(hotkey: hotkey, viewport: geo.size.height).id(Anchor.features)
-                        FAQSection(viewport: geo.size.height).id(Anchor.faq)
-                        ClosingSection(viewport: geo.size.height, onStart: onStart)
-                        LandingFooter(scroll: scroll, onTop: { top(proxy) })
+                        Starbar { jump(proxy, .notes) }.id(Anchor.top)
+                        Color.clear.frame(height: LandingNav.height)
+                        HeroPoster(page: page, hotkey: hotkey, onStart: onStart, onJump: { jump(proxy, $0) })
+                        VoiceSection(page: page, hotkey: hotkey).id(Anchor.voice)
+                        HowSection(page: page, hotkey: hotkey, onStart: onStart).id(Anchor.how)
+                        NotesSection(page: page).id(Anchor.notes)
+                        LanguagesSection(page: page).id(Anchor.languages)
+                        PrivacySection(page: page).id(Anchor.privacy)
+                        FAQSection(page: page).id(Anchor.faq)
+                        ClosingBanner(page: page, onStart: onStart)
+                        LandingFooter(page: page, onJump: { jump(proxy, $0) })
                     }
-                    .padding(.top, Self.headerHeight)
                     .background(GeometryReader { content in
                         let top = content.frame(in: .named(LandingReveal.space)).minY
-                        let scrollable = max(1, content.size.height - geo.size.height)
                         Color.clear
-                            .onAppear { scroll.offset = max(0, -top); scroll.maxOffset = scrollable }
-                            .onChange(of: top) { value in
-                                scroll.offset = max(0, -value)
-                                // Only crossing the line re-renders the page (the header turns into a pill).
-                                let past = scroll.offset > 24
-                                if past != scrolled { scrolled = past }
-                            }
-                            .onChange(of: scrollable) { scroll.maxOffset = $0 }
+                            .onAppear { follow(top) }
+                            .onChange(of: top) { follow($0) }
                     })
                 }
                 .coordinateSpace(name: LandingReveal.space)
                 .scrollIndicators(.never)
                 .overlay(alignment: .top) {
-                    LandingHeader(scrolled: scrolled, onJump: { jump(proxy, $0) }, onTop: { top(proxy) })
+                    LandingNav(page: page, hotkey: hotkey, onJump: { jump(proxy, $0) }, onStart: onStart)
+                        .offset(y: Starbar.height - barGone)
                 }
             }
         }
+        .background(NotypePaper.page)
     }
 
-    private var hotkey: String { appState.selectedHotkey.displayName }
+    private var hotkey: HotkeyOption { appState.selectedHotkey }
+
+    private func follow(_ top: CGFloat) {
+        let gone = min(Starbar.height, max(0, -top))
+        if gone != barGone { barGone = gone }
+    }
 
     private func jump(_ proxy: ScrollViewProxy, _ anchor: Anchor) {
-        withAnimation(.easeInOut(duration: 0.6)) { proxy.scrollTo(anchor, anchor: .top) }
-    }
-
-    private func top(_ proxy: ScrollViewProxy) {
-        withAnimation(.easeInOut(duration: 0.6)) { proxy.scrollTo("top", anchor: .top) }
+        withAnimation(.easeInOut(duration: 0.7)) { proxy.scrollTo(anchor, anchor: .top) }
     }
 }
 
-/// Colours for the feature panels and the app cards: warm dark surfaces a step above the page,
-/// with hairline borders (the theme's agentropic.ai palette).
-private enum Paper {
-    static let bg = Color(hex: 0x191917)
-    static let card = Color(hex: 0x1F1F1C)
-    static let ink = Color(hex: 0xF3EFE4)
-    static let inkSoft = Color(hex: 0xB5AF9F)
-    static let line = Color(hex: 0x2F2E2A)
-    /// Accent text (eyebrows, the new word, bullets): green, light enough for small type.
-    static let accentInk = Color(hex: 0x6FC28E)
+// MARK: - notype's layout (2026-12-22)
+//
+// The user sent a screen recording of notype.io (an open-source, MIT-licensed dictation app for the
+// Mac) and asked for the same landing page. Asked about the look, they kept Panda's dark colours;
+// then they asked for notype's fonts exactly (`NotypeFont`). So this follows notype's sections,
+// layout, type and motion, with Panda's words and demos:
+// - A green bar on top, then a sticky nav with hover menus.
+// - A poster hero: "MEET / PANDA" drawn in with construction lines and a live voice ring, "You talk.
+//   Panda writes.", stickers and hand-drawn arrows, and app tiles that fly out of a big keycap of
+//   the user's hotkey.
+// - A darker band: "Every app. One key." with a live dictation demo in a Mac window and ribbons.
+// - "Four parts. One keypress.": a dial that puts Hold, Speak, Polish and Paste together.
+// - Meeting notes as flip tiles: tap one, and what Panda gives you for that call types itself out.
+// - A wall of the languages Panda speaks, privacy cards, an FAQ, a green closing banner, and the
+//   footer with a giant "panda".
+
+/// The window the page is laid out in.
+private struct LandingPage: Equatable {
+    let width: CGFloat
+    let viewport: CGFloat
+
+    /// notype's content column: 1180 pt, or the window less 40 pt a side.
+    var content: CGFloat { max(320, min(Landing.wrap, width - 2 * Landing.side)) }
+    /// Below this, two-column rows stack (notype's 960 px breakpoint).
+    var narrow: Bool { content < 940 }
+    /// Section titles: notype's clamp(42px, 6vw, 80px).
+    var titleSize: CGFloat { min(80, max(42, width * 0.06)) }
 }
 
-// MARK: - Header
-
-private struct LandingHeader: View {
-    let scrolled: Bool
-    let onJump: (LandingView.Anchor) -> Void
-    let onTop: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Button(action: onTop) {
-                HStack(spacing: 9) {
-                    PandaMark(size: 26)
-                    Text("Panda").vlHeading(22, weight: .medium)
-                        .foregroundStyle(Color.vlTextPrimary)
-                }
-            }
-            .buttonStyle(.plain)
-            Spacer()
-            ForEach(LandingView.Anchor.allCases, id: \.self) { anchor in
-                NavLink(title: anchor.rawValue) { onJump(anchor) }
-            }
-        }
-        .padding(.horizontal, scrolled ? 18 : 0)
-        .padding(.vertical, scrolled ? 8 : 0)
-        .background(Capsule().fill(Paper.card.opacity(scrolled ? 0.94 : 0)))
-        .overlay(Capsule().stroke(Paper.line.opacity(scrolled ? 1 : 0), lineWidth: 1))
-        .shadow(color: .black.opacity(scrolled ? 0.35 : 0), radius: 18, y: 6)
-        // At the top the logo and links line up with the page's content; scrolled, a centred pill.
-        .frame(maxWidth: scrolled ? 860 : Landing.readable)
-        .padding(.horizontal, scrolled ? 24 : Landing.side)
-        .padding(.top, 28) // clear of the traffic lights
-        .frame(height: LandingView.headerHeight + (scrolled ? 8 : 0))
-        .frame(maxWidth: .infinity)
-        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: scrolled)
-    }
+private enum Landing {
+    static let wrap: CGFloat = 1180
+    static let side: CGFloat = 40
+    /// Above and below each section.
+    static let section: CGFloat = 120
 }
 
-private struct NavLink: View {
-    let title: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .vlLabel(12)
-                .foregroundStyle(hovering ? Color.vlTextPrimary : Color.vlTextSecondary)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(hovering ? Color.vlAccent.opacity(0.12) : .clear))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
+/// Waits, and says whether to go on (false once the view has gone and its task was cancelled).
+private func pause(_ seconds: Double) async -> Bool {
+    do {
+        try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+        return true
+    } catch {
+        return false
     }
 }
-
-// MARK: - Hero
-
-/// How far the landing page is scrolled, and how far it can scroll.
-private final class LandingScroll {
-    var offset: CGFloat = 0
-    /// How far past the end the page is pulled (the scroll's bounce), for the footer's art strip.
-    var overscroll: CGFloat { max(0, offset - maxOffset) }
-    var maxOffset: CGFloat = 1
-}
-
-// MARK: - Showcase: app cards around a headline
-
-/// A small live waveform: Panda is listening.
-private struct LiveBars: View {
-    let time: Double
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 1.5) {
-            ForEach(0..<4, id: \.self) { i in
-                Capsule()
-                    .fill(Color.vlAccent)
-                    .frame(width: 2, height: CGFloat(3 + 7 * abs(sin(time * 9 + Double(i) * 1.3))))
-            }
-        }
-        .frame(width: 13, height: 11)
-    }
-}
-
-// MARK: - Feature panels
-
-/// A light mock window with traffic lights and a title.
-private struct PaperWindow<Content: View>: View {
-    let title: String
-    let subtitle: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 7) {
-                ForEach([Color(hex: 0xFF5F57), Color(hex: 0xFEBC2E), Color(hex: 0x28C840)], id: \.self) {
-                    Circle().fill($0).frame(width: 11, height: 11)
-                }
-                Spacer()
-                VStack(spacing: 1) {
-                    Text(title).font(.vl(12.5, .semibold)).foregroundStyle(Paper.ink)
-                    Text(subtitle).font(.vl(10.5)).foregroundStyle(Paper.inkSoft)
-                }
-                Spacer()
-                Color.clear.frame(width: 47, height: 1)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .overlay(alignment: .bottom) { Rectangle().fill(Paper.line).frame(height: 1) }
-            content.padding(22)
-        }
-        .background(Paper.card, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Paper.line, lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
-    }
-}
-
-/// "Kunal" gets corrected to "Kunaal", the spelling is saved, and it joins the dictionary — on a loop.
-private struct DictionaryDemo: View {
-    private let period = 7.0
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 20)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)
-            let struck = t > 1.1
-            let fixed = struck ? min(6, max(0, Int((t - 1.4) * 9))) : 0
-            let saved = t > 2.5
-            let added = t > 3.0
-            let name: Text = struck ? Text("Kunal").strikethrough(color: Paper.inkSoft).foregroundColor(Paper.inkSoft) : Text("Kunal")
-            let fix: Text = fixed > 0 ? Text(" " + String("Kunaal".prefix(fixed))).bold().underline(color: Color.vlAccent) : Text("")
-            let caret: Text = struck && fixed < 6 ? Text("▍").foregroundColor(Color.vlAccent) : Text("")
-            VStack(alignment: .leading, spacing: 16) {
-                (Text("Lunch with ") + name + fix + caret + Text(" at Toit on Friday."))
-                    .font(.vl(16))
-                    .foregroundStyle(Paper.ink)
-                    .frame(height: 22, alignment: .leading)
-                HStack(spacing: 8) {
-                    PandaMark(size: 18)
-                    Text("Saved to your dictionary").font(.vl(12, .semibold)).foregroundStyle(Paper.ink)
-                    Text("Kunaal").font(.vl(12)).foregroundStyle(Paper.inkSoft)
-                    Image(systemName: "checkmark").font(.vl(10, .bold)).foregroundStyle(Color(hex: 0x2E9E5B))
-                }
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(Capsule().fill(Paper.card))
-                .overlay(Capsule().stroke(Paper.line, lineWidth: 1))
-                .opacity(saved ? 1 : 0)
-                .scaleEffect(saved ? 1 : 0.85, anchor: .leading)
-                .animation(.spring(response: 0.4, dampingFraction: 0.7), value: saved)
-
-                HStack(spacing: 10) {
-                    Rectangle().fill(Paper.line).frame(height: 1)
-                    Text("YOUR DICTIONARY").font(.vlMono(10, .medium)).tracking(1.4)
-                        .foregroundStyle(Paper.inkSoft).fixedSize()
-                    Rectangle().fill(Paper.line).frame(height: 1)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        word("Kunaal", new: true)
-                            .opacity(added ? 1 : 0)
-                            .scaleEffect(added ? 1 : 0.5)
-                            .animation(.spring(response: 0.45, dampingFraction: 0.55), value: added)
-                        word("Zomato"); word("OKRs")
-                    }
-                    HStack(spacing: 8) { word("Bengaluru"); word("Riya Sharma"); word("Q3 roadmap") }
-                }
-            }
-        }
-    }
-
-    private func word(_ text: String, new: Bool = false) -> some View {
-        Text(text)
-            .font(.vl(12.5, new ? .semibold : .regular))
-            .foregroundStyle(new ? Paper.accentInk : Paper.ink)
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Capsule().fill(new ? Color.vlAccent.opacity(0.16) : Paper.card))
-            .overlay(Capsule().stroke(new ? Color.vlAccent.opacity(0.6) : Paper.line, lineWidth: 1))
-    }
-}
-
-/// Lines of a call appear one by one while recording, then the notes write themselves — on a loop.
-private struct MeetingDemo: View {
-    private let period = 9.0
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 20)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            let t = time.truncatingRemainder(dividingBy: period)
-            let lines = t > 2.4 ? 3 : t > 1.4 ? 2 : t > 0.4 ? 1 : 0
-            let done = t > 3.4
-            let bullets = t > 5.0 ? 3 : t > 4.5 ? 2 : t > 4.0 ? 1 : 0
-            let pulse = 0.35 + 0.65 * abs(sin(time * 2.2))
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    if done {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(hex: 0x2E9E5B))
-                        Text("Notes ready").foregroundStyle(Paper.ink)
-                    } else {
-                        Circle().fill(Color(hex: 0xE5484D)).frame(width: 8, height: 8).opacity(pulse)
-                        Text("Recording").foregroundStyle(Paper.ink)
-                        LiveBars(time: time)
-                    }
-                }
-                .font(.vl(11.5, .semibold))
-                .padding(.bottom, 2)
-                ForEach(0..<3, id: \.self) { i in
-                    let (speaker, text, me) = [("Me", "Can we move the launch to Friday?", true),
-                                               ("Them", "Friday works. Priya will finish the pricing page.", false),
-                                               ("Me", "Great, let's check in Monday at ten.", true)][i]
-                    line(speaker, text, me: me)
-                        .opacity(i < lines ? 1 : 0)
-                        .offset(y: i < lines ? 0 : 8)
-                        .animation(.easeOut(duration: 0.35), value: lines)
-                }
-                HStack(spacing: 10) {
-                    Rectangle().fill(Paper.line).frame(height: 1)
-                    Text("PANDA NOTES").font(.vlMono(10, .medium)).tracking(1.4)
-                        .foregroundStyle(Paper.accentInk).fixedSize()
-                    Rectangle().fill(Paper.line).frame(height: 1)
-                }
-                .padding(.vertical, 4)
-                .opacity(done ? 1 : 0.35)
-                .animation(.easeOut(duration: 0.3), value: done)
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(0..<3, id: \.self) { i in
-                        bullet(["Launch moves to Friday", "Priya owns the pricing page", "Next check-in: Monday, 10 am"][i])
-                            .opacity(i < bullets ? 1 : 0)
-                            .offset(x: i < bullets ? 0 : -8)
-                            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: bullets)
-                    }
-                }
-            }
-        }
-    }
-
-    private func line(_ speaker: String, _ text: String, me: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(speaker)
-                .font(.vl(10.5, .semibold))
-                .foregroundStyle(me ? Color.vlOnAccent : Paper.ink)
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .background(Capsule().fill(me ? Color.vlAccent : Paper.line))
-                .frame(width: 48, alignment: .leading)
-            Text(text).font(.vl(13.5)).foregroundStyle(Paper.ink)
-        }
-    }
-
-    private func bullet(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text("•").foregroundStyle(Paper.accentInk)
-            Text(text).font(.vl(13.5, .medium)).foregroundStyle(Paper.ink)
-        }
-    }
-}
-
-// MARK: - Languages
-
-/// One turn of the languages section: what was said, what Panda typed, and which way it went.
-private struct LanguageExample {
-    enum Mode: Int, CaseIterable {
-        case asSaid, translated, yourLanguage
-
-        var title: String {
-            switch self {
-            case .asSaid: return "As you said it"
-            case .translated: return "Translated"
-            case .yourLanguage: return "In your language"
-            }
-        }
-
-        var detail: String {
-            switch self {
-            case .asSaid: return "Mix two in one sentence. Hinglish stays Hinglish."
-            case .translated: return "Speak one language, type another."
-            case .yourLanguage: return "Dictate in your own language, tidied up."
-            }
-        }
-    }
-
-    let said: String
-    let typed: String
-    let label: String
-    let mode: Mode
-    /// The name lit up below (from the languages or the mixes).
-    let lit: String
-
-    static let turn = 3.8
-    static let all: [LanguageExample] = [
-        .init(said: "bhai deck ready hai bas review baaki hai", typed: "Bhai, deck ready hai, bas review baaki hai.",
-              label: "Hinglish, as you said it", mode: .asSaid, lit: "Hinglish"),
-        .init(said: "ये रिपोर्ट शुक्रवार तक भेज देना", typed: "Please send this report by Friday.",
-              label: "Hindi → English", mode: .translated, lit: "हिन्दी"),
-        .init(said: "¿podemos mover la reunión al lunes?", typed: "¿Podemos mover la reunión al lunes?",
-              label: "Spanish", mode: .yourLanguage, lit: "Español"),
-        .init(said: "kal subah das baje call karte hain", typed: "Let's call tomorrow at 10 am.",
-              label: "Hinglish → English", mode: .translated, lit: "Hinglish"),
-        .init(said: "let's meet tomorrow at ten", typed: "चलो कल दस बजे मिलते हैं।",
-              label: "English → Hindi", mode: .translated, lit: "हिन्दी"),
-    ]
-}
-
-/// The example: the words coming in as they're said (with a live waveform), a rule, then Panda's
-/// text typing itself out in large type.
-private struct LanguageDemo: View {
-    let example: LanguageExample
-    /// Seconds into this example's turn.
-    let into: Double
-    let time: Double
-
-    var body: some View {
-        let listening = into < 1.2
-        let heard = min(1, into / 1.1)
-        let typed = min(1, max(0, (into - 1.25) / 1.0))
-        let caret: Text = typed < 1 && Int(time * 2.5) % 2 == 0 ? Text("▍").foregroundColor(Color.vlAccent) : Text("")
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 8) {
-                if listening {
-                    LiveBars(time: time)
-                } else {
-                    Image(systemName: "waveform").font(.vl(10, .semibold)).foregroundStyle(Color.vlAccent)
-                }
-                Text(example.label).font(.vl(12, .semibold)).foregroundStyle(Color.vlAccent)
-            }
-            Text("“\(part(example.said, heard))”")
-                .font(.vl(18))
-                .foregroundStyle(Color.vlTextSecondary)
-                .frame(height: 26, alignment: .leading)
-            Rectangle().fill(Color.vlCardBorder).frame(height: 1)
-            (Text(part(example.typed, typed)) + caret)
-                .vlHeading(30, weight: .medium)
-                .foregroundStyle(Color.vlTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 80, alignment: .topLeading)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 10)
-    }
-
-    private func part(_ text: String, _ fraction: Double) -> String {
-        fraction >= 1 ? text : String(text.prefix(Int(Double(text.count) * fraction)))
-    }
-}
-
-// MARK: - Ready
-
-// MARK: - Footer
 
 // MARK: - Shared pieces
 
-private struct GetStartedButton: View {
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                Image(systemName: "waveform").font(.vl(13, .bold))
-                Text("Get started").font(.vlMono(14, .medium)).textCase(.uppercase).tracking(1)
-                Image(systemName: "arrow.right").font(.vl(13, .bold)).offset(x: hovering ? 3 : 0)
-            }
-            .foregroundStyle(Color.vlOnAccent)
-            .padding(.horizontal, 28)
-            .frame(height: 48)
-            .background(LinearGradient.vlAccent, in: RoundedRectangle(cornerRadius: 14))
-            .shadow(color: Color.vlAccent.opacity(hovering ? 0.5 : 0.28), radius: hovering ? 22 : 14, y: 5)
-            .scaleEffect(hovering ? 1.03 : 1)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { hovering = h } }
-    }
-}
-
-private struct Pill: View {
-    let icon: String
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon).font(.vl(10.5, .semibold)).foregroundStyle(Color.vlAccent)
-            Text(text).font(.vl(12.5)).foregroundStyle(Color.vlTextPrimary)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Capsule().fill(Color.vlCardBg.opacity(0.85)))
-        .overlay(Capsule().stroke(Color.vlControlBorder, lineWidth: 1))
-    }
-}
-
-/// Comes into place when the view scrolls into sight (once): it fades in, rises, sharpens from a
-/// slight blur and settles to full size, on a soft spring. Reduce Motion keeps only the fade.
+/// Comes into place once, when it scrolls into sight: notype's `.reveal` (fades in and rises 26 pt).
 private struct LandingReveal: ViewModifier {
     static let space = "landingScroll"
     let viewport: CGFloat
@@ -482,12 +124,9 @@ private struct LandingReveal: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let moving = !shown && !reduceMotion
-        return content
+        content
             .opacity(shown ? 1 : 0)
-            .blur(radius: moving ? 6 : 0)
-            .scaleEffect(moving ? 0.97 : 1)
-            .offset(y: moving ? 28 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 26)
             .background(GeometryReader { geo in
                 let top = geo.frame(in: .named(Self.space)).minY
                 Color.clear
@@ -497,25 +136,25 @@ private struct LandingReveal: ViewModifier {
     }
 
     private func check(_ top: CGFloat) {
-        guard !shown, top < viewport - 60 else { return }
-        withAnimation(.spring(response: 0.85, dampingFraction: 0.88).delay(delay)) { shown = true }
+        guard !shown, top < viewport - 80 else { return }
+        withAnimation(.landing(1.1).delay(delay)) { shown = true }
     }
 }
 
 private extension View {
-    /// The hero's staggered entrance.
-    func rise(_ visible: Bool, _ delay: Double) -> some View {
-        opacity(visible ? 1 : 0)
-            .offset(y: visible ? 0 : 16)
-            .animation(.easeOut(duration: 0.7).delay(delay), value: visible)
-    }
-
     func reveal(_ viewport: CGFloat, delay: Double = 0) -> some View {
         modifier(LandingReveal(viewport: viewport, delay: delay))
     }
 
-    /// Keeps `top` at this view's top edge in the landing scroll view (0 = the top of the scroll
-    /// area), to the nearest point so small moves don't re-render.
+    /// The hero's entrance (notype's `fadeUp`): rises 14 pt into place after `delay`.
+    func fadeUp(_ shown: Bool, _ delay: Double) -> some View {
+        opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 14)
+            .animation(.landing(1).delay(delay), value: shown)
+    }
+
+    /// Keeps `top` at this view's top edge in the landing scroll view (0 = the top of the window),
+    /// to the nearest point so small moves don't re-render.
     func trackTop(_ top: Binding<CGFloat>) -> some View {
         background(GeometryReader { geo in
             let y = geo.frame(in: .named(LandingReveal.space)).minY.rounded()
@@ -524,1182 +163,1720 @@ private extension View {
                 .onChange(of: y) { top.wrappedValue = $0 }
         })
     }
-}
 
-// MARK: - Granola's layout (2026-12-19)
-//
-// The user asked for granola.ai's landing page with the same scroll animations. This follows its
-// layout and motion in Panda's dark theme, with Panda's own words, mockups and art (no Granola
-// copy, logos or images):
-// - Hero: announcement pill, headline, two-line subhead, CTA, value props, and a live note demo
-//   (rough notes → "Transcribing" → "Enhancing" → enhanced notes) with art tiles drifting around it.
-// - A "works with" marquee.
-// - Before / During / After, pinned while the page scrolls through it.
-// - "Ask / your / meetings." with a typed question.
-// - Who it's for (use cases, not testimonials), feature rows, an FAQ accordion, a closing call
-//   to action and the footer.
+    /// notype's `.wrap`: the content column, centred in the window.
+    func wrap(_ page: LandingPage) -> some View {
+        frame(width: page.content).frame(maxWidth: .infinity)
+    }
 
-private enum Landing {
-    /// Every section's content width, and its side and vertical padding, so edges line up.
-    static let readable: CGFloat = 1240
-    static let side: CGFloat = 40
-    /// Above and below each section, so two sections sit twice this apart.
-    static let section: CGFloat = 56
-}
-
-/// The page's photos (`Resources/Landing`): CC0 and public-domain photos from Wikimedia Commons,
-/// with their sources in `CREDITS.txt`. The user asked for real images instead of drawn art.
-@MainActor
-enum LandingPhotos {
-    /// For the footer strip: meetings and desks taking turns.
-    static let names = ["meeting-laptop", "typing", "meeting-table", "notebook", "meeting-room", "desk-coffee",
-                        "meeting-cafe", "laptop-notes", "conference-room", "teacup"]
-    private static var cache: [String: NSImage] = [:]
-
-    static func image(_ name: String) -> NSImage? {
-        if let cached = cache[name] { return cached }
-        let bundled = Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Landing")
-        // `swift run` / tests have no app bundle: read them from the repo.
-        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Resources/Landing/\(name).jpg")
-        guard let image = NSImage(contentsOf: bundled ?? repo) else { return nil }
-        cache[name] = image
-        return image
+    /// notype's small uppercase labels: Courier Prime, spaced out.
+    func kicker(_ size: CGFloat, spacing: CGFloat = 0.14) -> some View {
+        font(NotypeFont.sans(size)).textCase(.uppercase).tracking(size * spacing)
     }
 }
 
-/// One of `LandingPhotos`, filling whatever frame it's given and cropped to it (a plain card if
-/// it's missing). It takes the size it's offered, so a wide photo never pushes its row wider.
-struct LandingPhoto: View {
-    let name: String
+/// A section's kicker, title and lede, centred, each rising in a little after the last.
+private struct SectionHead: View {
+    let kicker: String
+    let title: [(String, Bool)]
+    var lede: String? = nil
+    let page: LandingPage
 
     var body: some View {
-        Color.clear
-            .overlay {
-                if let image = LandingPhotos.image(name) {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                } else {
-                    Paper.card
+        VStack(spacing: 0) {
+            Text(kicker)
+                .kicker(13)
+                .foregroundStyle(NotypePaper.muted)
+                .reveal(page.viewport)
+            notypeHeadline(page.titleSize, title)
+                .foregroundStyle(NotypePaper.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+                .reveal(page.viewport, delay: 0.08)
+            if let lede {
+                Text(lede)
+                    .font(NotypeFont.sans(18))
+                    .foregroundStyle(NotypePaper.muted)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(NotypeFont.lineGap(18))
+                    .frame(maxWidth: 560)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 16)
+                    .reveal(page.viewport, delay: 0.16)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Green bar and nav
+
+/// notype's green bar over the nav ("Like Notype? Star it on GitHub"), here with Panda's news.
+private struct Starbar: View {
+    static let height: CGFloat = 52
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 22) {
+                Text("New: real names from Google Meet.")
+                    .font(NotypeFont.sans(15))
+                HStack(spacing: 6) {
+                    Text("See how it works")
+                    Text("→").offset(x: hovering ? 4 : 0)
+                }
+                .font(NotypeFont.sans(15, bold: true))
+            }
+            .foregroundStyle(Color.vlOnAccent)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.height)
+            .background(Color.vlAccent)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in withAnimation(.landing(0.35)) { hovering = inside } }
+    }
+}
+
+/// The two nav menus, each opening a panel of four links (notype's mega menu).
+private enum NavMenu: CaseIterable {
+    case product, useCases
+
+    struct Item: Identifiable {
+        let icon: String
+        let title: String
+        let detail: String
+        let anchor: LandingView.Anchor
+        var id: String { title }
+    }
+
+    var title: String { self == .product ? "Product" : "Use cases" }
+
+    func items(_ hotkey: HotkeyOption) -> [Item] {
+        switch self {
+        case .product:
+            return [Item(icon: "waveform", title: "Dictation", detail: "Hold \(hotkey.keyGlyph), talk, done.", anchor: .voice),
+                    Item(icon: "doc.text", title: "Meeting notes", detail: "Both sides of the call, written up.", anchor: .notes),
+                    Item(icon: "globe", title: "Languages", detail: "Hinglish, Hindi, English and more.", anchor: .languages),
+                    Item(icon: "lock", title: "Privacy", detail: "No audio kept. No bot in the call.", anchor: .privacy)]
+        case .useCases:
+            return [Item(icon: "chevron.left.forwardslash.chevron.right", title: "Developers",
+                         detail: "Prompts, PRs and commit messages.", anchor: .voice),
+                    Item(icon: "chart.line.uptrend.xyaxis", title: "Founders", detail: "Investor calls and updates.", anchor: .notes),
+                    Item(icon: "phone.arrow.up.right", title: "Sales", detail: "Next steps from every call.", anchor: .notes),
+                    Item(icon: "graduationcap", title: "Students", detail: "Notes and essays, hands-free.", anchor: .voice)]
+        }
+    }
+}
+
+/// notype's nav: a bordered bar with the logo, the menus in the middle and the main button on the
+/// right, on a strip of page colour so the page scrolls away under it.
+private struct LandingNav: View {
+    static let height: CGFloat = 92
+    let page: LandingPage
+    let hotkey: HotkeyOption
+    let onJump: (LandingView.Anchor) -> Void
+    let onStart: () -> Void
+    @State private var open: NavMenu?
+    /// Bumped on every hover change, so a late close doesn't shut a menu the mouse came back to.
+    @State private var hoverTicket = 0
+
+    var body: some View {
+        HStack(spacing: 20) {
+            Button { onJump(.top) } label: {
+                HStack(spacing: 9) {
+                    PandaMark(size: 28)
+                    Text("Panda")
+                        .font(NotypeFont.serif(25))
+                        .tracking(-0.5)
+                        .foregroundStyle(NotypePaper.ink)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, logoInset)
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                ForEach(NavMenu.allCases, id: \.self) { menu in
+                    menuButton(menu).zIndex(open == menu ? 1 : 0)
+                }
+                NavItem(title: "How it works") { onJump(.how) }
+                NavItem(title: "FAQ") { onJump(.faq) }
+            }
+            .zIndex(1)
+            Spacer(minLength: 0)
+            NotypeButton(title: "Get started", kind: .solid, action: onStart)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .frame(height: 64)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(NotypePaper.page))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(NotypePaper.line, lineWidth: 1.5))
+        .frame(width: page.content)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .background(NotypePaper.page)
+    }
+
+    /// Keeps the logo clear of the window's traffic lights when the window is narrow.
+    private var logoInset: CGFloat {
+        let boxLeft = (page.width - page.content) / 2
+        return max(0, 84 - boxLeft - 18)
+    }
+
+    private func menuButton(_ menu: NavMenu) -> some View {
+        NavItem(title: menu.title, chevron: true, open: open == menu) {
+            withAnimation(.landing(0.45)) { open = open == menu ? nil : menu }
+        }
+        .onHover { hover(menu, $0) }
+        .overlay(alignment: .top) {
+            if open == menu {
+                MegaPanel(items: menu.items(hotkey)) { anchor in
+                    withAnimation(.landing(0.3)) { open = nil }
+                    onJump(anchor)
+                }
+                .onHover { hover(menu, $0) }
+                .offset(y: 38)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8))
+                                            .combined(with: .scale(scale: 0.98, anchor: .top)),
+                                        removal: .opacity))
+            }
+        }
+    }
+
+    private func hover(_ menu: NavMenu, _ inside: Bool) {
+        hoverTicket += 1
+        if inside {
+            if open != menu { withAnimation(.landing(0.45)) { open = menu } }
+        } else {
+            let ticket = hoverTicket
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                if ticket == hoverTicket { withAnimation(.landing(0.3)) { open = nil } }
+            }
+        }
+    }
+}
+
+private struct NavItem: View {
+    let title: String
+    var chevron = false
+    var open = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title).font(NotypeFont.sans(14.5))
+                if chevron {
+                    Image(systemName: "chevron.down")
+                        .font(NotypeFont.sans(10, bold: true))
+                        .rotationEffect(.degrees(open ? 180 : 0))
                 }
             }
-            .clipped()
+            .foregroundStyle(NotypePaper.ink)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(hovering || open ? Color.white.opacity(0.06) : .clear))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in withAnimation(.landing(0.35)) { hovering = inside } }
     }
 }
 
-// MARK: Hero
-
-/// Two screens tall: on the left the headline, then "Effortless notes" as the page scrolls; on the
-/// right the note demo stays put the whole way (Granola's hero in the user's recording).
-private struct LandingHero: View {
-    let hotkey: String
-    let viewport: CGFloat
-    let scroll: LandingScroll
-    let onStart: () -> Void
-    @State private var appeared = false
-    @State private var top: CGFloat = .infinity
+/// The menu's panel: four links in two columns, each with an icon, a name and a line.
+private struct MegaPanel: View {
+    let items: [NavMenu.Item]
+    let onPick: (LandingView.Anchor) -> Void
 
     var body: some View {
-        let screen = max(560, viewport - LandingView.headerHeight)
-        // The headline's screen, and the "Effortless notes" stretch the demo stays pinned through.
-        let introHeight = min(screen, 680)
-        let effortHeight = min(screen, 480)
-        let pin = top.isFinite ? min(effortHeight, max(0, LandingView.headerHeight - top)) : 0
-        HStack(alignment: .top, spacing: 56) {
-            VStack(alignment: .leading, spacing: 0) {
-                intro.frame(height: introHeight, alignment: .center)
-                EffortlessPanel(viewport: viewport).frame(height: effortHeight, alignment: .center)
+        VStack(spacing: 6) {
+            ForEach(0..<2, id: \.self) { row in
+                HStack(spacing: 6) {
+                    ForEach(items[(row * 2)..<min(items.count, row * 2 + 2)]) { item in
+                        MegaRow(item: item) { onPick(item.anchor) }
+                    }
+                }
             }
-            .frame(width: 520, alignment: .leading)
-
-            GeometryReader { column in
-                // Fills its column: smaller on a narrow window, up to a fifth bigger on a wide one.
-                HeroDemoStage(scroll: scroll)
-                    .scaleEffect(min(1.2, column.size.width / HeroDemoStage.width), anchor: .leading)
-                    .frame(width: column.size.width, height: column.size.height, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: introHeight)
-            .offset(y: pin)
-            .rise(appeared, 0.30)
         }
-        .frame(maxWidth: Landing.readable)
-        .padding(.horizontal, Landing.side)
+        .padding(14)
+        .frame(width: 520)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(NotypePaper.card))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(NotypePaper.line, lineWidth: 1))
+        .shadow(color: .black.opacity(0.55), radius: 35, y: 30)
+        // A see-through strip above the panel, so the mouse can cross from the menu to it.
+        .padding(.top, 12)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct MegaRow: View {
+    let item: NavMenu.Item
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: item.icon)
+                    .font(NotypeFont.sans(18))
+                    .foregroundStyle(NotypePaper.accentInk)
+                    .frame(width: 38, height: 38)
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(NotypePaper.raised))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title).font(NotypeFont.sans(14, bold: true)).foregroundStyle(NotypePaper.ink)
+                    Text(item.detail).font(NotypeFont.sans(12.5)).foregroundStyle(NotypePaper.muted)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(hovering ? Color.white.opacity(0.05) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in withAnimation(.easeOut(duration: 0.2)) { hovering = inside } }
+    }
+}
+
+// MARK: - Hero
+
+/// notype's poster: "MEET" over the name drawn in with construction lines, the tagline in its own
+/// box, the buttons, and below them the stage where app tiles fly out of a big keycap.
+private struct HeroPoster: View {
+    let page: LandingPage
+    let hotkey: HotkeyOption
+    let onStart: () -> Void
+    let onJump: (LandingView.Anchor) -> Void
+    @State private var shown = false
+    @State private var tilesOut = false
+
+    var body: some View {
+        let wordSize = min(196, max(76, page.width * 0.15))
+        let tagSize = min(56, max(26, page.width * 0.044))
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Text("MEET")
+                    .kicker(14)
+                    .foregroundStyle(NotypePaper.ink)
+                    .fadeUp(shown, 0.05)
+                HeroWordmark(size: wordSize, shown: shown)
+                    .padding(.top, 12)
+                notypeHeadline(tagSize, [("You talk. ", false), ("Panda writes.", true)], letters: -0.02, words: 0)
+                    .foregroundStyle(NotypePaper.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                    .background(ConstructionLines(shown: shown, kind: .tagline))
+                    .fadeUp(shown, 0.55)
+                    .padding(.top, 42)
+                buttons
+                    .padding(.top, 20)
+                    .fadeUp(shown, 0.7)
+                Text("Free for macOS 13 and later.")
+                    .font(NotypeFont.sans(12.5))
+                    .foregroundStyle(NotypePaper.muted)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 14)
+                    .fadeUp(shown, 0.7)
+            }
+            .frame(width: min(980, page.content))
+            .overlay {
+                if !page.narrow { PosterDecor(shown: shown) }
+            }
+            KeyStage(width: min(1100, page.width), height: min(440, max(300, page.viewport * 0.44)),
+                     hotkey: hotkey, live: tilesOut)
+                .padding(.top, 36)
+        }
+        .padding(.top, 26)
         .frame(maxWidth: .infinity)
-        .trackTop($top)
-        .onAppear { appeared = true }
+        .clipped()
+        .onAppear {
+            shown = true
+            // notype: the tiles leave the key 0.9 s in.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { tilesOut = true }
+        }
     }
 
-    private var intro: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            AnnouncementPill().rise(appeared, 0.02)
-            VStack(alignment: .leading, spacing: -8) {
-                Text("The AI notepad").foregroundStyle(Color.vlTextPrimary)
-                Text("that speaks").foregroundStyle(Color.vlTextPrimary)
-                SpokenLanguage()
+    private var buttons: some View {
+        HStack(spacing: 22) {
+            NotypeButton(title: "Get started free", icon: "applelogo", kind: .solid, action: onStart)
+            if !page.narrow {
+                NotypeButton(title: "Dictation", icon: "keyboard", kind: .line) { onJump(.voice) }
             }
-            .vlHeading(70)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .rise(appeared, 0.10)
-            Text("Panda writes up your meetings and types wherever you talk. No bots in your calls. No audio kept.")
-                .font(.vl(19))
-                .foregroundStyle(Color.vlTextSecondary)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .rise(appeared, 0.18)
-            GetStartedButton(action: onStart)
-                .keyboardShortcut(.defaultAction)
-                .padding(.top, 4)
-                .rise(appeared, 0.26)
-            Text("Free for Mac · Hold \(hotkey) to dictate in any app")
-                .font(.vl(12.5))
-                .foregroundStyle(Color.vlTextSecondary)
-                .rise(appeared, 0.30)
-            HeroValueProps().padding(.top, 10).rise(appeared, 0.36)
+            NotypeButton(title: "Meeting notes", icon: "doc.text", kind: .line) { onJump(.notes) }
+            NotypeLink(title: "See how it works") { onJump(.how) }
         }
     }
 }
 
-/// The headline's last word: the languages Panda speaks, one after another, each rolling up into
-/// place. The user pointed out it isn't only Hinglish (2026-12-19).
-private struct SpokenLanguage: View {
-    private static let names = ["Hinglish", "हिन्दी", "English", "Español", "Français", "Deutsch",
-                                "Português", "Italiano", "Nederlands", "Русский", "日本語"]
+/// "PANDA" as notype draws its name, in EB Garamond: each letter rises and turns into place after
+/// the last, inside construction lines that draw themselves, and a green ring with a live waveform
+/// lands as the full stop (notype's "O"; Panda's name has none).
+private struct HeroWordmark: View {
+    let size: CGFloat
+    let shown: Bool
+    private static let letters = ["P", "A", "N", "D", "A"]
+
+    var body: some View {
+        // EB Garamond's line is 1.305 em tall with the baseline 1.007 em down. notype sets the name
+        // on a 0.9 em line, which puts the baseline 0.8 em down, so the letters are lifted to match.
+        HStack(alignment: .lastTextBaseline, spacing: -size * 0.03) {
+            ForEach(Array(Self.letters.enumerated()), id: \.offset) { i, letter in
+                Text(letter)
+                    .font(NotypeFont.serif(size))
+                    .foregroundStyle(Color.vlAccent)
+                    .fixedSize()
+                    .opacity(shown ? 1 : 0)
+                    .offset(y: shown ? 0 : 30)
+                    .rotationEffect(.degrees(shown ? 0 : 4))
+                    .animation(.landing(1).delay(0.15 + 0.07 * Double(i)), value: shown)
+            }
+            VoiceRing(diameter: size * 0.3, shown: shown)
+                .padding(.leading, size * 0.07)
+                .alignmentGuide(.lastTextBaseline) { $0[.bottom] }
+        }
+        .frame(height: size * 1.305, alignment: .top)
+        .offset(y: -size * 0.207)
+        .frame(height: size * 0.9, alignment: .top)
+        .padding(.horizontal, size * 0.12)
+        .background(ConstructionLines(shown: shown, kind: .wordmark))
+    }
+}
+
+/// A green ring around five bars that rise and fall like a voice (notype's "O").
+private struct VoiceRing: View {
+    let diameter: CGFloat
+    let shown: Bool
+    private static let delays: [Double] = [-0.2, -0.6, -0.1, -0.8, -0.4]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 2.2)) { timeline in
-            let index = reduceMotion ? 0 : Int(timeline.date.timeIntervalSinceReferenceDate / 2.2) % Self.names.count
-            Text(Self.names[index] + ".")
-                .foregroundStyle(Color.vlAccent)
-                .id(index)
-                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                        removal: .move(edge: .top).combined(with: .opacity)))
-                .animation(.spring(response: 0.5, dampingFraction: 0.85), value: index)
+        ZStack {
+            Circle().fill(Color.vlAccent)
+            Circle().fill(NotypePaper.page).padding(diameter * 0.19)
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                HStack(spacing: diameter * 0.047) {
+                    ForEach(0..<5, id: \.self) { i in
+                        let wave = notypeSwing(t - Self.delays[i], period: 1.4)
+                        Capsule()
+                            .fill(i == 2 ? Color.vlAccent : NotypePaper.ink)
+                            .frame(width: diameter * 0.06, height: diameter * 0.405 * (0.28 + 0.72 * wave))
+                    }
+                }
+                .frame(height: diameter * 0.405)
+            }
         }
-        .frame(height: 84, alignment: .leading)
-        .clipped()
+        .frame(width: diameter, height: diameter)
+        .opacity(shown ? 1 : 0)
+        .scaleEffect(shown ? 1 : 0.6)
+        .rotationEffect(.degrees(shown ? 0 : -40))
+        .animation(.landing(1.1).delay(0.5), value: shown)
     }
 }
 
-private struct AnnouncementPill: View {
+/// The poster's extras around the name: two framed stickers, two hand-drawn arrows and a paper plane
+/// (notype's positions, in a 980 pt poster).
+private struct PosterDecor: View {
+    let shown: Bool
+
     var body: some View {
-        HStack(spacing: 8) {
-            Text("New").font(.vlMono(10.5, .medium)).textCase(.uppercase)
-                .foregroundStyle(Color.vlOnAccent)
-                .padding(.horizontal, 7).padding(.vertical, 2)
-                .background(Capsule().fill(Color.vlAccent))
-            Text("Real names from Google Meet in your transcripts").font(.vl(12.5)).foregroundStyle(Color.vlTextPrimary)
-            Image(systemName: "arrow.right").font(.vl(10.5, .semibold)).foregroundStyle(Color.vlTextSecondary)
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .topLeading) {
+                Sticker(shown: shown, delay: 0.8, flipped: false) {
+                    PandaMark(size: 50)
+                }
+                .position(x: w * 0.02 + 42, y: 215 + 42)
+                Sticker(shown: shown, delay: 0.95, flipped: true) {
+                    ChatWaveArt().frame(width: 58, height: 58)
+                }
+                .position(x: w * 0.98 - 42, y: 40 + 42)
+                HandArrow(kind: .left, shown: shown)
+                    .frame(width: 70, height: 50)
+                    .position(x: w * 0.09 + 35, y: 160 + 25)
+                HandArrow(kind: .right, shown: shown)
+                    .frame(width: 70, height: 50)
+                    .position(x: w * 0.91 - 35, y: 135 + 25)
+                PaperPlane()
+                    .frame(width: 34, height: 34)
+                    .position(x: w * 0.16 + 17, y: 86 + 17)
+                    .opacity(shown ? 1 : 0)
+                    .animation(.landing(1).delay(0.8), value: shown)
+            }
         }
-        .padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 5)
-        .background(Capsule().fill(Paper.card))
-        .overlay(Capsule().stroke(Paper.line, lineWidth: 1))
+        .allowsHitTesting(false)
     }
 }
 
-private struct HeroValueProps: View {
+/// A sticker in a tilted frame whose lines run past its corners, with two handles, its art bobbing.
+private struct Sticker<Art: View>: View {
+    let shown: Bool
+    let delay: Double
+    /// Handles on the other two corners.
+    let flipped: Bool
+    @ViewBuilder var art: Art
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            prop("person.crop.circle.badge.xmark", "**No bots** join your calls")
-            prop("lock", "**Audio never stored**, only notes")
-            prop("checkmark.seal", "**Real names** from Google Meet")
+        ZStack {
+            ZStack {
+                Rectangle().strokeBorder(NotypePaper.rule, lineWidth: 1)
+                Path { path in
+                    let e: CGFloat = 9, s: CGFloat = 84
+                    path.move(to: CGPoint(x: -e, y: 0)); path.addLine(to: CGPoint(x: s + e, y: 0))
+                    path.move(to: CGPoint(x: -e, y: s)); path.addLine(to: CGPoint(x: s + e, y: s))
+                    path.move(to: CGPoint(x: 0, y: -e)); path.addLine(to: CGPoint(x: 0, y: s + e))
+                    path.move(to: CGPoint(x: s, y: -e)); path.addLine(to: CGPoint(x: s, y: s + e))
+                }
+                .stroke(NotypePaper.rule.opacity(0.6), lineWidth: 1)
+            }
+            .rotationEffect(.degrees(-4))
+            handle.position(x: flipped ? 84 : 0, y: 0)
+            handle.position(x: flipped ? 0 : 84, y: 84)
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+                let p = notypeSwing(timeline.date.timeIntervalSinceReferenceDate, period: 10)
+                art
+                    .rotationEffect(.degrees(-4 + 7 * p))
+                    .offset(y: -6 * p)
+            }
         }
+        .frame(width: 84, height: 84)
+        .opacity(shown ? 1 : 0)
+        .scaleEffect(shown ? 1 : 0.7)
+        .rotationEffect(.degrees(shown ? 0 : -10))
+        .animation(.landing(1).delay(delay), value: shown)
     }
 
-    private func prop(_ icon: String, _ text: LocalizedStringKey) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).font(.vl(13)).foregroundStyle(Color.vlAccent)
-            Text(text).font(.vl(13.5)).foregroundStyle(Color.vlTextSecondary)
+    private var handle: some View {
+        Circle()
+            .fill(NotypePaper.page)
+            .overlay(Circle().strokeBorder(NotypePaper.ink, lineWidth: 1))
+            .frame(width: 6, height: 6)
+    }
+}
+
+/// A green speech bubble with a voice line through it.
+private struct ChatWaveArt: View {
+    var body: some View {
+        Canvas { context, size in
+            let s = size.width / 64
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+            var bubble = Path(roundedRect: CGRect(x: 8 * s, y: 8 * s, width: 48 * s, height: 36 * s), cornerRadius: 6 * s)
+            bubble.move(to: point(26, 43))
+            bubble.addLine(to: point(14, 54))
+            bubble.addLine(to: point(14, 43))
+            bubble.closeSubpath()
+            context.fill(bubble, with: .color(.vlAccent))
+            context.drawLayer { layer in
+                layer.clip(to: bubble)
+                layer.fill(Path(CGRect(x: 0, y: 0, width: 64 * s, height: 18 * s)), with: .color(NotypePaper.deepGreen))
+            }
+            var wave = Path()
+            wave.move(to: point(16, 27))
+            for (x, y) in [(22.0, 27.0), (25, 20), (30, 35), (34, 23), (37, 29), (48, 29)] {
+                wave.addLine(to: point(x, y))
+            }
+            context.stroke(wave, with: .color(NotypePaper.page),
+                           style: StrokeStyle(lineWidth: 2.6 * s, lineCap: .round, lineJoin: .round))
         }
     }
 }
 
-/// The note demo on a photo of a panda in a tree, with a small call tile; the photo, the note and
-/// the tile slide at different speeds as the page scrolls (parallax).
-private struct HeroDemoStage: View {
-    static let width: CGFloat = 590
-    let scroll: LandingScroll
+/// A hand-drawn arrow that draws itself in, pointing at the name.
+private struct HandArrow: View {
+    enum Kind { case left, right }
+    let kind: Kind
+    let shown: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let s = geo.size.width / 70
+            Path { path in
+                func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+                switch kind {
+                case .left:
+                    path.move(to: point(66, 6))
+                    path.addCurve(to: point(12, 38), control1: point(40, 2), control2: point(22, 14))
+                    path.move(to: point(12, 38)); path.addLine(to: point(10, 26))
+                    path.move(to: point(12, 38)); path.addLine(to: point(23, 32))
+                case .right:
+                    path.move(to: point(4, 46))
+                    path.addCurve(to: point(52, 8), control1: point(24, 44), control2: point(40, 32))
+                    path.move(to: point(52, 8)); path.addLine(to: point(41, 13))
+                    path.move(to: point(52, 8)); path.addLine(to: point(54, 20))
+                }
+            }
+            .trim(from: 0, to: shown ? 1 : 0)
+            .stroke(NotypePaper.ink.opacity(0.85), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+            .animation(.landing(1.2).delay(1.2), value: shown)
+        }
+    }
+}
+
+/// notype's paper plane, drifting back and forth.
+private struct PaperPlane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            let y = min(240, scroll.offset)
-            ZStack(alignment: .topLeading) {
-                LandingPhoto(name: "meeting-laptop")
-                    .frame(width: 420, height: 520)
-                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    .offset(x: 170, y: -y * 0.10)
-                HeroNoteDemo()
-                    .frame(width: 450)
-                    .offset(x: 0, y: 70 - y * 0.22)
-                CallTile()
-                    .frame(width: 140)
-                    .offset(x: 450, y: 300 + 5 * sin(t * 0.9) - y * 0.34)
+            let p = notypeSwing(timeline.date.timeIntervalSinceReferenceDate, period: 14)
+            Canvas { context, size in
+                let s = size.width / 40
+                func shape(_ points: [(CGFloat, CGFloat)]) -> Path {
+                    var path = Path()
+                    path.addLines(points.map { CGPoint(x: $0.0 * s, y: $0.1 * s) })
+                    path.closeSubpath()
+                    return path
+                }
+                context.fill(shape([(3, 20), (37, 5), (28, 36), (19, 24)]), with: .color(.vlAccent))
+                context.fill(shape([(19, 24), (37, 5), (14, 22)]), with: .color(NotypePaper.stone))
+                context.fill(shape([(19, 24), (17, 33), (22, 27)]), with: .color(NotypePaper.muted))
             }
-            .frame(width: Self.width, height: 560, alignment: .topLeading)
+            .rotationEffect(.degrees(8 * p))
+            .offset(x: 18 * p, y: -10 * p)
         }
     }
 }
 
-/// Two people on a call, as small tiles (initials, a speaking ring on one).
-private struct CallTile: View {
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 10)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            let first = Int(t / 2.5) % 2 == 0
-            VStack(spacing: 6) {
-                face("PS", Color(hex: 0x7DD3FC), speaking: first)
-                face("AM", Color(hex: 0xF9A8D4), speaking: !first)
-                HStack(spacing: 6) {
-                    Circle().fill(Color.vlError).frame(width: 7, height: 7)
-                    Text("Recording").font(.vl(10.5)).foregroundStyle(Paper.inkSoft)
-                }
-                .padding(.top, 2)
-            }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Paper.card))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Paper.line, lineWidth: 1))
-            .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
-        }
-    }
+// MARK: - Every app, one key
 
-    private func face(_ initials: String, _ color: Color, speaking: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10).fill(color.opacity(0.18))
-            Text(initials).font(.vl(20, .medium)).foregroundStyle(color)
-        }
-        .frame(height: 84)
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(speaking ? Color.vlAccent : .clear, lineWidth: 2))
-        .animation(.easeInOut(duration: 0.3), value: speaking)
-    }
-}
-
-/// A meeting note on a loop: rough notes typed while "Transcribing", then "Enhancing notes", then
-/// the enhanced notes come in line by line and the toggle moves to "Enhanced".
-private struct HeroNoteDemo: View {
-    private static let period = 13.0
-    private static let rough = ["launch fri?", "pricing → arjun", "email list??"]
-    private static let enhanced: [(String, Bool)] = [
-        ("Decisions", true), ("Launch moves to Friday", false), ("Pricing page waits on final numbers", false),
-        ("Next steps", true), ("Arjun sends the pricing sheet by noon", false), ("Priya drafts the announcement email", false),
-    ]
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 20)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period)
-            let isEnhanced = t > 5.2
-            PaperWindow(title: "Weekly launch sync", subtitle: "Today 10:00 · Priya, Arjun") {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        toggle(enhanced: isEnhanced)
-                        Spacer()
-                        status(t)
-                    }
-                    ZStack(alignment: .topLeading) {
-                        roughNotes(t).opacity(isEnhanced ? 0 : 1)
-                        enhancedNotes(t - 5.2).opacity(isEnhanced ? 1 : 0)
-                    }
-                    .frame(height: 190, alignment: .topLeading)
-                    .animation(.easeInOut(duration: 0.35), value: isEnhanced)
-                }
-            }
-        }
-    }
-
-    private func toggle(enhanced: Bool) -> some View {
-        HStack(spacing: 2) {
-            segment("My notes", "pencil", on: !enhanced)
-            segment("Enhanced", "sparkles", on: enhanced)
-        }
-        .padding(3)
-        .background(Color.vlSidebarBg, in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Paper.line, lineWidth: 1))
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: enhanced)
-    }
-
-    private func segment(_ title: String, _ icon: String, on: Bool) -> some View {
-        Label(title, systemImage: icon)
-            .font(.vl(12, .medium))
-            .foregroundStyle(on ? Paper.ink : Paper.inkSoft)
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 7).fill(on ? Paper.line : .clear))
-    }
-
-    @ViewBuilder private func status(_ t: Double) -> some View {
-        if t < 3.4 {
-            HStack(spacing: 6) { Circle().fill(Color.vlError).frame(width: 7, height: 7).opacity(0.5 + 0.5 * abs(sin(t * 3))); Text("Transcribing") }
-                .font(.vl(12)).foregroundStyle(Paper.inkSoft)
-        } else if t < 5.2 {
-            HStack(spacing: 6) { Image(systemName: "sparkles").foregroundStyle(Paper.accentInk); Text("Enhancing notes…") }
-                .font(.vl(12)).foregroundStyle(Paper.inkSoft)
-        } else {
-            HStack(spacing: 6) { Image(systemName: "checkmark").foregroundStyle(Paper.accentInk); Text("Notes ready") }
-                .font(.vl(12)).foregroundStyle(Paper.inkSoft)
-        }
-    }
-
-    private func roughNotes(_ t: Double) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(Self.rough.enumerated()), id: \.offset) { i, line in
-                let start = 0.3 + Double(i) * 1.0
-                let typed = max(0, min(line.count, Int((t - start) * 14)))
-                Text(String(line.prefix(typed)) + (typed > 0 && typed < line.count ? "▍" : ""))
-                    .font(.vl(15)).foregroundStyle(Paper.ink)
-                    .frame(height: 20, alignment: .leading)
-            }
-        }
-    }
-
-    private func enhancedNotes(_ t: Double) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(Self.enhanced.enumerated()), id: \.offset) { i, item in
-                let shown = t > Double(i) * 0.35
-                Group {
-                    if item.1 {
-                        Text(item.0).font(.vl(14.5, .semibold)).foregroundStyle(Paper.ink).padding(.top, i == 0 ? 0 : 4)
-                    } else {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Circle().fill(Paper.accentInk).frame(width: 5, height: 5).offset(y: -2)
-                            Text(item.0).font(.vl(14)).foregroundStyle(Paper.ink)
-                        }
-                    }
-                }
-                .opacity(shown ? 1 : 0)
-                .offset(y: shown ? 0 : 6)
-                .animation(.easeOut(duration: 0.4), value: shown)
-            }
-        }
-    }
-}
-
-// MARK: Works with
-
-/// A band a shade lighter than the page: "Works with every call on your Mac" and the call apps'
-/// names sliding by, faded at both edges. It rises into place as it scrolls in.
-private struct WorksWithStrip: View {
-    let viewport: CGFloat
-    private static let names = ["Google Meet", "Zoom", "Microsoft Teams", "Slack huddles", "Webex", "FaceTime",
-                                "WhatsApp calls", "Discord", "Phone calls on your Mac"]
-    @State private var rowWidth: CGFloat = 1
+/// notype's dark band: a Mac window where the hotkey is held, the pill listens, and a message types
+/// itself into Slack, with ribbons of things to say sliding in on both sides.
+private struct VoiceSection: View {
+    let page: LandingPage
+    let hotkey: HotkeyOption
+    @State private var top: CGFloat = .infinity
+    @State private var started = false
+    @State private var focus = false
+    @State private var keyDown = false
+    @State private var live = false
+    @State private var hint = "Hold to talk"
+    @State private var typed = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        VStack(spacing: 28) {
-            Text("Works with every call on your Mac").vlHeading(34).foregroundStyle(Color.vlTextPrimary)
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                let shift = CGFloat((t * 36).truncatingRemainder(dividingBy: Double(max(1, rowWidth))))
-                HStack(spacing: 0) {
-                    row.background(GeometryReader { geo in
-                        Color.clear.onAppear { rowWidth = geo.size.width }
-                    })
-                    row
-                }
-                .offset(x: -shift)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(height: 30)
-            .clipped()
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
-                                         .init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
-                                 startPoint: .leading, endPoint: .trailing))
-        }
-        .frame(maxWidth: Landing.readable)
-        .padding(.vertical, 52)
-        .padding(.horizontal, Landing.side)
-        .frame(maxWidth: .infinity)
-        .background(Paper.card)
-        .overlay(alignment: .top) { Rectangle().fill(Paper.line).frame(height: 1) }
-        .overlay(alignment: .bottom) { Rectangle().fill(Paper.line).frame(height: 1) }
-        .reveal(viewport)
-    }
+    private static let lines = [
+        "Deck 3 baje tak ready ho jayega. Arjun numbers bhej raha hai, call se pehle share kar dunga.",
+        "Pushed the fix for the login bug. Can someone review the PR before stand-up?",
+        "Running five minutes late, start without me. Panda is taking the notes.",
+    ]
 
-    private var row: some View {
-        HStack(spacing: 0) {
-            ForEach(Self.names, id: \.self) { name in
-                HStack(spacing: 0) {
-                    Text(name).font(.vl(19, .medium)).foregroundStyle(Color.vlTextPrimary.opacity(0.78))
-                    Text("·").font(.vl(19)).foregroundStyle(Color.vlTextSecondary).padding(.horizontal, 22)
-                }
-                .fixedSize()
-            }
-        }
-    }
-}
+    private static let ribbons: [(icon: String, text: String, tone: Ribbon.Tone)] = [
+        ("bubble.left.fill", "Reply to Riya on Slack", .green),
+        ("envelope.fill", "Draft the investor update", .alt),
+        ("command", "Write the commit message", .gold),
+        ("brain.head.profile", "Prompt Claude in Cursor", .alt),
+        ("globe", "Hinglish in, English out", .gold),
+        ("iphone", "Answer the family group", .green),
+    ]
 
-// MARK: Before / During / After
-
-/// Three moments of a meeting, pinned under the header while the page scrolls through them: the
-/// words on the left change stage, and the note on the right grows with it.
-private struct MomentsSection: View {
-    let viewport: CGFloat
-    @State private var top: CGFloat = .infinity
-
-    private struct Moment { let eyebrow: String; let title: String; let text: String }
-    private static let moments = [
-        Moment(eyebrow: "Before", title: "Walk in prepared.",
-               text: "Panda shows what's coming up from your calendar, with what you discussed last time."),
-        Moment(eyebrow: "During", title: "Just listen.",
-               text: "Jot a word or two. Panda transcribes both sides, puts names to voices and keeps your own notes as you type."),
-        Moment(eyebrow: "After", title: "Know what's next.",
-               text: "Clean notes in the language you spoke, decisions and owners on top, and the follow-up one click away."),
+    /// notype's ribbon spots: from the left or right edge (fraction of the width), from the top,
+    /// the tilt, which way it slides in from, and when.
+    private static let spots: [(left: Bool, x: CGFloat, y: CGFloat, turn: Double, delay: Double)] = [
+        (true, 0, 40, -4, 0.1), (true, 0.04, 190, 3, 0.2), (true, 0.01, 340, -2, 0.3),
+        (false, 0, 70, 4, 0.15), (false, 0.03, 230, -3, 0.25), (false, 0.01, 380, 2, 0.35),
     ]
 
     var body: some View {
-        let pinned = max(420, viewport - LandingView.headerHeight)
-        let height = pinned * 3
-        let travel = max(1, height - pinned)
-        let pin = top.isFinite ? min(travel, max(0, LandingView.headerHeight - top)) : 0
-        let progress = pin / travel
-        let stage = min(2, Int(progress * 3))
-        ZStack(alignment: .top) {
-            Color.clear.frame(height: height)
-            HStack(alignment: .center, spacing: 64) {
-                stageWords(stage)
-                    .frame(width: 420, alignment: .leading)
-                MomentMock(stage: stage)
-                    .frame(maxWidth: .infinity)
-            }
-            .frame(maxWidth: Landing.readable)
-            .frame(height: pinned)
-            .offset(y: pin)
-            .animation(.spring(response: 0.5, dampingFraction: 0.86), value: stage)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Landing.side)
-        .trackTop($top)
-    }
-
-    private func stageWords(_ stage: Int) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 8) {
-                ForEach(0..<3, id: \.self) { i in
-                    Text(Self.moments[i].eyebrow)
-                        .vlLabel(11.5)
-                        .foregroundStyle(i == stage ? Color.vlOnAccent : Color.vlTextSecondary)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Capsule().fill(i == stage ? Color.vlAccent : Paper.card))
-                        .overlay(Capsule().stroke(i == stage ? Color.clear : Paper.line, lineWidth: 1))
-                }
-            }
-            Text(Self.moments[stage].title)
-                .vlHeading(56)
-                .foregroundStyle(Color.vlTextPrimary)
-                .id("title\(stage)")
-                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-            Text(Self.moments[stage].text)
-                .font(.vl(19))
-                .foregroundStyle(Color.vlTextSecondary)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .id("text\(stage)")
-                .transition(.opacity)
-        }
-    }
-}
-
-/// The right side of Before / During / After: the note on a photo. Each stage's note slides up from
-/// below as the last one leaves upward, and the photo behind cross-fades (Granola's stacked cards).
-private struct MomentMock: View {
-    let stage: Int
-    /// Before: the meeting room; during: people meeting; after: the notes on the desk.
-    private static let photos = ["meeting-room", "meeting-table", "notebook"]
-
-    var body: some View {
-        ZStack {
-            LandingPhoto(name: Self.photos[stage])
-                .overlay(Color.black.opacity(0.12))
-                .id("photo\(stage)")
-                .transition(.opacity)
-            // A narrower note at the bottom, on the side away from the panda, so the panda shows.
-            PaperWindow(title: "Weekly launch sync",
-                        subtitle: stage == 0 ? "Starts in 5 min" : stage == 1 ? "Recording · 12:40" : "Ended · 28 min") {
-                content.frame(minHeight: 200, alignment: .topLeading)
-            }
-            .frame(maxWidth: 360)
-            .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
-            .padding(22)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: stage == 2 ? .bottomLeading : .bottomTrailing)
-            .id(stage)
-            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                    removal: .move(edge: .top).combined(with: .opacity)))
-        }
-        .frame(height: 600)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-
-    @ViewBuilder private var content: some View {
-        switch stage {
-        case 0: brief
-        case 1: during
-        default: after
-        }
-    }
-
-    private var brief: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Your brief", systemImage: "sparkles").font(.vl(13, .semibold)).foregroundStyle(Paper.accentInk)
-            HStack(spacing: 6) {
-                ForEach(["Priya Sharma", "Arjun Mehta", "You"], id: \.self) { name in
-                    Text(name).font(.vl(12)).foregroundStyle(Paper.ink)
-                        .padding(.horizontal, 9).padding(.vertical, 4)
-                        .background(Capsule().fill(Paper.line))
-                }
-            }
-            Text("From last time").font(.vl(12.5, .semibold)).foregroundStyle(Paper.inkSoft).padding(.top, 4)
-            bullet("Pricing was still open")
-            bullet("Landing page ready for review")
-            bullet("Priya to share the launch checklist")
-        }
-    }
-
-    private var during: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            line("Priya Sharma", "The landing page is ready, we only need final pricing.", Color(hex: 0xF0ABFC))
-            line("Arjun Mehta", "I'll send the pricing sheet by noon.", Color(hex: 0x7DD3FC))
-            line("You", "Great, then Friday works for the launch.", Color.vlAccent)
-            Text("My notes").font(.vl(12, .semibold)).foregroundStyle(Paper.inkSoft).padding(.top, 4)
-            Text("launch fri?  ·  pricing → arjun").font(.vl(14)).foregroundStyle(Paper.ink)
-        }
-    }
-
-    private var after: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Decisions").font(.vl(14, .semibold)).foregroundStyle(Paper.ink)
-            bullet("Launch moves to Friday")
-            Text("Next steps").font(.vl(14, .semibold)).foregroundStyle(Paper.ink).padding(.top, 2)
-            bullet("Arjun: pricing sheet by noon")
-            bullet("Priya: announcement email")
-            HStack(spacing: 8) {
-                ForEach(["Follow-up email", "Action items", "Ask Panda"], id: \.self) { action in
-                    Text(action).font(.vl(12, .medium)).foregroundStyle(Paper.ink)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Paper.line))
-                }
-            }
-            .padding(.top, 8)
-        }
-    }
-
-    private func bullet(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle().fill(Paper.accentInk).frame(width: 5, height: 5).offset(y: -2)
-            Text(text).font(.vl(14)).foregroundStyle(Paper.ink)
-        }
-    }
-
-    private func line(_ name: String, _ text: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(name).font(.vl(11.5, .medium)).foregroundStyle(color)
-            Text(text).font(.vl(13.5)).foregroundStyle(Paper.ink)
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 9).fill(color.opacity(0.13)))
-        }
-    }
-}
-
-// MARK: Ask
-
-/// "Ask / your / meetings." in big stacked words on a full-width green band, next to a question
-/// being typed and answered.
-private struct AskSection: View {
-    let viewport: CGFloat
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 70) {
-            VStack(alignment: .leading, spacing: -10) {
-                Text("Ask")
-                Text("your")
-                Text("meetings.")
-            }
-            .vlHeading(92)
-            .foregroundStyle(Color.vlOnAccent)
-            .reveal(viewport)
-            Spacer(minLength: 0)
-            AskDemo()
-                .frame(maxWidth: 460)
-                .reveal(viewport, delay: 0.15)
-        }
-        .frame(maxWidth: Landing.readable)
-        .padding(.vertical, Landing.section)
-        .padding(.horizontal, Landing.side)
-        .frame(maxWidth: .infinity)
-        .background(Color.vlAccent)
-    }
-}
-
-private struct AskDemo: View {
-    private static let period = 9.0
-    private static let question = "What did we decide about pricing?"
-    private static let answer = "Arjun sends the final pricing sheet by noon, and the launch moves to Friday."
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 20)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period)
-            let typed = max(0, min(Self.question.count, Int(t * 18)))
-            let answered = t > 2.8
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles").foregroundStyle(Paper.accentInk)
-                    Text(String(Self.question.prefix(typed)) + (typed < Self.question.count ? "▍" : ""))
-                        .font(.vl(15)).foregroundStyle(Paper.ink)
-                    Spacer()
-                }
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Paper.card))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Paper.line, lineWidth: 1))
-                HStack(spacing: 6) {
-                    ForEach(["Team stand-ups", "This week", "With Priya"], id: \.self) { chip in
-                        Text(chip).font(.vl(11.5, .medium)).foregroundStyle(Color.vlOnAccent.opacity(0.8))
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .background(Capsule().stroke(Color.vlOnAccent.opacity(0.35), lineWidth: 1))
-                    }
-                }
-                Text(Self.answer)
-                    .font(.vl(15)).foregroundStyle(Paper.ink).lineSpacing(3)
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Paper.bg))
-                    .opacity(answered ? 1 : 0)
-                    .offset(y: answered ? 0 : 8)
-                    .animation(.easeOut(duration: 0.45), value: answered)
-            }
-        }
-    }
-}
-
-// MARK: Who it's for
-
-private struct ForWhoSection: View {
-    let viewport: CGFloat
-
-    private struct UseCase { let icon: String; let title: String; let text: String }
-    private static let cases = [
-        UseCase(icon: "chart.line.uptrend.xyaxis", title: "Founders", text: "Investor and customer calls in Hinglish, written up before the next one starts."),
-        UseCase(icon: "phone.arrow.up.right", title: "Sales", text: "Every call's next steps and who owns them, without typing during the call."),
-        UseCase(icon: "person.2", title: "Recruiters", text: "Interview notes that say who said what, from Google Meet's own names."),
-        UseCase(icon: "pencil.and.scribble", title: "Writers & students", text: "Hold a key and talk: essays, scripts and messages in any app."),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 30) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Who it's for").vlLabel(11.5).foregroundStyle(Paper.accentInk)
-                Text("For people who talk for a living").vlHeading(48).foregroundStyle(Color.vlTextPrimary)
-            }
-            .reveal(viewport)
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(Array(Self.cases.enumerated()), id: \.offset) { i, item in
-                    VStack(alignment: .leading, spacing: 12) {
-                        Image(systemName: item.icon).font(.vl(18)).foregroundStyle(Paper.accentInk)
-                            .frame(width: 40, height: 40)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Paper.line))
-                        Text(item.title).font(.vl(19, .semibold)).foregroundStyle(Paper.ink)
-                        Text(item.text).font(.vl(14)).foregroundStyle(Paper.inkSoft).lineSpacing(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, minHeight: 210, alignment: .topLeading)
-                    .background(RoundedRectangle(cornerRadius: 18).fill(Paper.card))
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(Paper.line, lineWidth: 1))
-                    .reveal(viewport, delay: 0.08 * Double(i))
-                }
-            }
-        }
-        .frame(maxWidth: Landing.readable)
-        .padding(.vertical, Landing.section)
-        .padding(.horizontal, Landing.side)
-        .frame(maxWidth: .infinity)
-    }
-}
-
-// MARK: Features
-
-private struct FeatureRows: View {
-    let hotkey: String
-    let viewport: CGFloat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Features").vlLabel(11.5).foregroundStyle(Paper.accentInk)
-                Text("Small app. Big memory.").vlHeading(48).foregroundStyle(Color.vlTextPrimary)
-            }
-            .padding(.bottom, 36)
-            .reveal(viewport)
-
-            row("Dictation in any app",
-                "Hold \(hotkey), speak, let go. Your words appear where the cursor is: mail, Slack, docs, code.", photo: "typing") {
-                DictationMini(hotkey: hotkey)
-            }
-            row("Your words, spelled right",
-                "Names, places and team jargon. Correct a word once and Panda remembers it.", photo: "laptop-notes") {
-                PaperWindow(title: "Notes", subtitle: "Weekly plan") { DictionaryDemo() }
-            }
-            row("Real names from Google Meet",
-                "With the free Chrome extension, every line says who said it. No bot joins the call.", photo: "meeting-laptop") {
-                PaperWindow(title: "Weekly sync", subtitle: "Transcript") { MeetingDemo() }
-            }
-            row("Hinglish, Hindi and more languages",
-                "Speak the way you speak. Notes come back in the language of the meeting.", photo: "meeting-cafe") {
-                PaperWindow(title: "Notes", subtitle: "Any language") { LanguageLoop() }
-            }
-            row("Notes in your account",
-                "Each meeting's notes and transcript go to your account, so your other tools can read them.",
-                photo: "desk-coffee", last: true) {
-                SyncMini()
-            }
-        }
-        .frame(maxWidth: Landing.readable)
-        .padding(.vertical, Landing.section)
-        .padding(.horizontal, Landing.side)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func row<Visual: View>(_ title: String, _ text: String, photo: String, last: Bool = false,
-                                   @ViewBuilder visual: () -> Visual) -> some View {
         VStack(spacing: 0) {
-            Rectangle().fill(Paper.line).frame(height: 1)
-            HStack(alignment: .center, spacing: 56) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(title).vlHeading(32).foregroundStyle(Color.vlTextPrimary)
-                    Text(text).font(.vl(17.5)).foregroundStyle(Color.vlTextSecondary).lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(width: 420, alignment: .leading)
-                // The product on a photo, as Granola's feature rows do.
-                ZStack {
-                    LandingPhoto(name: photo)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-                        .overlay(Color.black.opacity(0.18))
-                    visual()
-                        .frame(maxWidth: 520)
-                        .padding(28)
-                        .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
-                }
-                .frame(maxWidth: .infinity, minHeight: 400)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            SectionHead(kicker: "Works in every text field",
+                        title: [("Every app. ", false), ("One key.", true)],
+                        lede: "If it has a cursor, Panda types there.",
+                        page: page)
+            Group {
+                if page.narrow { stacked } else { campaign }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 28)
-            .reveal(viewport)
-            if last { Rectangle().fill(Paper.line).frame(height: 1) }
+            .padding(.top, 60)
+            .trackTop($top)
         }
-    }
-}
-
-/// Holding the hotkey and the words landing in a message field, on a loop.
-private struct DictationMini: View {
-    let hotkey: String
-    private static let text = "Can we push the launch to Friday? Pricing will be final by noon."
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 20)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 8)
-            let holding = t > 0.6 && t < 3.6
-            let shown = t > 3.8 ? Self.text.count : 0
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
-                    Text(hotkey).font(.vlMono(13, .medium)).foregroundStyle(holding ? Color.vlOnAccent : Paper.ink)
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(holding ? Color.vlAccent : Paper.line))
-                        .scaleEffect(holding ? 0.96 : 1)
-                    if holding {
-                        HStack(spacing: 3) {
-                            ForEach(0..<8, id: \.self) { i in
-                                Capsule().fill(Color.vlAccent)
-                                    .frame(width: 3, height: 6 + 14 * abs(sin(t * 6 + Double(i))))
-                            }
-                        }
-                        Text("Listening…").font(.vl(12.5)).foregroundStyle(Paper.inkSoft)
-                    }
-                    Spacer()
-                }
-                .frame(height: 32)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Message #launch").font(.vl(11.5)).foregroundStyle(Paper.inkSoft)
-                    Text(String(Self.text.prefix(shown)).isEmpty ? " " : String(Self.text.prefix(shown)))
-                        .font(.vl(15)).foregroundStyle(Paper.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
-                        .animation(.easeOut(duration: 0.3), value: shown)
-                }
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Paper.card))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Paper.line, lineWidth: 1))
-            }
-        }
-    }
-}
-
-/// The language demo cycling through examples (as the old Languages section did).
-private struct LanguageLoop: View {
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 30)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            let turns = Int(t / LanguageExample.turn)
-            let example = LanguageExample.all[turns % LanguageExample.all.count]
-            LanguageDemo(example: example, into: t - Double(turns) * LanguageExample.turn, time: t)
-                .id(turns)
-                .transition(.opacity)
-                .animation(.easeInOut(duration: 0.35), value: turns)
-        }
-    }
-}
-
-/// A note going up to the account: a row with a check.
-private struct SyncMini: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach([("Weekly launch sync", "Synced"), ("Investor call", "Synced"), ("Interview: design lead", "Syncing…")], id: \.0) { item in
-                HStack(spacing: 12) {
-                    Image(systemName: "doc.text").foregroundStyle(Paper.inkSoft)
-                        .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Paper.line))
-                    Text(item.0).font(.vl(14.5, .medium)).foregroundStyle(Paper.ink)
-                    Spacer()
-                    Label(item.1, systemImage: item.1 == "Synced" ? "checkmark.icloud" : "arrow.triangle.2.circlepath")
-                        .font(.vl(12)).foregroundStyle(item.1 == "Synced" ? Paper.accentInk : Paper.inkSoft)
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Paper.card))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Paper.line, lineWidth: 1))
-            }
-        }
-    }
-}
-
-// MARK: FAQ
-
-private struct FAQSection: View {
-    let viewport: CGFloat
-    @State private var open: Int? = 0
-
-    private static let items: [(String, String)] = [
-        ("Does Panda keep a recording of my meetings?",
-         "No. Meetings are transcribed as they happen; only the transcript and the notes are kept, never the audio."),
-        ("Do I have to add a bot to my calls?",
-         "No. Panda listens on your Mac, so it works with any call app and nobody sees a bot join."),
-        ("Which languages does it understand?",
-         "English, Hindi and Hinglish, plus Spanish, French, German, Portuguese, Italian, Dutch, Russian and Japanese. Notes come back in the language you spoke."),
-        ("How does Panda know who's speaking?",
-         "In Google Meet, the free Panda extension for Chrome tells the app whose tile is lighting up, and Panda matches that to the transcript."),
-        ("Is there a limit?",
-         "Each account gets 12 hours of transcription and 1,000 AI requests a day, reset at midnight India time."),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            Text("Good questions").vlHeading(48).foregroundStyle(Color.vlTextPrimary).reveal(viewport)
-            VStack(spacing: 0) {
-                ForEach(Array(Self.items.enumerated()), id: \.offset) { i, item in
-                    Rectangle().fill(Paper.line).frame(height: 1)
-                    Button {
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { open = open == i ? nil : i }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text(item.0).font(.vl(18, .medium)).foregroundStyle(Color.vlTextPrimary)
-                                Spacer()
-                                Image(systemName: "plus").font(.vl(14, .medium)).foregroundStyle(Color.vlTextSecondary)
-                                    .rotationEffect(.degrees(open == i ? 45 : 0))
-                            }
-                            if open == i {
-                                Text(item.1).font(.vl(15)).foregroundStyle(Color.vlTextSecondary).lineSpacing(3)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
-                        }
-                        .padding(.vertical, 20)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Rectangle().fill(Paper.line).frame(height: 1)
-            }
-            .reveal(viewport, delay: 0.1)
-        }
-        .frame(maxWidth: Landing.readable)
+        .wrap(page)
         .padding(.vertical, Landing.section)
-        .padding(.horizontal, Landing.side)
         .frame(maxWidth: .infinity)
+        .background(NotypePaper.night)
+        .clipped()
+        .onChange(of: top) { value in
+            if !started && value < page.viewport * 0.75 { started = true }
+        }
+        .task(id: started) { await runDemo() }
     }
-}
 
-// MARK: Closing
+    private var window: some View {
+        MacDemo(live: live, focus: focus, typed: typed)
+            .frame(width: min(500, page.content * 0.92))
+    }
 
-/// The closing call to action on a card between two photos, rising into place as it scrolls in.
-private struct ClosingSection: View {
-    let viewport: CGFloat
-    let onStart: () -> Void
+    private var keyHint: some View {
+        HStack(spacing: 10) {
+            Text(hotkey.keyGlyph)
+                .font(NotypeFont.sans(13, bold: true))
+                .foregroundStyle(keyDown ? Color.vlAccent : NotypePaper.ink)
+                .frame(minWidth: 36)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 9).fill(NotypePaper.keyCap))
+                .background(RoundedRectangle(cornerRadius: 9).fill(Color.black).offset(y: keyDown ? 0 : 3))
+                .offset(y: keyDown ? 3 : 0)
+                .animation(.easeOut(duration: 0.12), value: keyDown)
+            Text(hint).font(NotypeFont.sans(13)).foregroundStyle(NotypePaper.muted)
+        }
+    }
 
-    var body: some View {
-        HStack(spacing: 0) {
-            LandingPhoto(name: "conference-room")
-            card.frame(width: 580)
-            LandingPhoto(name: "meeting-table")
+    private var campaign: some View {
+        ZStack(alignment: .top) {
+            ForEach(Array(Self.ribbons.enumerated()), id: \.offset) { i, item in
+                let spot = Self.spots[i]
+                Ribbon(icon: item.icon, text: item.text, tone: item.tone)
+                    .rotationEffect(.degrees(spot.turn))
+                    .offset(x: started ? 0 : (spot.left ? -40 : 40))
+                    .opacity(started ? 1 : 0)
+                    .animation(.landing(1.2).delay(spot.delay), value: started)
+                    .padding(spot.left ? .leading : .trailing, page.content * spot.x)
+                    .padding(.top, spot.y)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: spot.left ? .topLeading : .topTrailing)
+            }
+            window.padding(.top, 10)
+            keyHint.padding(.top, 440)
         }
         .frame(height: 520)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Paper.line, lineWidth: 1))
-        .frame(maxWidth: Landing.readable)
-        .reveal(viewport)
-        .padding(.vertical, Landing.section)
-        .padding(.horizontal, Landing.side)
-        .frame(maxWidth: .infinity)
     }
 
-    private var card: some View {
-        VStack(spacing: 18) {
-            TimelineView(.periodic(from: .now, by: 1.0 / 30)) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                PandaAppIcon(size: 78)
-                    .offset(y: 4 * sin(t * 1.1))
-                    .shadow(color: Color.vlAccent.opacity(0.25), radius: 22)
+    private var stacked: some View {
+        VStack(spacing: 24) {
+            window
+            keyHint
+            FlowLayout(spacing: 10, lineSpacing: 10) {
+                ForEach(Array(Self.ribbons.enumerated()), id: \.offset) { _, item in
+                    Ribbon(icon: item.icon, text: item.text, tone: item.tone)
+                }
             }
-            .frame(width: 90, height: 90)
-            Text("Your next meeting\nwrites itself.")
-                .vlHeading(48)
-                .foregroundStyle(Color.vlTextPrimary)
-                .multilineTextAlignment(.center)
-            Text("Free for Mac. Takes a minute to set up.")
-                .font(.vl(15)).foregroundStyle(Color.vlTextSecondary)
-            GetStartedButton(action: onStart)
+            .opacity(started ? 1 : 0)
+            .animation(.landing(1), value: started)
         }
-        .padding(36)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Paper.bg)
+    }
+
+    /// notype's loop: hold the key (listening, 2.2 s), let go (cleaning up), the text types itself
+    /// out, "Done", then the next message.
+    private func runDemo() async {
+        guard started else { return }
+        var index = 0
+        while !Task.isCancelled {
+            withAnimation(.landing(0.4)) { focus = true; keyDown = true; live = true }
+            hint = "Listening…"
+            guard await pause(2.2) else { return }
+            withAnimation(.landing(0.4)) { keyDown = false; live = false }
+            hint = "Cleaning up…"
+            guard await pause(0.42) else { return }
+            let line = Self.lines[index]
+            if reduceMotion {
+                typed = line
+            } else {
+                for count in 1...line.count {
+                    typed = String(line.prefix(count))
+                    guard await pause(0.013 + Double.random(in: 0...0.016)) else { return }
+                }
+            }
+            hint = "Done"
+            guard await pause(3) else { return }
+            typed = ""
+            withAnimation(.landing(0.4)) { focus = false }
+            hint = "Hold to talk"
+            index = (index + 1) % Self.lines.count
+            guard await pause(0.9) else { return }
+        }
     }
 }
 
-// MARK: Footer
+private struct Ribbon: View {
+    enum Tone { case green, alt, gold }
+    let icon: String
+    let text: String
+    let tone: Tone
 
-/// The footer, after the recording the user sent (2026-12-19): link columns, then a giant
-/// "panda" wordmark on the bottom edge. Pulling past the end of the page (the scroll's bounce), or
-/// hovering the wordmark, brings up a strip of photos under it, and they change with every bit of
-/// scroll.
-private struct LandingFooter: View {
-    let scroll: LandingScroll
-    let onTop: () -> Void
-    @State private var hovering = false
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(NotypeFont.sans(13, bold: true))
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.white.opacity(0.16)))
+            Text(text).font(NotypeFont.sans(15))
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, 18)
+        .padding(.vertical, 9)
+        .foregroundStyle(tone == .alt ? NotypePaper.ink : Color.vlOnAccent)
+        .background(Capsule().fill(fill))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(tone == .alt ? 0.14 : 0), lineWidth: 1))
+        .shadow(color: .black.opacity(0.6), radius: 15, y: 16)
+        .fixedSize()
+    }
 
-    private static let columns: [(String, [(String, String)])] = [
-        ("Product", [("Dictation", "https://www.vocallabs.ai/vocalflow"), ("Meeting notes", "https://www.vocallabs.ai/vocalflow"),
-                     ("Panda for Google Meet", "https://www.vocallabs.ai/vocalflow")]),
-        ("Company", [("VocalLabs", "https://www.vocallabs.ai"), ("Contact", "https://www.vocallabs.ai/contact")]),
-        ("Legal", [("Privacy policy", "https://www.vocallabs.ai/privacy-policy"),
-                   ("Terms", "https://www.vocallabs.ai/terms-and-conditions")]),
-        ("Help", [("Email support", "mailto:support@vocallabs.ai")]),
-    ]
+    private var fill: Color {
+        switch tone {
+        case .green: return .vlAccent
+        case .alt: return NotypePaper.charcoal
+        case .gold: return NotypePaper.stone
+        }
+    }
+}
+
+/// A Mac window with a Slack-like channel: two messages and the message box, and on top the pill
+/// that widens and shows a waveform while the key is held.
+private struct MacDemo: View {
+    let live: Bool
+    let focus: Bool
+    let typed: String
 
     var body: some View {
         VStack(spacing: 0) {
-            links
-                .frame(maxWidth: Landing.readable)
-                .padding(.horizontal, Landing.side)
-                .frame(maxWidth: .infinity)
-            // Edge to edge, as wide as the window (the user's request).
-            FooterWordmark(scroll: scroll, hovering: hovering)
-                .padding(.top, 36)
-                .onHover { hovering = $0 }
-        }
-        .padding(.top, 70)
-        .frame(maxWidth: .infinity)
-        .background(Color.vlWindowBg)
-        .overlay(alignment: .top) { Rectangle().fill(Color.vlCardBorder).frame(height: 1) }
-    }
-
-    private var links: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 48) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Button(action: onTop) {
-                        HStack(spacing: 8) {
-                            PandaMark(size: 22, animated: true)
-                            Text("Panda").vlHeading(18, weight: .medium).foregroundStyle(Color.vlTextPrimary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    Text("The AI notepad that speaks your language.").font(.vl(13)).foregroundStyle(Color.vlTextSecondary)
+            HStack(spacing: 7) {
+                ForEach([Color(hex: 0x4A4842), Color(hex: 0x6B6458), Color(hex: 0x3A3934)], id: \.self) {
+                    Circle().fill($0).frame(width: 11, height: 11)
                 }
                 Spacer()
-                ForEach(Self.columns, id: \.0) { column in
-                    VStack(alignment: .leading, spacing: 9) {
-                        Text(column.0).font(.vl(13, .semibold)).foregroundStyle(Color.vlTextPrimary)
-                        ForEach(column.1, id: \.0) { link in
-                            Button(link.0) { if let url = URL(string: link.1) { NSWorkspace.shared.open(url) } }
-                                .buttonStyle(.plain)
-                                .font(.vl(13))
-                                .foregroundStyle(Color.vlTextSecondary)
-                        }
-                    }
-                }
             }
-            HStack {
-                Text("© \(String(Calendar.current.component(.year, from: Date()))) VocalLabs")
-                Spacer()
-                Text("Made with ♥ in India")
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            .background(NotypePaper.macBar)
+            .overlay(alignment: .bottom) { Rectangle().fill(NotypePaper.line).frame(height: 1) }
+            VStack(alignment: .leading, spacing: 14) {
+                message(Color.vlAccent, "Riya", "10:42", "Deck kab tak ready hoga? Client 4 baje call pe hai.")
+                message(NotypePaper.stone, "Aarav", "10:44", "Design final hai, bas numbers baaki hain.")
+                Spacer(minLength: 12)
+                composer
             }
-            .font(.vl(12))
-            .foregroundStyle(Color.vlTextSecondary)
-            .padding(.top, 40)
+            .padding(EdgeInsets(top: 20, leading: 22, bottom: 22, trailing: 22))
+            // notype's chat is 330 pt tall with the message box at its foot.
+            .frame(height: 330, alignment: .top)
         }
-    }
-}
-
-/// The giant wordmark across the whole window and, under it, a window-wide strip of photos. The strip
-/// always has its room at the very end of the page, so one scroll to the bottom shows it: the photos
-/// rise into place one after another over the last stretch, change with every bit of scroll after
-/// that (the bounce too), and cycle while the mouse is over the footer. (It used to open only on the
-/// bounce, and growing the page as it opened took the pull away again, so it needed many scrolls.)
-/// Read every frame from `LandingScroll`, so scrolling doesn't re-render the page.
-private struct FooterWordmark: View {
-    let scroll: LandingScroll
-    let hovering: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    static let stripHeight: CGFloat = 180
-    /// The wordmark's margin from the window's edges.
-    static let margin: CGFloat = 24
-
-    var body: some View {
-        VStack(spacing: 0) {
-            GeometryReader { geo in
-                // Sized to fill the window's width: the mark plus "panda" (about 2.4 em wide).
-                let size = geo.size.width / 3.2
-                HStack(alignment: .center, spacing: size * 0.08) {
-                    PandaMark(size: size * 0.72)
-                    // A touch too big on purpose, then shrunk to fit: "panda" ends at the margin
-                    // whatever the font measures, never past it.
-                    Text("panda")
-                        .font(.vl(size * 1.15, .bold))
-                        .tracking(-size * 0.03)
-                        .foregroundStyle(Color.vlTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
-            }
-            // As tall as the letters: the font size is the width / 3.2.
-            .aspectRatio(2.7, contentMode: .fit)
-            .padding(.horizontal, Self.margin)
-            .padding(.bottom, 20)
-
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                // 0 while the strip is still below the window, 1 at the end of the page.
-                let left = scroll.maxOffset - scroll.offset
-                let shown = reduceMotion ? 1 : min(1, max(0, 1 - left / (Self.stripHeight * 1.5)))
-                // A new set of photos every ~24 pt of scrolling (and four times a second on hover).
-                let tick = Int((scroll.offset + scroll.overscroll) / 24) + (hovering ? Int(t * 4) : 0)
-                GeometryReader { geo in
-                    // About 320 pt a tile, however wide the window is.
-                    let count = max(4, Int((geo.size.width / 320).rounded()))
-                    let names = LandingPhotos.names
-                    HStack(spacing: 0) {
-                        ForEach(0..<count, id: \.self) { i in
-                            // Left to right, each a little after the last.
-                            let mine = min(1, max(0, shown * 1.5 - Double(i) / Double(count) * 0.5))
-                            // Neighbouring tiles are neighbours in the list, so no two match.
-                            LandingPhoto(name: names[(tick * 7 + i) % names.count])
-                                .frame(width: geo.size.width / CGFloat(count), height: Self.stripHeight)
-                                .offset(y: (1 - mine) * Self.stripHeight * 0.6)
-                                .opacity(mine)
-                        }
-                    }
-                }
-                .frame(height: Self.stripHeight)
-                .clipped()
-            }
-            .frame(height: Self.stripHeight)
-        }
-    }
-}
-
-// MARK: Scroll pieces after the recording (2026-12-19)
-
-/// The hero's second screen: three short promises, beside the pinned note demo.
-private struct EffortlessPanel: View {
-    let viewport: CGFloat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text("Effortless notes,\nwritten for you.").vlHeading(48).foregroundStyle(Color.vlTextPrimary)
-            item("pencil.and.outline", "Jot a word or two", "Panda fills in the rest from the conversation.")
-            item("person.crop.circle.badge.xmark", "No bot joins your call", "It listens on your Mac, so any call app works.")
-            item("globe", "In the language you spoke", "Hindi, English, Hinglish and more come back the same way.")
-        }
-        .reveal(viewport)
+        .background(NotypePaper.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+        .overlay(alignment: .top) { Notch(live: live) }
+        .shadow(color: .black.opacity(0.7), radius: 45, y: 40)
     }
 
-    private func item(_ icon: String, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon).font(.vl(15)).foregroundStyle(Paper.accentInk)
-                .frame(width: 34, height: 34)
-                .background(RoundedRectangle(cornerRadius: 9).fill(Paper.card))
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Paper.line, lineWidth: 1))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.vl(16, .semibold)).foregroundStyle(Color.vlTextPrimary)
-                Text(text).font(.vl(14.5)).foregroundStyle(Color.vlTextSecondary)
+    private func message(_ color: Color, _ name: String, _ time: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 11) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(color).frame(width: 32, height: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(name).font(NotypeFont.sans(13.5, bold: true)).foregroundStyle(NotypePaper.ink)
+                    Text(time).font(NotypeFont.sans(11.5)).foregroundStyle(NotypePaper.muted)
+                }
+                Text(text).font(NotypeFont.sans(14)).foregroundStyle(NotypePaper.ink.opacity(0.9))
+                    .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
-}
 
-/// A big statement whose words light up one after another as it scrolls through the window.
-private struct StatementSection: View {
-    let viewport: CGFloat
-    @State private var top: CGFloat = .infinity
-    private static let words = "Panda helps you before, during and after every meeting.".split(separator: " ").map(String.init)
-
-    var body: some View {
-        let progress = top.isFinite ? min(1, max(0, (viewport * 0.85 - top) / (viewport * 0.5))) : 0
-        let lit = progress * Double(Self.words.count)
-        FlowLayout(spacing: 14, lineSpacing: 2) {
-            ForEach(Array(Self.words.enumerated()), id: \.offset) { i, word in
-                Text(word)
-                    .vlHeading(58)
-                    .foregroundStyle(Color.vlTextPrimary)
-                    .opacity(0.16 + 0.84 * min(1, max(0, lit - Double(i))))
+    private var composer: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+            let blink = Int(timeline.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
+            Group {
+                if typed.isEmpty {
+                    Text("Message #launch").foregroundStyle(NotypePaper.muted.opacity(0.7))
+                } else {
+                    (Text(typed) + Text(blink ? "▍" : " ").foregroundColor(.vlAccent))
+                        .foregroundStyle(NotypePaper.ink)
+                }
             }
+            .font(NotypeFont.sans(14.5))
+            .lineSpacing(3)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .topLeading)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 13)
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(NotypePaper.page))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(focus ? Color.vlAccent : NotypePaper.line, lineWidth: focus ? 1.5 : 1))
+            .background(RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .stroke(Color.vlAccent.opacity(focus ? 0.16 : 0), lineWidth: 6))
+            .animation(.landing(0.4), value: focus)
         }
-        .frame(maxWidth: 1080, alignment: .leading)
-        .frame(maxWidth: Landing.readable, alignment: .leading)
-        .padding(.vertical, Landing.section)
-        .padding(.horizontal, Landing.side)
-        .frame(maxWidth: .infinity)
-        .trackTop($top)
     }
 }
 
-/// The green "Ask your meetings" band holds still under the header while "Who it's for" slides up
-/// over it like a card (the recording's green section and the dark one rising over it).
-private struct AskStack: View {
-    let viewport: CGFloat
-    @State private var top: CGFloat = .infinity
-    @State private var askHeight: CGFloat = 520
+/// The pill at the top of the demo window: widens while the key is held, with bars and a stop dot.
+private struct Notch: View {
+    let live: Bool
+    private static let delays: [Double] = [0, -0.2, -0.5, -0.1, -0.7, -0.35]
 
     var body: some View {
-        let pin = top.isFinite ? min(askHeight * 0.9, max(0, LandingView.headerHeight - top)) : 0
-        ZStack(alignment: .top) {
-            AskSection(viewport: viewport)
-                .background(GeometryReader { geo in
-                    Color.clear
-                        .onAppear { askHeight = geo.size.height }
-                        .onChange(of: geo.size.height) { askHeight = $0 }
-                })
-                .offset(y: pin)
-                .zIndex(0)
-            ForWhoSection(viewport: viewport)
-                .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color.vlWindowBg))
-                .shadow(color: .black.opacity(0.45), radius: 30, y: -8)
-                .padding(.top, askHeight)
-                .zIndex(1)
+        HStack(spacing: 3) {
+            if live {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+                    let t = timeline.date.timeIntervalSinceReferenceDate
+                    HStack(spacing: 3) {
+                        ForEach(0..<6, id: \.self) { i in
+                            Capsule()
+                                .fill(NotypePaper.ink)
+                                .frame(width: 3, height: 4 + 11 * notypeSwing(t - Self.delays[i], period: 1))
+                        }
+                    }
+                    .frame(height: 16)
+                }
+                .transition(.opacity)
+                Spacer(minLength: 8)
+                ZStack {
+                    Circle().fill(Color.vlAccent)
+                    RoundedRectangle(cornerRadius: 1).fill(Color.white).frame(width: 5, height: 5)
+                }
+                .frame(width: 16, height: 16)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
         }
-        .clipped()
-        .trackTop($top)
+        .padding(.horizontal, 12)
+        .frame(width: live ? 190 : 110, height: 26)
+        .background(BottomRounded(radius: 14).fill(Color.black))
+        .animation(.landing(0.6), value: live)
+    }
+}
+
+/// A rectangle with only its bottom corners rounded.
+private struct BottomRounded: Shape {
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let r = min(radius, rect.height, rect.width / 2)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX - r, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        path.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - r), control: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - How it works
+
+/// notype's dial: the four parts of one dictation around Panda's icon, drawn together as the orbit
+/// fills, with the steps lighting up beside it. It runs once on its own when it scrolls in.
+private struct HowSection: View {
+    let page: LandingPage
+    let hotkey: HotkeyOption
+    let onStart: () -> Void
+    @State private var on = false
+    @State private var lit = 0
+    @State private var running = false
+    @State private var ranOnce = false
+    @State private var dialTop: CGFloat = .infinity
+    @State private var autoStarted = false
+
+    var body: some View {
+        let dialWidth = page.narrow ? min(560, page.content) : (page.content - 40) / 2.15
+        VStack(spacing: 0) {
+            SectionHead(kicker: "How Panda works", title: [("Four parts. ", false), ("One keypress.", true)], page: page)
+            Group {
+                if page.narrow {
+                    VStack(spacing: 40) { dial(dialWidth); result }
+                } else {
+                    HStack(alignment: .center, spacing: 40) {
+                        dial(dialWidth)
+                        result.frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(.top, 40)
+        }
+        .wrap(page)
+        .padding(.vertical, Landing.section)
+        .onChange(of: dialTop) { top in
+            // notype: when half the dial is in sight, after half a second.
+            guard !autoStarted, top < page.viewport - dialWidth / 1.15 * 0.5 else { return }
+            autoStarted = true
+            Task {
+                guard await pause(0.5) else { return }
+                await assemble()
+            }
+        }
+    }
+
+    private func dial(_ width: CGFloat) -> some View {
+        Dial(on: on, hotkey: hotkey)
+            .frame(width: width, height: width / 1.15)
+            .trackTop($dialTop)
+            .reveal(page.viewport, delay: 0.08)
+    }
+
+    private var steps: [Text] {
+        [Text("Hold ") + Text(hotkey.displayName).font(NotypeFont.sans(15, bold: true)) + Text(" in any app."),
+         Text("Talk. Panda writes it down."),
+         Text("AI fixes the words."),
+         Text("It lands at your cursor.")]
+    }
+
+    private var result: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("“Launch Friday tak shift kar dein, agar QA ko ek din aur chahiye?”")
+                .font(NotypeFont.type(26))
+                .tracking(-0.26)
+                .foregroundStyle(NotypePaper.ink)
+                .lineSpacing(26 * 0.15)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { i, text in
+                    let isLit = i < lit
+                    HStack(alignment: .top, spacing: 12) {
+                        Text("\(i + 1)")
+                            .font(NotypeFont.sans(11))
+                            .foregroundStyle(isLit ? Color.vlOnAccent : NotypePaper.muted)
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(isLit ? Color.vlAccent : NotypePaper.card))
+                            .overlay(Circle().strokeBorder(NotypePaper.line, lineWidth: 1))
+                        text
+                            .font(NotypeFont.sans(15))
+                            .foregroundStyle(isLit ? NotypePaper.ink : NotypePaper.muted)
+                            .lineSpacing(NotypeFont.lineGap(15))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .opacity(isLit ? 1 : 0.4)
+                    .animation(.easeOut(duration: 0.5), value: isLit)
+                }
+            }
+            .padding(.top, 18)
+            HStack(spacing: 18) {
+                NotypeButton(title: ranOnce ? "Run it again" : "Assemble the parts", kind: .solid) {
+                    Task { await assemble() }
+                }
+                NotypeLink(title: "Try it yourself", action: onStart)
+            }
+            .padding(.top, 24)
+        }
+        .padding(30)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(NotypePaper.raised))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(NotypePaper.line, lineWidth: 1))
+        .reveal(page.viewport, delay: 0.16)
+    }
+
+    /// Takes the dial apart, then puts it together again and lights the steps one by one.
+    private func assemble() async {
+        guard !running else { return }
+        running = true
+        on = false
+        lit = 0
+        guard await pause(0.3) else { return }
+        on = true
+        for step in 1...4 {
+            lit = step
+            guard await pause(0.52) else { return }
+        }
+        ranOnce = true
+        running = false
+    }
+}
+
+/// The dial itself: two orbits, a green arc that fills, Panda's icon in the middle, and the four
+/// parts drawing in toward it.
+private struct Dial: View {
+    let on: Bool
+    let hotkey: HotkeyOption
+
+    private struct Part {
+        let icon: String?
+        let title: String
+        let detail: String
+        let dx: CGFloat
+        let dy: CGFloat
+        let green: Bool
+    }
+
+    private var parts: [Part] {
+        [Part(icon: nil, title: "Hold", detail: hotkey.keyName, dx: 0, dy: -0.37, green: false),
+         Part(icon: "mic", title: "Speak", detail: "transcribe", dx: 0.36, dy: 0, green: false),
+         Part(icon: "sparkles", title: "Polish", detail: "AI clean-up", dx: 0, dy: 0.37, green: true),
+         Part(icon: "doc.on.clipboard", title: "Paste", detail: "at your cursor", dx: -0.36, dy: 0, green: true)]
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let s = w / 460
+            ZStack {
+                Circle().stroke(NotypePaper.line, lineWidth: 1)
+                    .frame(width: 300 * s, height: 300 * s)
+                Circle().stroke(NotypePaper.line, style: StrokeStyle(lineWidth: 1, dash: [3, 6]))
+                    .frame(width: 220 * s, height: 220 * s)
+                Circle()
+                    .trim(from: 0, to: on ? 1 : 0)
+                    .stroke(Color.vlAccent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: 300 * s, height: 300 * s)
+                    .animation(.landing(2), value: on)
+                PandaAppIcon(size: h * 0.26 / 0.805)
+                    .scaleEffect(on ? 1.1 : 0.8)
+                    .shadow(color: .black.opacity(on ? 0.5 : 0), radius: 30, y: 24)
+                    .animation(.landing(1.1).delay(on ? 0.5 : 0), value: on)
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    partView(part, h: h)
+                        .offset(x: part.dx * w * (on ? 0.78 : 1), y: part.dy * h * (on ? 0.78 : 1))
+                        .animation(.landing(1.2), value: on)
+                }
+            }
+            .frame(width: w, height: h)
+        }
+    }
+
+    private func partView(_ part: Part, h: CGFloat) -> some View {
+        VStack(spacing: 6) {
+            Group {
+                if let icon = part.icon {
+                    Image(systemName: icon).font(NotypeFont.sans(h * 0.065))
+                } else {
+                    Text(hotkey.keyGlyph).font(NotypeFont.sans(h * 0.055, bold: true))
+                }
+            }
+            .foregroundStyle(part.green ? NotypePaper.accentInk : NotypePaper.ink)
+            .frame(width: h * 0.14, height: h * 0.14)
+            .background(RoundedRectangle(cornerRadius: h * 0.042, style: .continuous).fill(NotypePaper.card))
+            .overlay(RoundedRectangle(cornerRadius: h * 0.042, style: .continuous).strokeBorder(NotypePaper.line, lineWidth: 1))
+            .shadow(color: .black.opacity(0.4), radius: 14, y: 12)
+            // A patch of page behind the words, so the orbit doesn't run through them.
+            VStack(spacing: 2) {
+                Text(part.title).font(NotypeFont.sans(13.5, bold: true)).foregroundStyle(NotypePaper.ink)
+                Text(part.detail).font(NotypeFont.sans(11.5)).foregroundStyle(NotypePaper.muted)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(NotypePaper.page))
+        }
+        .frame(width: h * 0.3)
+    }
+}
+
+// MARK: - Meeting notes
+
+/// What one meeting gives you, as notype's flip tiles: tap one and it turns over, and what Panda
+/// writes for it types itself out in the panel beside.
+private struct NoteTile: Identifiable {
+    let id: String
+    let icon: String
+    let title: String
+    let ask: String
+    let short: String
+    let output: String
+
+    static let all: [NoteTile] = [
+        NoteTile(id: "notes", icon: "doc.text", title: "Notes", ask: "“write it up”", short: "Notes",
+                 output: "Weekly launch sync\n• Landing page ready hai, sirf pricing baaki hai\n• Arjun kal noon tak pricing sheet bhejega\n• Launch Friday ko hoga"),
+        NoteTile(id: "actions", icon: "checklist", title: "Action items", ask: "“who does what?”", short: "To-dos",
+                 output: "• Arjun: final pricing sheet, tomorrow by noon\n• Priya: pricing on the landing page\n• Everyone: launch on Friday"),
+        NoteTile(id: "decisions", icon: "target", title: "Decisions", ask: "“what did we decide?”", short: "Decisions",
+                 output: "• The launch moves to Friday\n• The landing page goes live once pricing is final"),
+        NoteTile(id: "email", icon: "envelope", title: "Follow-up", ask: "“draft the email”", short: "Email",
+                 output: "Hi team, thanks for today. We launch on Friday. Arjun sends the final pricing by noon tomorrow, and Priya adds it to the landing page."),
+        NoteTile(id: "names", icon: "tag", title: "Names", ask: "“who said that?”", short: "Names",
+                 output: "Priya Sharma: Landing page ready hai, bas pricing final karni hai.\nArjun Mehta: Pricing sheet main kal noon tak bhej dunga.\nYou: Theek hai, toh launch Friday ko karte hain."),
+        NoteTile(id: "english", icon: "character.bubble", title: "In English", ask: "“notes in English”", short: "English",
+                 output: "• The landing page is ready; only pricing is left\n• Arjun sends the pricing sheet by noon tomorrow\n• The launch is on Friday"),
+        NoteTile(id: "ask", icon: "bubble.left.and.bubble.right", title: "Ask anything", ask: "“when do we launch?”", short: "Ask",
+                 output: "Friday. The team agreed to it once Arjun promised the final pricing by noon tomorrow."),
+        NoteTile(id: "line", icon: "bolt", title: "One line", ask: "“sum it up”", short: "Summary",
+                 output: "Launch on Friday, as soon as Arjun's pricing lands tomorrow noon."),
+    ]
+
+    /// The call as Deepgram heard it, before Google Meet's names come in.
+    static let transcript = "Speaker 1: Landing page ready hai, bas pricing final karni hai.\nSpeaker 2: Pricing sheet main kal noon tak bhej dunga.\nYou: Theek hai, toh launch Friday ko karte hain."
+}
+
+private struct NotesSection: View {
+    let page: LandingPage
+    @State private var picked: String?
+    @State private var output = ""
+    @State private var dim = false
+    @State private var token = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let gridWidth = page.narrow ? page.content : (page.content - 48) * 1.1 / 2.1
+        VStack(spacing: 0) {
+            SectionHead(kicker: "Meeting notes",
+                        title: [("Your call. ", false), ("Your notes.", true), (" Your way.", false)],
+                        lede: "Both sides of the call, written up. Tap a tile.",
+                        page: page)
+            Group {
+                if page.narrow {
+                    VStack(spacing: 30) { tiles(gridWidth); preview }
+                } else {
+                    HStack(alignment: .center, spacing: 48) {
+                        tiles(gridWidth)
+                        preview.frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(.top, 50)
+        }
+        .wrap(page)
+        .padding(.vertical, Landing.section)
+        .frame(maxWidth: .infinity)
+        .background(NotypePaper.tint)
+        .onAppear { if output.isEmpty { output = placeholder } }
+    }
+
+    private var placeholder: String { page.narrow ? "Tap a tile above ↑" : "Tap a tile on the left →" }
+
+    private func tiles(_ width: CGFloat) -> some View {
+        let side = (width - 36) / 4
+        return VStack(spacing: 12) {
+            ForEach(0..<2, id: \.self) { row in
+                HStack(spacing: 12) {
+                    ForEach(NoteTile.all[(row * 4)..<(row * 4 + 4)]) { tile in
+                        FlipTile(tile: tile, flipped: picked == tile.id) { pick(tile.id) }
+                            .frame(width: side, height: side)
+                    }
+                }
+            }
+        }
+        .frame(width: width)
+        .reveal(page.viewport, delay: 0.08)
+    }
+
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("From the call · Weekly launch sync").kicker(11.5, spacing: 0.12).foregroundStyle(NotypePaper.muted)
+            Text(NoteTile.transcript)
+                .font(NotypeFont.italic(15.5))
+                .foregroundStyle(NotypePaper.muted)
+                .lineSpacing(NotypeFont.lineGap(15.5))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+                .padding(.bottom, 18)
+            Text("Panda writes").kicker(11.5, spacing: 0.12).foregroundStyle(NotypePaper.accentInk)
+            Text(output)
+                .font(NotypeFont.sans(19))
+                .tracking(-19 * 0.015)
+                .foregroundStyle(NotypePaper.ink)
+                .lineSpacing(NotypeFont.lineGap(19))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 19 * 1.5 * 5.4 / 1.5, alignment: .topLeading)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(NotypePaper.tintBox))
+                .opacity(dim ? 0.4 : 1)
+                .padding(.top, 10)
+            HStack(spacing: 10) {
+                NotypeButton(title: "Replay", kind: .solid) { pick(picked ?? NoteTile.all[0].id) }
+                NotypeButton(title: "Show the transcript", kind: .line) {
+                    token += 1
+                    withAnimation(.landing(0.9)) { picked = nil }
+                    output = NoteTile.transcript
+                }
+            }
+            .padding(.top, 18)
+        }
+        .padding(26)
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(NotypePaper.card))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(NotypePaper.line, lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 22, y: 14)
+        .reveal(page.viewport, delay: 0.16)
+    }
+
+    /// Turns the tile over and types its text out; a newer tap stops an older one mid-word.
+    private func pick(_ id: String) {
+        guard let tile = NoteTile.all.first(where: { $0.id == id }) else { return }
+        token += 1
+        let mine = token
+        withAnimation(.landing(0.9)) { picked = id }
+        Task {
+            dim = true
+            guard await pause(0.16), mine == token else { return }
+            dim = false
+            if reduceMotion {
+                output = tile.output
+                return
+            }
+            for count in 1...tile.output.count {
+                guard mine == token else { return }
+                output = String(tile.output.prefix(count))
+                guard await pause(0.010 + Double.random(in: 0...0.012)) else { return }
+            }
+        }
+    }
+}
+
+private struct FlipTile: View {
+    let tile: NoteTile
+    let flipped: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            front
+                .modifier(Flip(angle: flipped ? 180 : 0, back: back))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in withAnimation(.easeOut(duration: 0.3)) { hovering = inside } }
+    }
+
+    private var front: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Image(systemName: tile.icon).font(NotypeFont.sans(22)).foregroundStyle(NotypePaper.accentInk)
+            Spacer(minLength: 0)
+            Text(tile.title).font(NotypeFont.sans(14, bold: true)).tracking(-0.14).foregroundStyle(NotypePaper.ink)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(NotypePaper.card))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .strokeBorder(hovering ? Color.vlAccent : NotypePaper.line, lineWidth: hovering ? 1.5 : 1))
+        .shadow(color: .black.opacity(hovering ? 0.45 : 0), radius: 15, y: 14)
+    }
+
+    private var back: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(tile.ask).font(NotypeFont.sans(11)).opacity(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Text(tile.short).font(NotypeFont.sans(14, bold: true))
+        }
+        .foregroundStyle(Color.vlOnAccent)
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.vlAccent))
+    }
+}
+
+/// Turns a view over around its vertical axis, showing `back` once it's past halfway.
+private struct Flip<Back: View>: ViewModifier, Animatable {
+    var angle: Double
+    let back: Back
+
+    var animatableData: Double {
+        get { angle }
+        set { angle = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        ZStack {
+            content.opacity(angle < 90 ? 1 : 0)
+            back
+                .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
+                .opacity(angle < 90 ? 0 : 1)
+        }
+        .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
+    }
+}
+
+// MARK: - Languages
+
+/// notype's wall of AI providers, here the languages Panda speaks: a bento of cards fading out at
+/// the bottom.
+private struct LanguagesSection: View {
+    let page: LandingPage
+
+    private struct Card {
+        let col: CGFloat, row: CGFloat, span: CGFloat, rows: CGFloat
+        let label: String
+        let name: String
+        var note: String? = nil
+        let fill: Color
+        let dark: Bool
+    }
+
+    private static let cards: [Card] = [
+        Card(col: 0, row: 0, span: 4, rows: 2, label: "DEFAULT", name: "Hinglish", note: "Hindi + English",
+             fill: .vlAccent, dark: true),
+        Card(col: 4, row: 0, span: 4, rows: 1, label: "HINDI", name: "हिन्दी", fill: NotypePaper.graphite, dark: false),
+        Card(col: 8, row: 0, span: 4, rows: 1, label: "ENGLISH", name: "English", fill: NotypePaper.stone, dark: true),
+        Card(col: 4, row: 1, span: 5, rows: 1, label: "SPANISH", name: "Español", fill: NotypePaper.deepGreen, dark: false),
+        Card(col: 9, row: 1, span: 3, rows: 2, label: "JAPANESE", name: "日本語", fill: NotypePaper.graphite, dark: false),
+        Card(col: 0, row: 2, span: 4, rows: 2, label: "FRENCH", name: "Français", fill: NotypePaper.stone, dark: true),
+        Card(col: 4, row: 2, span: 5, rows: 1, label: "GERMAN", name: "Deutsch", fill: .vlAccent, dark: true),
+        Card(col: 4, row: 3, span: 3, rows: 1, label: "PORTUGUESE", name: "Português", fill: NotypePaper.charcoal, dark: false),
+        Card(col: 7, row: 3, span: 4, rows: 1, label: "ITALIAN", name: "Italiano", fill: NotypePaper.stone, dark: true),
+        Card(col: 0, row: 4, span: 5, rows: 1, label: "AND", name: "Русский · Nederlands", fill: NotypePaper.graphite, dark: false),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SectionHead(kicker: "Speaks your language",
+                        title: [("Your language. ", false), ("Mix it up.", true)],
+                        lede: "Hinglish, Hindi, English and eight more.",
+                        page: page)
+            wall
+                .frame(height: 430, alignment: .top)
+                .clipped()
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
+                                             .init(color: .black, location: 0.74), .init(color: .black.opacity(0.45), location: 0.88),
+                                             .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .padding(.top, 50)
+                .reveal(page.viewport, delay: 0.16)
+        }
+        .wrap(page)
+        .padding(.vertical, Landing.section)
+    }
+
+    private var wall: some View {
+        let gap: CGFloat = 12
+        let rowHeight: CGFloat = 92
+        let column = (page.content - 11 * gap) / 12
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(Self.cards.enumerated()), id: \.offset) { _, card in
+                LanguageCard(label: card.label, name: card.name, note: card.note, fill: card.fill, dark: card.dark)
+                    .frame(width: card.span * column + (card.span - 1) * gap,
+                           height: card.rows * rowHeight + (card.rows - 1) * gap)
+                    .offset(x: card.col * (column + gap), y: card.row * (rowHeight + gap))
+            }
+        }
+        .frame(width: page.content, height: 5 * rowHeight + 4 * gap, alignment: .topLeading)
+    }
+}
+
+private struct LanguageCard: View {
+    let label: String
+    let name: String
+    let note: String?
+    let fill: Color
+    let dark: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).font(NotypeFont.sans(11.5)).tracking(0.46).opacity(0.8)
+            Spacer(minLength: 0)
+            Text(name).font(NotypeFont.type(26)).tracking(-0.26).lineLimit(1).minimumScaleFactor(0.6)
+            if let note {
+                Spacer(minLength: 0)
+                Text(note).font(NotypeFont.sans(11.5)).tracking(0.46).opacity(0.8)
+            }
+        }
+        .foregroundStyle(dark ? Color.vlOnAccent : NotypePaper.ink)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(alignment: .topTrailing) {
+            Circle().fill(Color.white.opacity(0.08)).frame(width: 140, height: 140).offset(x: 40, y: -40)
+        }
+        .background(fill)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .strokeBorder(Color.white.opacity(dark ? 0 : 0.06), lineWidth: 1))
+        .rotationEffect(.degrees(hovering ? -0.5 : 0))
+        .offset(y: hovering ? -4 : 0)
+        .onHover { inside in withAnimation(.landing(0.6)) { hovering = inside } }
+    }
+}
+
+// MARK: - Privacy
+
+private struct PrivacySection: View {
+    let page: LandingPage
+
+    private static let cards = [
+        ("01", "No audio kept", "Only the words."),
+        ("02", "No bot in the call", "It listens on your Mac."),
+        ("03", "Your notes, your account", "Sync off any time."),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SectionHead(kicker: "Privacy",
+                        title: [("Your calls. Your notes. ", false), ("Your Mac.", true)],
+                        page: page)
+            HStack(alignment: .top, spacing: 16) {
+                ForEach(Array(Self.cards.enumerated()), id: \.offset) { i, card in
+                    PrivacyCard(number: card.0, title: card.1, text: card.2)
+                        .reveal(page.viewport, delay: 0.08 * Double(i + 1))
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 50)
+        }
+        .wrap(page)
+        .padding(.top, 40)
+        .padding(.bottom, Landing.section)
+    }
+}
+
+private struct PrivacyCard: View {
+    let number: String
+    let title: String
+    let text: String
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(number).font(NotypeFont.sans(12)).foregroundStyle(NotypePaper.accentInk)
+            Text(title)
+                .font(NotypeFont.type(26))
+                .tracking(-0.26)
+                .foregroundStyle(NotypePaper.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 26)
+                .padding(.bottom, 6)
+            Text(text)
+                .font(NotypeFont.sans(15))
+                .foregroundStyle(NotypePaper.muted)
+                .lineSpacing(NotypeFont.lineGap(15))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(26)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(NotypePaper.raised))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(NotypePaper.line, lineWidth: 1))
+        .shadow(color: .black.opacity(hovering ? 0.5 : 0), radius: 25, y: 30)
+        .offset(y: hovering ? -5 : 0)
+        .onHover { inside in withAnimation(.landing(0.6)) { hovering = inside } }
+    }
+}
+
+// MARK: - FAQ
+
+private struct FAQSection: View {
+    let page: LandingPage
+    @State private var open: Set<Int> = []
+
+    private static let items: [(String, String)] = [
+        ("Does Panda keep a recording of my meetings?",
+         "No. Only the transcript and notes are kept."),
+        ("Do I have to add a bot to my calls?",
+         "No. Panda listens on your Mac."),
+        ("Which languages does it understand?",
+         "Hinglish, Hindi, English and eight more."),
+        ("How does Panda know who's speaking?",
+         "In Google Meet, the free Panda Chrome extension tells it."),
+        ("Is there a limit?",
+         "12 hours of transcription a day, reset at midnight India time."),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SectionHead(kicker: "FAQ", title: [("Questions, answered.", false)], page: page)
+            VStack(spacing: 0) {
+                ForEach(Array(Self.items.enumerated()), id: \.offset) { i, item in
+                    FAQRow(question: item.0, answer: item.1, open: open.contains(i)) {
+                        withAnimation(.landing(0.6)) {
+                            if open.contains(i) { open.remove(i) } else { open.insert(i) }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: 780)
+            .padding(.top, 46)
+            .reveal(page.viewport, delay: 0.16)
+        }
+        .wrap(page)
+        .padding(.top, 40)
+        .padding(.bottom, Landing.section)
+    }
+}
+
+private struct FAQRow: View {
+    let question: String
+    let answer: String
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: toggle) {
+                HStack(spacing: 16) {
+                    Text(question)
+                        .font(NotypeFont.type(24))
+                        .tracking(-0.24)
+                        .foregroundStyle(NotypePaper.ink)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    PlusMark(open: open)
+                }
+                .padding(.vertical, 22)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                Text(answer)
+                    .font(NotypeFont.sans(16))
+                    .foregroundStyle(NotypePaper.muted)
+                    .lineSpacing(NotypeFont.lineGap(16))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.trailing, 40)
+                    .padding(.bottom, 22)
+                    .transition(.opacity.combined(with: .offset(y: 14)))
+            }
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(NotypePaper.line).frame(height: 1) }
+    }
+}
+
+/// A plus in a ring that turns into a cross when its answer is open.
+private struct PlusMark: View {
+    let open: Bool
+
+    var body: some View {
+        ZStack {
+            Circle().fill(open ? NotypePaper.raised : .clear)
+            Circle().strokeBorder(NotypePaper.line, lineWidth: 1)
+            Rectangle().fill(NotypePaper.ink).frame(width: 11, height: 1.6)
+            Rectangle().fill(NotypePaper.ink).frame(width: 1.6, height: 11)
+        }
+        .frame(width: 28, height: 28)
+        .rotationEffect(.degrees(open ? 45 : 0))
+        .animation(.landing(0.5), value: open)
+    }
+}
+
+// MARK: - Closing banner
+
+private struct ClosingBanner: View {
+    let page: LandingPage
+    let onStart: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+                let p = notypeSwing(timeline.date.timeIntervalSinceReferenceDate, period: 10)
+                PandaAppIcon(size: 108)
+                    .rotationEffect(.degrees(-4 + 7 * p))
+                    .offset(y: -6 * p)
+            }
+            .frame(width: 108, height: 108)
+            .padding(.bottom, 12)
+            notypeHeadline(page.titleSize, [("Your calls, chats and mail.\nWritten by your voice.", false)])
+                .foregroundStyle(Color.vlOnAccent)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            NotypeButton(title: "Open Panda. It's free.", kind: .onAccent, action: onStart)
+                .padding(.top, 30)
+        }
+        .padding(.vertical, 80)
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 36, style: .continuous).fill(Color.vlAccent))
+        .reveal(page.viewport)
+        .wrap(page)
+    }
+}
+
+// MARK: - Footer
+
+/// notype's footer: the logo and a line, four columns of links, the small print, and the name in
+/// giant faded letters cut off by the bottom of the page.
+private struct LandingFooter: View {
+    let page: LandingPage
+    let onJump: (LandingView.Anchor) -> Void
+
+    private enum Link {
+        case jump(LandingView.Anchor)
+        case web(String)
+    }
+
+    private static let columns: [(String, [(String, Link)])] = [
+        ("Product", [("How it works", .jump(.how)), ("Meeting notes", .jump(.notes)),
+                     ("Languages", .jump(.languages)), ("Privacy", .jump(.privacy))]),
+        ("Use cases", [("Developers", .jump(.voice)), ("Founders", .jump(.notes)),
+                       ("Sales", .jump(.notes)), ("Students", .jump(.voice))]),
+        ("Resources", [("VocalLabs", .web("https://www.vocallabs.ai")), ("Email support", .web("mailto:support@vocallabs.ai")),
+                       ("Contact", .web("https://www.vocallabs.ai/contact"))]),
+        ("Legal", [("Privacy policy", .web("https://www.vocallabs.ai/privacy-policy")),
+                   ("Terms", .web("https://www.vocallabs.ai/terms-and-conditions"))]),
+    ]
+
+    var body: some View {
+        let giant = min(330, max(90, page.width * 0.23))
+        // notype's grid: the logo's column 1.4 shares, each link column one.
+        let unit = (page.content - 4 * 30) / 5.4
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 30) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Button { onJump(.top) } label: {
+                        HStack(spacing: 9) {
+                            PandaMark(size: 28, animated: true)
+                            Text("Panda")
+                                .font(NotypeFont.serif(25))
+                                .tracking(-0.5)
+                                .foregroundStyle(NotypePaper.ink)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    Text("You talk. Panda writes.")
+                        .font(NotypeFont.sans(14.5))
+                        .foregroundStyle(NotypePaper.muted)
+                        .lineSpacing(NotypeFont.lineGap(14.5))
+                        .frame(maxWidth: 260, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(width: unit * 1.4, alignment: .leading)
+                ForEach(Self.columns, id: \.0) { column in
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(column.0)
+                            .font(NotypeFont.sans(13, bold: true))
+                            .textCase(.uppercase)
+                            .tracking(13 * 0.08)
+                            .foregroundStyle(NotypePaper.ink)
+                            .padding(.bottom, 6)
+                        ForEach(column.1, id: \.0) { link in
+                            FooterLink(title: link.0) { open(link.1) }
+                        }
+                    }
+                    .frame(width: unit, alignment: .leading)
+                }
+            }
+            HStack {
+                Text("© \(String(Calendar.current.component(.year, from: Date()))) VocalLabs. Panda for Mac.")
+                Spacer()
+                Text("Made in India.")
+            }
+            .font(NotypeFont.sans(13))
+            .foregroundStyle(NotypePaper.muted)
+            .padding(.top, 22)
+            .overlay(alignment: .top) { Rectangle().fill(NotypePaper.line).frame(height: 1) }
+            .padding(.top, 60)
+            // notype sets the word on a 0.78 em line, so with EB Garamond (1.305 em tall, baseline
+            // 1.007 em down) the baseline sits 0.745 em into its box, and the page ends 40 pt below
+            // the box, cutting off the "p"'s tail. Same here, so nothing empty is left below it.
+            Text("panda")
+                .font(NotypeFont.serif(giant, medium: false))
+                .tracking(-giant * 0.04)
+                .foregroundStyle(NotypePaper.giant)
+                .lineLimit(1)
+                .minimumScaleFactor(0.3)
+                .frame(maxWidth: .infinity)
+                .frame(height: giant * 1.305, alignment: .top)
+                .offset(y: -giant * 0.2625)
+                .frame(height: giant * 0.78 + 40, alignment: .top)
+                .clipped()
+                .padding(.top, 40)
+        }
+        .wrap(page)
+        .padding(.top, 80)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) { Rectangle().fill(NotypePaper.line).frame(height: 1) }
+        .padding(.top, Landing.section)
+    }
+
+    private func open(_ link: Link) {
+        switch link {
+        case .jump(let anchor): onJump(anchor)
+        case .web(let address): if let url = URL(string: address) { NSWorkspace.shared.open(url) }
+        }
+    }
+}
+
+private struct FooterLink: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(NotypeFont.sans(14.5)).foregroundStyle(hovering ? NotypePaper.accentInk : NotypePaper.muted)
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in withAnimation(.easeOut(duration: 0.2)) { hovering = inside } }
     }
 }

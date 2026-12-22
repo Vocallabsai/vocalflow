@@ -46,7 +46,14 @@ private struct LeftAlignedTextField: NSViewRepresentable {
 // Thin in-card divider in the brand border color.
 private struct VLInlineDivider: View {
     var body: some View {
-        Rectangle().fill(Color.vlCardBorder).frame(height: 1).padding(.vertical, 2)
+        GeometryReader { geo in
+            Path { path in
+                path.move(to: .zero)
+                path.addLine(to: CGPoint(x: geo.size.width, y: 0))
+            }
+            .stroke(Color.vlControlBorder, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+        }
+        .frame(height: 1)
     }
 }
 
@@ -129,7 +136,7 @@ struct SettingsView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Panda")
-                        .font(.vl(14, .bold))
+                        .font(NotypeFont.serif(17))
                         .foregroundStyle(Color.vlTextPrimary)
                     Text("Settings")
                         .font(.vl(10))
@@ -176,7 +183,7 @@ struct SettingsView: View {
 
     private var content: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: isEmbedded ? 32 : 12) {
                 if isEmbedded { embeddedHeader } else { pageHeader }
 
                 switch section {
@@ -226,11 +233,7 @@ struct SettingsView: View {
             Text(section.title)
                 .vlHeading(VLPage.titleSize)
                 .foregroundStyle(Color.vlTextPrimary)
-            Text(section.subtitle)
-                .font(.vl(13))
-                .foregroundStyle(Color.vlTextSecondary)
         }
-        .padding(.bottom, 16)
     }
 
     private var pageHeader: some View {
@@ -248,9 +251,6 @@ struct SettingsView: View {
                 Text(section.title)
                     .font(.vl(19, .bold))
                     .foregroundStyle(Color.vlTextPrimary)
-                Text(section.subtitle)
-                    .font(.vl(11))
-                    .foregroundStyle(Color.vlTextSecondary)
             }
             Spacer()
         }
@@ -260,14 +260,9 @@ struct SettingsView: View {
     // MARK: - Sections
 
     private var transcriptionSection: some View {
-        VLCard {
-            VLCardHeader(
-                title: "Speech to text",
-                actionLabel: "Refresh",
-                isLoading: isFetchingModels,
-                action: { Task { await fetchModels() } }
-            )
-            Text("Runs on Panda's servers with Deepgram. Nothing to set up: no API key needed.").vlCaption()
+        VLCard(title: "Speech to text", actionLabel: "Refresh", isLoading: isFetchingModels,
+               action: { Task { await fetchModels() } }) {
+            Text("Runs on Panda's servers. Nothing to set up.").vlCaption()
 
             Group {
                 VLInlineDivider()
@@ -281,12 +276,8 @@ struct SettingsView: View {
                             .frame(width: 220)
                             .vlControlSurface()
                     } else {
-                        Picker("", selection: $appState.selectedModel) {
-                            ForEach(appState.availableModels) { model in
-                                Text(model.canonicalName).tag(model.canonicalName)
-                            }
-                        }
-                        .labelsHidden()
+                        VLPicker(selection: $appState.selectedModel,
+                                 options: appState.availableModels.map { ($0.canonicalName, $0.canonicalName) })
                         .onChange(of: appState.selectedModel) { _ in
                             resetLanguageForCurrentModel()
                         }
@@ -298,12 +289,8 @@ struct SettingsView: View {
 
                 if !languages.isEmpty {
                     VLField(label: "Language") {
-                        Picker("", selection: $appState.selectedLanguage) {
-                            ForEach(languages, id: \.self) { lang in
-                                Text(lang == "multi" ? "multi (Code-switching)" : lang).tag(lang)
-                            }
-                        }
-                        .labelsHidden()
+                        VLPicker(selection: $appState.selectedLanguage,
+                                 options: languages.map { ($0 == "multi" ? "multi (Code-switching)" : $0, $0) })
                     }
                 }
 
@@ -312,7 +299,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Languages you speak").foregroundStyle(Color.vlTextPrimary)
                         LanguageHintChips(selection: $appState.languageHints)
-                        Text("Code-switching guesses the language as you talk. Telling it yours (say English and Hindi) stops Hinglish turning into Telugu or Kannada.")
+                        Text("The ones you mix, like English and Hindi.")
                             .vlCaption()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -329,8 +316,7 @@ struct SettingsView: View {
 
     private var llmSection: some View {
         VLCard {
-            VLCardHeader(title: "AI Polish")
-            Text("Runs on Panda's servers with DeepSeek. Nothing to set up: no API key or model to choose. Turn on what you want under Corrections.").vlCaption()
+            Text("Runs on Panda's servers. Turn things on under Corrections.").vlCaption()
             if !llmConfigured {
                 Text("Sign in to Panda to use AI Polish.").font(.vl(11)).foregroundStyle(Color.vlError)
             }
@@ -338,8 +324,7 @@ struct SettingsView: View {
     }
 
     private var correctionsSection: some View {
-        VLCard {
-            VLCardHeader(title: "Features")
+        VLCard(title: "Features") {
             if !llmConfigured {
                 Text("Sign in to Panda to use these features.").vlCaption()
             }
@@ -351,13 +336,8 @@ struct SettingsView: View {
             toggleRow("Code-Mix Input", isOn: $appState.codeMixEnabled)
             if appState.codeMixEnabled {
                 VLField(label: "Style") {
-                    Picker("", selection: $appState.selectedCodeMix) {
-                        Text("Select…").tag("")
-                        ForEach(codeMixOptions, id: \.name) { opt in
-                            Text("\(opt.name) (\(opt.description))").tag(opt.name)
-                        }
-                    }
-                    .labelsHidden()
+                    VLPicker(selection: $appState.selectedCodeMix,
+                             options: [("Select…", "")] + codeMixOptions.map { ("\($0.name) (\($0.description))", $0.name) })
                 }
             }
 
@@ -365,12 +345,8 @@ struct SettingsView: View {
             toggleRow("Convert to Language", isOn: $appState.targetLanguageEnabled)
             if appState.targetLanguageEnabled {
                 VLField(label: "Target") {
-                    Picker("", selection: $appState.selectedTargetLanguage) {
-                        ForEach(targetLanguages, id: \.self) { lang in
-                            Text(lang).tag(lang)
-                        }
-                    }
-                    .labelsHidden()
+                    VLPicker(selection: $appState.selectedTargetLanguage,
+                             options: targetLanguages.map { ($0, $0) })
                 }
             }
         }
@@ -378,9 +354,8 @@ struct SettingsView: View {
     }
 
     private var customPromptSection: some View {
-        VLCard {
-            VLCardHeader(title: "Custom Instructions")
-            Text("Prepended to the LLM system prompt on every dictation. Use it to bias output (e.g. \"always formal English\", \"use Markdown lists\", or supply a glossary).").vlCaption()
+        VLCard(title: "Custom instructions") {
+            Text("Added to every dictation, like “always formal English”.").vlCaption()
 
             TextEditor(text: $appState.customSystemPrompt)
                 .font(.vlMono(13))
@@ -393,7 +368,7 @@ struct SettingsView: View {
             if !llmConfigured {
                 Text("Sign in to Panda to use custom instructions.").vlCaption()
             } else if appState.customSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("Empty — no custom instructions applied.").vlCaption()
+                Text("None yet.").vlCaption()
             }
         }
         .disabled(!llmConfigured)
@@ -482,9 +457,8 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var focusWordsSection: some View {
-        VLCard {
-            VLCardHeader(title: editingKey == nil ? "Add Entry" : "Edit “\(editingKey ?? "")”")
-            Text("A plain entry locks the exact spelling of a name or term. Add a replacement to expand a spoken trigger into longer text — say “my email” and it types the full address.").vlCaption()
+        VLCard(title: editingKey == nil ? "Add entry" : "Edit “\(editingKey ?? "")”") {
+            Text("Exact spellings, or a phrase that types something longer.").vlCaption()
 
             HStack(spacing: 8) {
                 TextField("Word or phrase", text: $newTrigger)
@@ -515,10 +489,9 @@ struct SettingsView: View {
             }
         }
 
-        VLCard {
-            VLCardHeader(title: "Entries (\(dictionaryEntries.count))")
+        VLCard(title: "Entries (\(dictionaryEntries.count))") {
             if dictionaryEntries.isEmpty {
-                Text("Nothing here yet. Words you add — or spellings Panda auto-learns when you correct a dictated word — will show up in this list.").vlCaption()
+                Text("Nothing here yet.").vlCaption()
             } else {
                 ForEach(Array(displayedEntries.enumerated()), id: \.element.key) { index, entry in
                     if index > 0 { VLInlineDivider() }
@@ -535,49 +508,37 @@ struct SettingsView: View {
         }
     }
 
+    /// "System default", every input device, and the saved one if it's unplugged right now.
+    private var audioDeviceOptions: [(title: String, value: String)] {
+        var options: [(title: String, value: String)] = [("System default", "")]
+        options += appState.availableAudioDevices.map { ($0.name, $0.id) }
+        let saved = appState.selectedAudioDeviceUID
+        if !saved.isEmpty, !appState.availableAudioDevices.contains(where: { $0.id == saved }) {
+            options.append(("Unavailable (\(saved))", saved))
+        }
+        return options
+    }
+
     private var microphoneSection: some View {
-        VLCard {
-            VLCardHeader(title: "Microphone", actionLabel: "Refresh",
-                         action: { appState.refreshAudioDevices() })
+        VLCard(title: "Microphone", actionLabel: "Refresh", action: { appState.refreshAudioDevices() }) {
             VLField(label: "Input device") {
-                Picker("", selection: $appState.selectedAudioDeviceUID) {
-                    Text("System default").tag("")
-                    ForEach(appState.availableAudioDevices) { device in
-                        Text(device.name).tag(device.id)
-                    }
-                    if !appState.selectedAudioDeviceUID.isEmpty,
-                       !appState.availableAudioDevices.contains(where: { $0.id == appState.selectedAudioDeviceUID }) {
-                        Text("Unavailable (\(appState.selectedAudioDeviceUID))")
-                            .tag(appState.selectedAudioDeviceUID)
-                    }
-                }
-                .labelsHidden()
+                VLPicker(selection: $appState.selectedAudioDeviceUID, options: audioDeviceOptions)
             }
-            Text("Pin recording to a specific mic. Useful when macOS picks AirPods over your USB mic.").vlCaption()
+            Text("Which mic to record with.").vlCaption()
         }
     }
 
     private var hotkeySection: some View {
-        VLCard {
-            VLCardHeader(title: "Hotkey")
+        VLCard(title: "Hotkey") {
             VLField(label: "Trigger key") {
-                Picker("", selection: $appState.selectedHotkey) {
-                    ForEach(HotkeyOption.allCases) { option in
-                        Text(option.displayName).tag(option)
-                    }
-                }
-                .labelsHidden()
+                VLPicker(selection: $appState.selectedHotkey,
+                         options: HotkeyOption.allCases.map { ($0.displayName, $0) })
             }
-            Text("Hold the selected key to record, release to transcribe.").vlCaption()
+            Text("Hold to talk, let go to type.").vlCaption()
 
             VLField(label: "Feedback sound") {
-                Picker("", selection: $appState.feedbackSoundName) {
-                    Text("None (muted)").tag("")
-                    ForEach(Self.feedbackSoundOptions, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .labelsHidden()
+                VLPicker(selection: $appState.feedbackSoundName,
+                         options: [("None (muted)", "")] + Self.feedbackSoundOptions.map { ($0, $0) })
                 .onChange(of: appState.feedbackSoundName) { newValue in
                     if !newValue.isEmpty {
                         NSSound(named: NSSound.Name(newValue))?.play()
@@ -605,13 +566,13 @@ struct SettingsView: View {
         VLCard {
             PermissionRowView(
                 label: "Microphone",
-                detail: "Required for audio capture",
+                detail: "To hear you",
                 settingsURL: SystemPrefsURL.microphone
             )
             VLInlineDivider()
             PermissionRowView(
                 label: "Accessibility",
-                detail: "Required for global hotkey and text injection",
+                detail: "For the hotkey and typing",
                 settingsURL: SystemPrefsURL.accessibility
             )
         }
@@ -630,7 +591,6 @@ struct SettingsView: View {
                 .disabled(!updater.canCheckForUpdates)
             }
             toggleRow("Automatically check for updates", isOn: $updater.automaticChecksEnabled)
-            Text("Panda — dictate into any text field using ASR").vlCaption()
         }
     }
 

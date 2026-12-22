@@ -168,18 +168,21 @@ struct SignInView: View {
                 PandaMark(size: 44, animated: true)
                     .padding(.bottom, 12)
             }
-            Text(model.step == .phone ? "SIGN IN" : "VERIFY")
-                .font(.vlMono(11, .medium))
-                .tracking(1.6)
+            Text(model.step == .phone ? "Sign in" : "Verify")
+                .vlLabel(13)
                 .foregroundStyle(Color.vlTextSecondary)
-            Text(model.step == .phone ? "Sign in to Panda." : "Check your phone.")
-                .vlHeading(30)
+            // notype's headline: the second half green and slanted.
+            notypeHeadline(36, model.step == .phone ? [("Sign in to ", false), ("Panda.", true)]
+                                                    : [("Check your ", false), ("phone.", true)],
+                           letters: -0.02, words: 0)
                 .foregroundStyle(Color.vlTextPrimary)
-                .padding(.top, 10)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
             Text(model.step == .phone ? "Sign in with your phone number." : "Enter the 6-digit code we just sent you.")
-                .font(.vl(14))
+                .font(.vl(15))
                 .foregroundStyle(Color.vlTextSecondary)
-                .padding(.top, 8)
+                .lineSpacing(NotypeFont.lineGap(15))
+                .padding(.top, 10)
             if let reason = account.signedOutReason, model.step == .phone {
                 Text(reason).font(.vl(12, .medium)).foregroundStyle(Color.vlError).padding(.top, 10)
             }
@@ -226,17 +229,17 @@ struct SignInView: View {
             HStack(spacing: 8) {
                 Menu {
                     ForEach(PhoneCountries.all) { c in
-                        Button("\(c.flag)  \(c.name)  +\(c.dial)") { model.setCountry(c.iso) }
+                        Button("\(c.name)  +\(c.dial)") { model.setCountry(c.iso) }
                     }
                 } label: {
-                    Text("\(model.country.flag) +\(model.country.dial)")
+                    Text("+\(model.country.dial)")
                         .font(.vl(14).monospacedDigit())
                         .foregroundStyle(Color.vlTextPrimary)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .padding(.horizontal, 12)
-                .frame(height: 42)
+                .frame(height: 44)
                 .vlControlSurface()
                 .disabled(model.sending)
                 .accessibilityLabel("Country calling code, \(model.country.name) +\(model.country.dial)")
@@ -247,10 +250,12 @@ struct SignInView: View {
                     .foregroundStyle(Color.vlTextPrimary)
                     .focused($focus, equals: .phone)
                     .padding(.horizontal, 12)
-                    .frame(height: 42)
-                    .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8)
-                        .stroke(model.phoneError != nil ? Color.vlError : Color.vlControlBorder, lineWidth: 1))
+                    .frame(height: 44)
+                    .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(model.phoneError != nil ? Color.vlError
+                                    : focus == .phone ? Color.vlAccent : Color.vlControlBorder,
+                                lineWidth: focus == .phone ? 1.5 : 1))
                     .disabled(model.sending)
                     .onSubmit { Task { await model.submitPhone() } }
             }
@@ -285,10 +290,12 @@ struct SignInView: View {
                 .foregroundStyle(Color.vlTextPrimary)
                 .textContentType(.oneTimeCode)
                 .focused($focus, equals: .code)
-                .frame(height: 52)
-                .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8)
-                    .stroke(model.codeError != nil ? Color.vlError : Color.vlControlBorder, lineWidth: 1))
+                .frame(height: 54)
+                .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(model.codeError != nil ? Color.vlError
+                                : focus == .code ? Color.vlAccent : Color.vlControlBorder,
+                            lineWidth: focus == .code ? 1.5 : 1))
                 .disabled(model.verifying || model.verified)
                 .onSubmit { Task { await model.verify() } }
                 .accessibilityLabel("Verification code, 6 digits")
@@ -334,9 +341,8 @@ struct SignInView: View {
     // MARK: - Bits
 
     private func fieldLabel(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.vlMono(11, .medium))
-            .tracking(1.2)
+        Text(text)
+            .vlLabel(11.5)
             .foregroundStyle(Color.vlTextSecondary)
     }
 
@@ -351,7 +357,7 @@ struct SignInView: View {
     }
 }
 
-/// Full-width accent button with a spinner while busy (JetMail's PrimaryButton).
+/// Full-width button with a spinner while busy (JetMail's PrimaryButton), as notype's light pill.
 private struct PrimaryWideButton: View {
     let title: String
     let loadingTitle: String
@@ -373,20 +379,20 @@ private struct PrimaryWideButton: View {
                     Image(systemName: systemImage).font(.vl(12, .semibold))
                 }
             }
-            .font(.vl(14, .semibold))
+            .font(.vl(14.5, .bold))
             .foregroundStyle(active ? Color.vlOnAccent : Color.vlTextSecondary)
             .frame(maxWidth: .infinity)
-            .frame(height: 42)
-            // Off (nothing typed yet): a plain grey button whose words still read, not a faded green.
+            .frame(height: 44)
+            // Off (nothing typed yet): an outlined pill whose words still read, not a faded fill.
             .background {
                 if active {
-                    RoundedRectangle(cornerRadius: 10).fill(LinearGradient.vlAccent)
+                    Capsule().fill(Color.vlTextPrimary)
                 } else {
-                    RoundedRectangle(cornerRadius: 10).fill(Color.vlControlBg)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.vlControlBorder, lineWidth: 1))
+                    Capsule().fill(Color.vlControlBg)
+                        .overlay(Capsule().stroke(Color.vlControlBorder, lineWidth: 1))
                 }
             }
-            .contentShape(Rectangle())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(loading)

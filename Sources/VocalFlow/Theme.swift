@@ -1,13 +1,15 @@
 import SwiftUI
 
 // ============================================================
-// Panda brand theme for macOS: colours and type taken from agentropic.ai (the user's pick):
-// a warm near-black ground (#141412), warm off-white text (#F3EFE4), muted stone secondary
-// text (#B5AF9F), hairline borders, and one green accent with near-black text on it.
-// Type: Space Grotesk for headings and text, IBM Plex Mono (uppercase, spaced) for labels and
-// buttons. Both are bundled (Resources/Fonts, SIL OFL) and loaded through Info.plist's
-// ATSApplicationFontsPath; without them (tests, `swift run`) SwiftUI falls back to SF.
-// The mascot lives in PandaMark.swift.
+// Panda brand theme for macOS: colours from agentropic.ai (the user's pick, 2026-12-16): a warm
+// near-black ground (#141412), warm off-white text (#F3EFE4), muted stone secondary text
+// (#B5AF9F), hairline borders, and one green accent with near-black text on it.
+// Type and controls follow notype.io (the user's request, 2026-12-22, for the whole app after the
+// landing page): Special Elite for headings, Courier Prime for text, labels and buttons, pill
+// buttons and flat bordered cards. The fonts are bundled (Resources/Fonts) and loaded through
+// Info.plist's ATSApplicationFontsPath; without them (tests, `swift run`) SwiftUI falls back to
+// SF. `NotypeFont` and the rest of notype's pieces live in NotypeStyle.swift; the mascot in
+// PandaMark.swift.
 // ============================================================
 
 extension Color {
@@ -64,138 +66,151 @@ enum VLPage {
 // MARK: - Type
 
 extension Font {
-    /// Space Grotesk at a weight (it ships Light, Regular, Medium and Bold; semibold maps to
-    /// Medium). Falls back to SF when the font isn't loaded.
+    /// The app's text face: Courier Prime, notype's typewriter text. It has Regular and Bold, so
+    /// semibold and heavier are Bold and the rest Regular, as notype's CSS weights fall. Falls back
+    /// to SF when the font isn't loaded.
     static func vl(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        let face: String
-        switch weight {
-        case .ultraLight, .thin, .light: face = "SpaceGrotesk-Light"
-        case .medium, .semibold: face = "SpaceGrotesk-Medium"
-        case .bold, .heavy, .black: face = "SpaceGrotesk-Bold"
-        default: face = "SpaceGrotesk-Regular"
-        }
-        return .custom(face, size: size)
+        NotypeFont.sans(size, bold: weight.isBoldFace)
     }
 
-    /// IBM Plex Mono, for labels, buttons and code.
+    /// Labels, buttons and code: also Courier Prime, which is monospaced already.
     static func vlMono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font {
-        let face: String
-        switch weight {
-        case .semibold, .bold, .heavy, .black: face = "IBMPlexMono-SemiBold"
-        case .medium: face = "IBMPlexMono-Medium"
-        default: face = "IBMPlexMono-Regular"
-        }
-        return .custom(face, size: size)
+        NotypeFont.sans(size, bold: weight.isBoldFace)
     }
 }
 
+private extension Font.Weight {
+    /// Courier Prime's Bold stands in for CSS weights 600 and up.
+    var isBoldFace: Bool { self == .semibold || self == .bold || self == .heavy || self == .black }
+}
+
 extension View {
-    /// A heading: Space Grotesk, regular by default, slightly tight.
+    /// A heading: Special Elite, notype's typewriter headline face, letters a little closer. It has
+    /// one weight, so `weight` is ignored.
     func vlHeading(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
-        font(.vl(size, weight)).tracking(-size * 0.012)
+        font(NotypeFont.type(size)).tracking(-size * 0.025)
     }
 
-    /// A small label in the mono face, uppercase and spaced ("APPLIED AI").
+    /// A small label, uppercase and spaced like notype's kickers ("HOW NOTYPE WORKS").
     func vlLabel(_ size: CGFloat = 11) -> some View {
-        font(.vlMono(size, .medium)).textCase(.uppercase).tracking(size * 0.12)
+        font(NotypeFont.sans(size)).textCase(.uppercase).tracking(size * 0.14)
     }
 }
 
 // MARK: - Buttons
 
-/// Primary / accent button — green, near-black uppercase mono.
+/// Primary button: notype's pill (its ink button, turned light for the dark theme), Courier Prime
+/// Bold in sentence case.
 struct VLAccentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.vlMono(11.5, .medium))
-            .textCase(.uppercase)
-            .tracking(0.8)
+            .font(.vl(12.5, .bold))
             .foregroundStyle(Color.vlOnAccent)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 15)
             .padding(.vertical, 6)
-            .background(LinearGradient.vlAccent, in: RoundedRectangle(cornerRadius: 8))
+            .background(Capsule().fill(Color.vlTextPrimary))
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
-            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .contentShape(Capsule())
     }
 }
 
-/// Secondary / default button — control fill, subtle border (WPF default Button).
+/// Secondary button: notype's outlined pill, filled in while pressed.
 struct VLSecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.vlMono(11.5, .regular))
-            .textCase(.uppercase)
-            .tracking(0.8)
-            .foregroundStyle(Color.vlTextPrimary)
-            .padding(.horizontal, 12)
+            .font(.vl(12.5, .bold))
+            .foregroundStyle(configuration.isPressed ? Color.vlOnAccent : Color.vlTextPrimary)
+            .padding(.horizontal, 13)
             .padding(.vertical, 5)
-            .background(configuration.isPressed ? Color.vlControlBorder : Color.vlControlBg,
-                        in: RoundedRectangle(cornerRadius: 8))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(configuration.isPressed ? Color.vlAccent : Color.vlControlBorder, lineWidth: 1)
-            )
+            .background(Capsule().fill(configuration.isPressed ? Color.vlTextPrimary : Color.clear))
+            .overlay(Capsule().strokeBorder(Color.vlTextPrimary.opacity(0.55), lineWidth: 1))
             .opacity(isEnabled ? 1 : 0.45)
-            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .contentShape(Capsule())
     }
 }
 
 // MARK: - Layout primitives
 
-/// A branded card — the unit of the settings layout (WPF Card style).
-/// Vertical gradient + drop shadow give the card gentle depth against the
-/// darker window ground; a hairline top highlight sells the "lit from above" look.
+/// A card, the unit of the dictation settings pages, laid out like the other settings pages'
+/// groups: its title (and an optional button) above the card, then the card with the same padding.
 struct VLCard<Content: View>: View {
+    var title: String? = nil
+    var actionLabel: String? = nil
+    var isLoading = false
+    var isDisabled = false
+    var action: (() -> Void)? = nil
     @ViewBuilder var content: Content
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) { content }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(
-                LinearGradient(colors: [Color(hex: 0x1B1B19), Color(hex: 0x171715)],
-                               startPoint: .top, endPoint: .bottom),
-                in: RoundedRectangle(cornerRadius: 12)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(
-                        LinearGradient(colors: [Color(hex: 0x33322D), Color.vlCardBorder],
-                                       startPoint: .top, endPoint: .bottom),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+        VStack(alignment: .leading, spacing: 10) {
+            if let title {
+                HStack(spacing: 8) {
+                    Text(title).font(.vl(13)).foregroundStyle(Color.vlTextSecondary)
+                    Spacer(minLength: 8)
+                    if let actionLabel, let action {
+                        Button(action: action) {
+                            if isLoading { ProgressView().controlSize(.small) } else { Text(actionLabel) }
+                        }
+                        .buttonStyle(VLSecondaryButtonStyle())
+                        .disabled(isDisabled || isLoading)
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+            VStack(alignment: .leading, spacing: 14) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Color.vlCardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.vlCardBorder, lineWidth: 1))
+        }
     }
 }
 
-/// Card title row with an optional trailing action (WPF DockPanel header + button).
-struct VLCardHeader: View {
-    let title: String
-    var actionLabel: String? = nil
-    var isLoading: Bool = false
-    var isDisabled: Bool = false
-    var action: (() -> Void)? = nil
+/// A dropdown in the app's type. A native `Picker` draws its title in the system font, so this is a
+/// `Menu` whose closed control is Courier Prime in a rounded box with a chevron (the user's request,
+/// 2026-12-22); the list it opens is macOS's own menu. `options` are (title, value) pairs, in order.
+struct VLPicker<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(title: String, value: Value)]
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .font(.vl(14, .semibold))
-                .foregroundStyle(Color.vlTextPrimary)
-            Spacer(minLength: 8)
-            if let actionLabel, let action {
-                Button(action: action) {
-                    if isLoading {
-                        ProgressView().controlSize(.small)
+        Menu {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                Button {
+                    selection = option.value
+                } label: {
+                    if option.value == selection {
+                        Label(option.title, systemImage: "checkmark")
                     } else {
-                        Text(actionLabel)
+                        Text(option.title)
                     }
                 }
-                .buttonStyle(VLSecondaryButtonStyle())
-                .disabled(isDisabled || isLoading)
             }
+        } label: {
+            HStack(spacing: 8) {
+                Text(options.first { $0.value == selection }?.title ?? "")
+                    .font(.vl(13))
+                    .foregroundStyle(Color.vlTextPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.vl(9, .bold))
+                    .foregroundStyle(Color.vlTextSecondary)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.vlControlBorder, lineWidth: 1))
+            .contentShape(Rectangle())
         }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
     }
 }
 
@@ -218,7 +233,7 @@ struct VLField<Control: View>: View {
 extension View {
     /// Muted, wrapping caption text (WPF Caption style).
     func vlCaption() -> some View {
-        self.font(.vl(11))
+        self.font(.vl(12))
             .foregroundStyle(Color.vlTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -226,7 +241,7 @@ extension View {
 
     /// Wrap a text editor / field in the branded control surface.
     func vlControlSurface() -> some View {
-        self.background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.vlControlBorder, lineWidth: 1))
+        self.background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.vlControlBorder, lineWidth: 1))
     }
 }

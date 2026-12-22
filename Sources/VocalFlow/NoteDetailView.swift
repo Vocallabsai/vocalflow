@@ -94,16 +94,18 @@ struct NoteDetailView: View {
             .menuIndicator(.hidden)
             .frame(width: 28)
         }
-        .padding(.leading, 20)
-        .padding(.trailing, 16)
+        // In the note's column, so "Home" starts where the title does and "…" ends with the toolbar.
+        .padding(.horizontal, VLPage.horizontal)
         .padding(.top, 34)
-        .padding(.bottom, 8)
+        .padding(.bottom, 10)
+        .frame(maxWidth: VLPage.readingWidth)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Main column
 
     private var mainColumn: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             if let error = recorder.lastError {
                 Banner(icon: "exclamationmark.triangle.fill", tint: .vlError, text: error,
                        actionTitle: "Dismiss", action: { recorder.lastError = nil })
@@ -116,7 +118,7 @@ struct NoteDetailView: View {
                 .foregroundStyle(Color.vlTextPrimary)
 
             toolbar
-                .padding(.bottom, 4)
+                .padding(.bottom, 8)
 
             Group {
                 switch tab {
@@ -134,7 +136,8 @@ struct NoteDetailView: View {
                                    myName: note?.selfName ?? appState.profileName)
                 }
             }
-            .frame(maxHeight: .infinity, alignment: .top)
+            // The column's full width, so the Enhanced tab's buttons end where the toolbar does.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .padding(.horizontal, VLPage.horizontal)
         .padding(.bottom, askAnswer == nil ? 96 : 330) // room for "Ask anything" (and its answer)
@@ -145,12 +148,13 @@ struct NoteDetailView: View {
     /// My notes / Enhanced, the transcript button, date, folder — and on the right the recording
     /// pill while recording, else Start / Resume.
     private var toolbar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             tabPicker
             if let note {
+                // Can shorten (with "…") so the toolbar never runs past the note's column.
                 Chip(icon: "calendar", text: Self.dateText(note) + durationText(note))
                     .lineLimit(1)
-                    .fixedSize()
+                    .layoutPriority(-1)
                 Menu {
                     Button("None") { update { $0.folderID = nil } }
                     ForEach(store.folders) { folder in
@@ -196,7 +200,7 @@ struct NoteDetailView: View {
                 .font(.vl(12, .medium))
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .foregroundStyle(tab == target ? Color.vlTextPrimary : Color.vlTextSecondary)
                 .background(RoundedRectangle(cornerRadius: 7).fill(tab == target ? Color.vlControlBg : .clear))
@@ -615,15 +619,21 @@ struct TranscriptView: View {
     private var meetStatus: some View {
         let (dot, text): (Color, String) = {
             if meet.isConnected && meet.inMeeting {
-                let people = meet.participantCount == 1 ? "1 other person" : "\(meet.participantCount) other people"
-                return (.vlSuccess, "Names from Google Meet · \(meet.meetingTitle ?? "call") · \(people)")
+                let people = meet.participantCount == 1 ? "1 person" : "\(meet.participantCount) people"
+                return (.vlSuccess, "Names from Google Meet · \(people)")
             }
-            if meet.isConnected { return (.vlTextSecondary, "Panda for Google Meet is on. Join the call in Chrome to get names.") }
-            return (.vlTextSecondary, "No names from Google Meet: open the call in Chrome with the Panda extension.")
+            if meet.isConnected { return (.vlTextSecondary, "Extension on. Join the call in Chrome.") }
+            return (.vlTextSecondary, "No names from Google Meet.")
         }()
         HStack(spacing: 7) {
             Circle().fill(dot).frame(width: 7, height: 7)
             Text(text).font(.vl(12)).foregroundStyle(Color.vlTextSecondary).lineLimit(1)
+            if !meet.isConnected {
+                Button("Add to Chrome") { MeetExtensionBridge.openWebStore() }
+                    .buttonStyle(.plain)
+                    .font(.vl(12, .bold))
+                    .foregroundStyle(Color.vlAccent)
+            }
         }
         .padding(.leading, Self.gutter)
     }

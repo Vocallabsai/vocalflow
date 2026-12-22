@@ -63,9 +63,9 @@ struct AppSettingsView: View {
             .buttonStyle(.plain)
             .foregroundStyle(Color.vlTextSecondary)
             .padding(.horizontal, 10)
-            .padding(.bottom, 14)
+            .padding(.bottom, 18)
 
-            profileHeader.padding(.bottom, 16)
+            profileHeader.padding(.bottom, 18)
 
             item("Preferences", "slider.horizontal.3", .preferences)
             item("Profile", "person", .profile)
@@ -154,8 +154,8 @@ struct AppSettingsView: View {
             .font(.vl(11, .semibold))
             .foregroundStyle(Color.vlTextSecondary)
             .padding(.horizontal, 10)
-            .padding(.top, 16)
-            .padding(.bottom, 4)
+            .padding(.top, 20)
+            .padding(.bottom, 6)
     }
 
     private func item(_ title: String, _ icon: String, _ target: AppSettingsPage) -> some View {
@@ -170,7 +170,7 @@ struct AppSettingsView: View {
             }
             .foregroundStyle(selected ? Color.vlTextPrimary : Color.vlTextSecondary)
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Color.vlControlBg : .clear))
             .contentShape(Rectangle())
         }
@@ -188,7 +188,7 @@ private struct SettingsPageScaffold<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 32) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
                         .vlHeading(VLPage.titleSize)
@@ -220,7 +220,7 @@ private struct SettingsGroup<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(title).font(.vl(13)).foregroundStyle(Color.vlTextSecondary)
                 Spacer()
@@ -240,13 +240,14 @@ private struct MeetExtensionRow: View {
 
     var body: some View {
         SettingsRow(icon: "person.2.wave.2", title: "Google Meet speaker names", subtitle: subtitle) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(bridge.isConnected ? Color.vlSuccess : Color.vlTextSecondary.opacity(0.5))
-                    .frame(width: 7, height: 7)
-                Text(bridge.isConnected ? "Connected" : "Not connected")
-                    .font(.vl(12, .medium))
-                    .foregroundStyle(bridge.isConnected ? Color.vlTextPrimary : Color.vlTextSecondary)
+            if bridge.isConnected {
+                HStack(spacing: 6) {
+                    Circle().fill(Color.vlSuccess).frame(width: 7, height: 7)
+                    Text("Connected").font(.vl(12, .medium)).foregroundStyle(Color.vlTextPrimary)
+                }
+            } else {
+                Button("Add to Chrome") { MeetExtensionBridge.openWebStore() }
+                    .buttonStyle(VLAccentButtonStyle())
             }
         }
     }
@@ -254,14 +255,14 @@ private struct MeetExtensionRow: View {
     private var subtitle: String {
         guard bridge.isConnected else {
             return bridge.port == nil
-                ? "Panda couldn't open its local link for the browser extension."
-                : "Add the Panda extension to Chrome to put real names on the other side of Google Meet calls. It only talks to Panda on this Mac."
+                ? "Couldn't open the local link"
+                : "Not connected"
         }
         if bridge.inMeeting {
-            let people = bridge.participantCount == 1 ? "1 other person" : "\(bridge.participantCount) other people"
-            return "In \(bridge.meetingTitle ?? "a Google Meet call") with \(people). Transcripts show their names."
+            let people = bridge.participantCount == 1 ? "1 person" : "\(bridge.participantCount) people"
+            return "In a call with \(people)"
         }
-        return "The extension is on. Join a Google Meet call and record it in Panda to see names."
+        return "Extension is on"
     }
 }
 
@@ -281,7 +282,7 @@ private struct SettingsRow<Control: View>: View {
                 }
                 .frame(width: 32, height: 32)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.vl(13.5, .medium)).foregroundStyle(titleColor)
                 if let subtitle {
                     Text(subtitle)
@@ -294,7 +295,7 @@ private struct SettingsRow<Control: View>: View {
             control
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 13)
+        .padding(.vertical, 15)
     }
 }
 
@@ -342,12 +343,11 @@ private struct PreferencesPage: View {
         SettingsPageScaffold(title: "Preferences") {
             SettingsGroup(title: "General") {
                 SettingsRow(icon: "power", title: "Open Panda when you log in",
-                            subtitle: loginMessage ?? "Panda starts automatically when you log in") {
+                            subtitle: loginMessage) {
                     Toggle("", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin)).labelsHidden()
                 }
                 DashedDivider()
-                SettingsRow(icon: "macwindow", title: "Open notes window at launch",
-                            subtitle: "Otherwise Panda starts quietly in the menu bar") {
+                SettingsRow(icon: "macwindow", title: "Open notes window at launch") {
                     Toggle("", isOn: $appState.openNotesAtLaunch).labelsHidden()
                 }
             }
@@ -355,28 +355,28 @@ private struct PreferencesPage: View {
             SettingsGroup(title: "Meetings") {
                 SettingsRow(icon: "speaker.wave.2", title: "Transcribe other participants",
                             subtitle: recorderSupportsSystemAudio
-                                ? "Captures your Mac's audio (Zoom, Meet, Teams…) as “Them”. Off = your mic only."
-                                : "Needs macOS 14.2 or later — only your mic is transcribed on this Mac.") {
+                                ? "Zoom, Meet, Teams…"
+                                : "Needs macOS 14.2 or later") {
                     Toggle("", isOn: $appState.captureSystemAudio).labelsHidden()
                         .disabled(!recorderSupportsSystemAudio)
                 }
                 DashedDivider()
                 SettingsRow(icon: "sparkles", title: "Write notes automatically",
-                            subtitle: "Generate AI notes as soon as a meeting stops (uses Settings → AI Polish)") {
+                            subtitle: "When a meeting ends") {
                     Toggle("", isOn: $appState.autoGenerateNotes).labelsHidden()
                 }
                 DashedDivider()
                 MeetExtensionRow(bridge: .shared)
                 DashedDivider()
                 SettingsRow(icon: "icloud.and.arrow.up", title: "Send meetings to your account",
-                            subtitle: "Each meeting's title, AI notes and transcript go to your account, so Oplo can read them. Your typed notes and audio stay on this Mac.") {
+                            subtitle: "Notes and transcripts, never audio") {
                     Toggle("", isOn: $appState.syncNotesToAccount).labelsHidden()
                 }
             }
 
             SettingsGroup(title: "Privacy") {
                 SettingsRow(icon: "waveform.slash", title: "Audio is never stored",
-                            subtitle: "Meetings are transcribed live; only the transcript and notes are saved. Let people know when you're taking notes.") {
+                            subtitle: "Only the words are saved") {
                     EmptyView()
                 }
             }
@@ -413,8 +413,7 @@ private struct ProfilePage: View {
     @State private var confirmLogout = false
 
     var body: some View {
-        SettingsPageScaffold(title: "Profile",
-                             subtitle: "Your Panda account, and a little about you so Panda writes better notes.") {
+        SettingsPageScaffold(title: "Profile") {
             if let session = account.session {
                 SettingsGroup(title: "Account") {
                     SettingsRow(icon: "person.crop.circle", title: session.name ?? "Your account",
@@ -449,7 +448,7 @@ private struct ProfilePage: View {
                     Text("Company description")
                         .font(.vl(13.5, .medium))
                         .foregroundStyle(Color.vlTextPrimary)
-                    Text("Panda takes this into account when summarizing your meetings")
+                    Text("Used in your meeting notes")
                         .font(.vl(12))
                         .foregroundStyle(Color.vlTextSecondary)
                     TextEditor(text: $appState.profileCompanyAbout)
@@ -465,7 +464,7 @@ private struct ProfilePage: View {
 
             SettingsGroup(title: "Your data") {
                 SettingsRow(title: "Export notes",
-                            subtitle: exportStatus ?? "Save every note — AI notes, your notes and transcript — as Markdown files") {
+                            subtitle: exportStatus ?? "As Markdown files") {
                     Button(isExporting ? "Exporting…" : "Export…", action: export)
                         .buttonStyle(VLSecondaryButtonStyle())
                         .disabled(isExporting || store.notes.isEmpty)
@@ -474,7 +473,7 @@ private struct ProfilePage: View {
 
             SettingsGroup(title: "Danger zone") {
                 SettingsRow(title: "Delete all notes",
-                            subtitle: "Permanently delete every note, transcript and folder on this Mac. This cannot be undone.") {
+                            subtitle: "Can't be undone") {
                     Button("Delete all notes") { confirmDelete = true }
                         .buttonStyle(.plain)
                         .font(.vl(12, .medium))
@@ -542,16 +541,14 @@ private struct CalendarSettingsPage: View {
     @State private var confirmDisconnect = false
 
     var body: some View {
-        SettingsPageScaffold(title: "Calendar",
-                             subtitle: "Panda reads your Mac's Calendar to show what's coming up and name your notes.") {
+        SettingsPageScaffold(title: "Calendar") {
             SettingsGroup(title: "Display") {
                 SettingsRow(icon: "calendar.badge.clock", title: "Show upcoming meetings",
-                            subtitle: "Show “Coming up” with your next meetings on Home") {
+                            subtitle: "On Home") {
                     Toggle("", isOn: $appState.showUpcomingMeetings).labelsHidden()
                 }
                 DashedDivider()
-                SettingsRow(icon: "person.crop.circle.badge.xmark", title: "Show events with no participants",
-                            subtitle: "“Coming up” will include events without participants or a video link") {
+                SettingsRow(icon: "person.crop.circle.badge.xmark", title: "Show events with no participants") {
                     Toggle("", isOn: Binding(
                         get: { appState.showEventsWithoutParticipants },
                         set: { appState.showEventsWithoutParticipants = $0; calendar.reload() }
@@ -562,10 +559,10 @@ private struct CalendarSettingsPage: View {
             SettingsGroup(title: "Permissions") {
                 SettingsRow(icon: "calendar", title: "Calendar access",
                             subtitle: calendar.isAuthorized
-                                ? "Panda can read your events (it never changes them)"
+                                ? "Read only"
                                 : appState.calendarDisconnected
-                                    ? "Disconnected: Panda doesn't read your calendar"
-                                    : "Allow Panda to read your calendar events") {
+                                    ? "Disconnected"
+                                    : "Not allowed yet") {
                     if calendar.isAuthorized {
                         HStack(spacing: 10) {
                             Label("Allowed", systemImage: "checkmark")
@@ -589,7 +586,7 @@ private struct CalendarSettingsPage: View {
                 Button("Disconnect", role: .destructive) { calendar.disconnect() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Panda stops reading your events: no “Coming up” and no meeting reminders. macOS also removes Panda's calendar access. You can connect again any time.")
+                Text("No “Coming up” or reminders until you connect again.")
             }
 
             if calendar.isAuthorized {
@@ -620,7 +617,7 @@ private struct CalendarSettingsPage: View {
                         .padding(.vertical, 11)
                     }
                     DashedDivider()
-                    Text("Don't see a calendar? Add your Google or Outlook account in System Settings → Internet Accounts.")
+                    Text("Missing one? Add it in System Settings → Internet Accounts.")
                         .font(.vl(12))
                         .foregroundStyle(Color.vlTextSecondary)
                         .padding(16)
@@ -642,7 +639,7 @@ private struct NotificationsSettingsPage: View {
         SettingsPageScaffold(title: "Notifications") {
             SettingsGroup(title: "Meeting notifications") {
                 SettingsRow(title: "Scheduled meetings",
-                            subtitle: "Show a notification 1 minute before meetings in your Calendar start") {
+                            subtitle: "1 minute before") {
                     Toggle("", isOn: Binding(
                         get: { appState.notifyScheduledMeetings },
                         set: { appState.notifyScheduledMeetings = $0; if $0 { askPermission() } }
@@ -650,7 +647,7 @@ private struct NotificationsSettingsPage: View {
                 }
                 DashedDivider()
                 SettingsRow(title: "Auto-detected meetings",
-                            subtitle: "Show a notification when a call starts. You can mute specific apps below.") {
+                            subtitle: "When a call starts") {
                     Toggle("", isOn: Binding(
                         get: { appState.notifyDetectedMeetings },
                         set: { appState.notifyDetectedMeetings = $0; if $0 { askPermission() } }
@@ -660,7 +657,7 @@ private struct NotificationsSettingsPage: View {
                     HStack(alignment: .top, spacing: 12) {
                         Rectangle().fill(Color.vlControlBorder).frame(width: 2)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Don't notify me when a call is detected in these apps:")
+                            Text("Mute these apps")
                                 .font(.vl(12.5, .medium))
                                 .foregroundStyle(Color.vlTextPrimary)
                             Menu {
@@ -690,6 +687,7 @@ private struct NotificationsSettingsPage: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
@@ -718,11 +716,12 @@ private struct NotificationsSettingsPage: View {
         return names.isEmpty ? "Select apps…" : names.joined(separator: ", ")
     }
 
-    private var permissionText: String {
+    /// Only when something needs doing: "Allowed" already shows when they're on.
+    private var permissionText: String? {
         switch permission {
-        case .authorized, .provisional: return "Panda can show meeting notifications"
-        case .denied: return "Notifications are off for Panda — turn them on in System Settings"
-        default: return "Allow notifications so Panda can remind you to take notes"
+        case .authorized, .provisional: return nil
+        case .denied: return "Off in System Settings"
+        default: return "Needed for reminders"
         }
     }
 

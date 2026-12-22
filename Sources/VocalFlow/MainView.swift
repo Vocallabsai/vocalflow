@@ -55,6 +55,8 @@ struct MainView: View {
             }
         }
         .frame(minWidth: 860, minHeight: 560)
+        // Text that sets no font of its own gets notype's Courier Prime, not the system font.
+        .font(.vl(13))
         .background(Color.vlWindowBg)
         .tint(.vlAccent)
         .preferredColorScheme(.dark)
@@ -110,10 +112,11 @@ private struct MainSidebar: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 9) {
                 PandaMark(size: 28)
-                Text("Panda").vlHeading(20, weight: .medium).foregroundStyle(Color.vlTextPrimary)
+                // The logo in notype's serif, as on the landing page.
+                Text("Panda").font(NotypeFont.serif(24)).tracking(-0.48).foregroundStyle(Color.vlTextPrimary)
             }
             .padding(.horizontal, 10)
-            .padding(.bottom, 14)
+            .padding(.bottom, 18)
 
             SidebarButton(title: "Home", icon: "house",
                           isSelected: router.route == .home && router.openNoteID == nil) {
@@ -128,8 +131,8 @@ private struct MainSidebar: View {
 
             Text("Your space").font(.vl(11, .semibold)).foregroundStyle(Color.vlTextSecondary)
                 .padding(.horizontal, 10)
-                .padding(.top, 18)
-                .padding(.bottom, 4)
+                .padding(.top, 20)
+                .padding(.bottom, 6)
             SidebarButton(title: "Dictionary", icon: "character.book.closed", isSelected: false) {
                 router.openNoteID = nil
                 router.route = .settings(.voice(.focusWords))
@@ -152,8 +155,8 @@ private struct MainSidebar: View {
                 .help("New folder")
             }
             .padding(.horizontal, 10)
-            .padding(.top, 18)
-            .padding(.bottom, 4)
+            .padding(.top, 20)
+            .padding(.bottom, 6)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -242,8 +245,9 @@ struct SidebarProfileCard: View {
                 Button(action: openProfile) {
                     HStack(spacing: 8) {
                         PandaMark(size: 30)
-                        Text(name).font(.vl(13, .semibold)).foregroundStyle(Color.vlTextPrimary)
-                            .lineLimit(1).truncationMode(.tail)
+                        // Courier Prime is wide: shrink a long name a little before cutting it.
+                        Text(name).font(.vl(12.5, .semibold)).foregroundStyle(Color.vlTextPrimary)
+                            .lineLimit(1).minimumScaleFactor(0.7).truncationMode(.tail)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
@@ -343,7 +347,7 @@ private struct SidebarButton: View {
             }
             .foregroundStyle(isSelected ? Color.vlTextPrimary : Color.vlTextSecondary)
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 8)
                     .fill(isSelected ? Color.vlControlBg : (hovering ? Color.vlControlBg.opacity(0.5) : .clear))
@@ -453,7 +457,7 @@ private struct NotesListPage: View {
     var body: some View {
         ScrollViewReader { proxy in
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 16) {
                 banners
                     .id("top")
 
@@ -462,7 +466,7 @@ private struct NotesListPage: View {
                 if folder == nil && appState.showUpcomingMeetings {
                     ComingUpCard(calendar: calendar, store: store, recorder: recorder, router: router,
                                  startEventNotes: startEventNotes, accessory: AnyView(actions))
-                        .padding(.bottom, 6)
+                        .padding(.bottom, 10)
                 } else {
                     HStack(alignment: .center, spacing: 8) {
                         if let folder {
@@ -484,7 +488,7 @@ private struct NotesListPage: View {
                                 .font(.vl(13, .medium))
                                 .foregroundStyle(Color.vlTextSecondary)
                                 .padding(.leading, 10)
-                                .padding(.bottom, 2)
+                                .padding(.bottom, 6)
                             ForEach(group.notes) { note in
                                 NoteRow(
                                     note: note,
@@ -498,7 +502,7 @@ private struct NotesListPage: View {
                                 )
                             }
                         }
-                        .padding(.bottom, 8)
+                        .padding(.bottom, 14)
                     }
                     if paged.count > 1 {
                         pager(proxy)
