@@ -81,6 +81,9 @@ struct Note: Identifiable, Codable, Equatable {
     var selfName: String? = nil
     /// Google Meet calls only: everyone else Meet listed while this note was recording.
     var participants: [String]? = nil
+    /// The workspace the note was made in (Mac: Workspaces.swift). nil for notes from before
+    /// workspaces, which belong to the first personal workspace.
+    var workspaceID: UUID? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -95,6 +98,7 @@ struct Note: Identifiable, Codable, Equatable {
         case updatedAt       = "updated_at"
         case selfName        = "self_name"
         case participants
+        case workspaceID     = "workspace_id"
     }
 
     var displayTitle: String {

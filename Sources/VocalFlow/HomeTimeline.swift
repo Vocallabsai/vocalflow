@@ -261,6 +261,9 @@ struct NoteRow: View {
     let onOpen: () -> Void
     let onMove: (UUID?) -> Void
     let onDelete: () -> Void
+    /// A teammate's note (team workspace): whose it is. Such a row only opens; it can't be
+    /// moved, copied or deleted from here.
+    var owner: String? = nil
     @State private var hovering = false
 
     var body: some View {
@@ -278,7 +281,7 @@ struct NoteRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if hovering {
+            if hovering && owner == nil {
                 HStack(spacing: 6) {
                     Button {
                         NSPasteboard.general.clearContents()
@@ -321,6 +324,8 @@ struct NoteRow: View {
                 HStack(spacing: 5) { PulsingDot(); Text("Recording") }.foregroundStyle(Color.vlError)
             } else if isEnhancing {
                 Label("Writing notes…", systemImage: "sparkles").foregroundStyle(Color.vlTextSecondary)
+            } else if let owner {
+                Label(owner, systemImage: "person.2").foregroundStyle(Color.vlTextSecondary)
             } else {
                 Text(Self.people(note, folderName: folderName)).foregroundStyle(Color.vlTextSecondary)
             }

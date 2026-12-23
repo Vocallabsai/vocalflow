@@ -192,9 +192,9 @@ struct SettingsView: View {
                     microphoneSection
                 case .transcription:
                     transcriptionSection
-                case .aiPolish:
+                case .aiPolish, .corrections:
+                    // One page: what AI Polish does to a dictation, and your own instructions.
                     llmSection
-                case .corrections:
                     correctionsSection
                     customPromptSection
                 case .focusWords:
@@ -262,11 +262,7 @@ struct SettingsView: View {
     private var transcriptionSection: some View {
         VLCard(title: "Speech to text", actionLabel: "Refresh", isLoading: isFetchingModels,
                action: { Task { await fetchModels() } }) {
-            Text("Runs on AgentPanda's servers. Nothing to set up.").vlCaption()
-
             Group {
-                VLInlineDivider()
-
                 VLField(label: "Model") {
                     if appState.availableModels.isEmpty {
                         TextField("", text: $appState.selectedModel)
@@ -314,10 +310,11 @@ struct SettingsView: View {
         }
     }
 
+    /// Only while signed out: AI Polish needs the account.
+    @ViewBuilder
     private var llmSection: some View {
-        VLCard {
-            Text("Runs on AgentPanda's servers. Turn things on under Corrections.").vlCaption()
-            if !llmConfigured {
+        if !llmConfigured {
+            VLCard {
                 Text("Sign in to AgentPanda to use AI Polish.").font(.vl(11)).foregroundStyle(Color.vlError)
             }
         }
