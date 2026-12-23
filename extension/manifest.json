@@ -3,7 +3,7 @@
   "name": "AgentPanda",
   "short_name": "AgentPanda",
   "version": "0.1.8",
-  "description": "Tells the AgentPanda Mac app who is speaking in Google Meet, so transcripts show real names. Talks only to the app on this Mac.",
+  "description": "Adds accurate speaker names from Google Meet to your AgentPanda meeting transcripts. Works with the AgentPanda app for Mac.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtK4X6TABH6aFipY/V07OTIVw8U4SdOsdvwg8DQtZFPmg58ko2sMbMNq3MCaOSkgfIyJoL8JSmoVUrjbWpOn1dl6C6mSr1dzoMtPAkSkI5e76EffW+l3nJwGsrnrqlZcTKc41ZkK2XhbfTnHnisPASXkW51r1Zely+ESbdBGmTb6VsCOIxo0QWia0XW+fGsLkqosfEh2cmlpBHw5SU0hBCZXwYWJYAG9qdnHYhb3SH7WpKeHEu/T1n06l4N66wH3ExBbrPd/ruOs3w0B4VwotihTf1QhKydFBwu48MMFRuyKSAv9mlDPGGxFRvBnMEEMRoiuqm28nUQPqN51R0vxlzwIDAQAB",
   "icons": {
