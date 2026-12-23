@@ -39,7 +39,7 @@ struct AppSettingsView: View {
                 case .calendar:      CalendarSettingsPage(appState: appState, calendar: calendar)
                 case .notifications: NotificationsSettingsPage(appState: appState, notifier: notifier)
                 case .billing:       BillingSettingsPage(store: store, appState: appState)
-                case .workspace:     WorkspaceSettingsPage()
+                case .workspace:     WorkspaceSettingsPage { router.route = .settings(.billing) }
                 case .voice(let section):
                     SettingsView(appState: appState, updater: updater, embeddedSection: section)
                         .id(section)
@@ -768,7 +768,8 @@ private struct BillingSettingsPage: View {
     @ObservedObject var appState: AppState
     @ObservedObject private var billing = BillingStore.shared
     @ObservedObject private var meter = UsageMeter.shared
-    @State private var showCheckout = false
+    /// The plan being bought in the checkout sheet.
+    @State private var checkoutPlan: PlanTier?
     @State private var invoiceMessage: String?
 
     var body: some View {
@@ -792,19 +793,15 @@ private struct BillingSettingsPage: View {
                 }
                 .padding(16)
                 DashedDivider()
-                if tier == .enterprise {
-                    SettingsRow(icon: "building.2", title: "Your Enterprise plan", subtitle: "Talk to us to change it") {
-                        Button("Talk to us") { BillingPlan.enterprise.contactSales() }
-                            .buttonStyle(VLSecondaryButtonStyle())
-                    }
-                } else {
-                    SettingsRow(icon: isBusiness ? "arrow.clockwise" : "arrow.up.circle",
-                                title: isBusiness ? "Add a month of Business" : "Upgrade to AgentPanda Business",
-                                subtitle: priceLine) {
-                        Button(isBusiness ? "Renew" : "Upgrade") { showCheckout = true }
-                            .buttonStyle(VLAccentButtonStyle())
-                            .disabled(!(billing.status?.isBuyable ?? false))
-                    }
+                // Renew the plan in force, or move up from Basic to Business (Enterprise is in the
+                // table below).
+                let next: PlanTier = isPaid ? tier : .business
+                SettingsRow(icon: isPaid ? "arrow.clockwise" : "arrow.up.circle",
+                            title: isPaid ? "Add a month of \(tier.name)" : "Upgrade to AgentPanda Business",
+                            subtitle: priceLine(for: next)) {
+                    Button(isPaid ? "Renew" : "Upgrade") { checkoutPlan = next }
+                        .buttonStyle(VLAccentButtonStyle())
+                        .disabled(!(billing.status?.isBuyable(next) ?? false))
                 }
             }
 
@@ -823,7 +820,7 @@ private struct BillingSettingsPage: View {
             }
 
             SettingsGroup(title: "Compare plans") {
-                PlanTable(status: billing.status, tier: tier) { showCheckout = true }
+                PlanTable(status: billing.status, tier: tier) { checkoutPlan = $0 }
             }
 
             SettingsGroup(title: "Contact sales") {
@@ -837,9 +834,9 @@ private struct BillingSettingsPage: View {
             await billing.refresh()
             await billing.loadPayments()
         }
-        .sheet(isPresented: $showCheckout) {
-            CheckoutSheet(billing: billing, price: billing.status?.price, isRenewal: isBusiness,
-                          fallbackName: appState.profileName) { showCheckout = false }
+        .sheet(item: $checkoutPlan) { plan in
+            CheckoutSheet(billing: billing, plan: plan, price: billing.status?.price(for: plan),
+                          isRenewal: plan == tier, fallbackName: appState.profileName) { checkoutPlan = nil }
         }
     }
 
@@ -850,8 +847,8 @@ private struct BillingSettingsPage: View {
                 ForEach(Array(billing.payments.enumerated()), id: \.element.id) { index, receipt in
                     if index > 0 { DashedDivider() }
                     SettingsRow(icon: "doc.text",
-                                title: receipt.paidAt.map(BillingFormat.day) ?? "Business",
-                                subtitle: "\(BillingFormat.rupees(receipt.chargePaise)) · 1 month of Business") {
+                                title: receipt.paidAt.map(BillingFormat.day) ?? receipt.tier.name,
+                                subtitle: "\(BillingFormat.rupees(receipt.chargePaise)) · 1 month of \(receipt.tier.name)") {
                         if receipt.invoiceNumber != nil {
                             InvoiceButton(billing: billing, paymentID: receipt.paymentId,
                                           invoiceNumber: receipt.invoiceNumber, message: $invoiceMessage)
@@ -870,7 +867,6 @@ private struct BillingSettingsPage: View {
     }
 
     private var tier: PlanTier { billing.tier }
-    private var isBusiness: Bool { tier == .business }
     private var isPaid: Bool { tier != .basic }
 
     private var planLine: String {
@@ -878,9 +874,10 @@ private struct BillingSettingsPage: View {
         return "1 team member"
     }
 
-    private var priceLine: String {
-        if let status = billing.status, let price = status.price {
-            guard status.isBuyable else { return "Payments open soon" }
+    /// A month of `plan`: "₹1,533 a month, GST included" in India, the region's money elsewhere.
+    private func priceLine(for plan: PlanTier) -> String {
+        if let status = billing.status, let price = status.price(for: plan) {
+            guard status.isBuyable(plan) else { return "Payments open soon" }
             return BillingRegion.isIndia
                 ? "\(BillingFormat.rupees(price.chargePaise)) a month, GST included"
                 : "\(BillingFormat.planPrice(price, usdCents: price.usdCents, rates: status.usdRates)) a month"
@@ -888,7 +885,7 @@ private struct BillingSettingsPage: View {
         if let error = billing.loadError {
             return error.status == 404 ? "Payments open soon" : error.userMessage
         }
-        return "$14 a month"
+        return plan == .enterprise ? "$35 a month" : "$14 a month"
     }
 
     private var meetingCount: Int { store.notes.filter { $0.startedAt != nil }.count }
@@ -947,13 +944,14 @@ private enum PlanCell {
 }
 
 /// "Compare plans": a row per feature, a column per plan. Enterprise is picked out and marked
-/// "Recommended" (the user wants people to pick it, 2026-12-23). The app's features are the same on
-/// every plan; what Enterprise adds is what the team provides (accounts for a whole team, dedicated
-/// support, a setup call, a word list set up for the team), not features the app lacks.
+/// "Recommended" (the user wants people to pick it, 2026-12-23), and bought with Upgrade like
+/// Business. What Enterprise adds is team workspaces (whole team) and what the team provides
+/// (dedicated support, a setup call, a word list set up for the team).
 private struct PlanTable: View {
     let status: BillingStatus?
     let tier: PlanTier
-    let upgrade: () -> Void
+    /// Opens the checkout for a month of the plan.
+    let upgrade: (PlanTier) -> Void
 
     private static let headerHeight: CGFloat = 132
     /// Basic in rupees: nothing.
@@ -1074,9 +1072,9 @@ private struct PlanTable: View {
                             .foregroundStyle(Color.vlAccent)
                             .padding(.vertical, 6)
                     } else {
-                        Button("Upgrade", action: upgrade)
+                        Button("Upgrade") { upgrade(.business) }
                             .buttonStyle(VLSecondaryButtonStyle())
-                            .disabled(!(status?.isBuyable ?? false))
+                            .disabled(!(status?.isBuyable(.business) ?? false))
                     }
                 case .enterprise:
                     if tier == .enterprise {
@@ -1085,7 +1083,10 @@ private struct PlanTable: View {
                             .foregroundStyle(Color.vlAccent)
                             .padding(.vertical, 6)
                     } else {
-                        Button("Talk to us") { plan.contactSales() }.buttonStyle(VLAccentButtonStyle())
+                        // Bought like Business (the user's call, 2026-12-23: "upgrade hi daalo").
+                        Button("Upgrade") { upgrade(.enterprise) }
+                            .buttonStyle(VLAccentButtonStyle())
+                            .disabled(!(status?.isBuyable(.enterprise) ?? false))
                     }
                 }
             }
@@ -1114,20 +1115,22 @@ private struct PlanTable: View {
     }
 }
 
-/// Paying for a month of Business: the invoice details (email and state, and a GSTIN and address
-/// for a business), then the PhonePe checkout in the browser while this sheet waits for the
-/// payment to land.
+/// Paying for a month of Business or Enterprise: the invoice details (email and state, and a GSTIN
+/// and address for a business), then the PhonePe checkout in the browser while this sheet waits for
+/// the payment to land.
 private struct CheckoutSheet: View {
     @ObservedObject var billing: BillingStore
+    let plan: PlanTier
     let price: BillingPrice?
     let isRenewal: Bool
     let close: () -> Void
     @State private var customer: BillingCustomer
     @State private var invoiceMessage: String?
 
-    init(billing: BillingStore, price: BillingPrice?, isRenewal: Bool, fallbackName: String,
+    init(billing: BillingStore, plan: PlanTier, price: BillingPrice?, isRenewal: Bool, fallbackName: String,
          close: @escaping () -> Void) {
         self.billing = billing
+        self.plan = plan
         self.price = price
         self.isRenewal = isRenewal
         self.close = close
@@ -1136,7 +1139,7 @@ private struct CheckoutSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(isRenewal ? "Add a month of Business" : "Upgrade to Business")
+            Text(isRenewal ? "Add a month of \(plan.name)" : "Upgrade to \(plan.name)")
                 .vlHeading(24)
                 .foregroundStyle(Color.vlTextPrimary)
             switch billing.checkout {
@@ -1165,7 +1168,7 @@ private struct CheckoutSheet: View {
             if let price {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("1 month of Business").font(.vl(13.5, .medium)).foregroundStyle(Color.vlTextPrimary)
+                        Text("1 month of \(plan.name)").font(.vl(13.5, .medium)).foregroundStyle(Color.vlTextPrimary)
                         // Outside India the price reads in dollars; the payment is always rupees.
                         Text(BillingRegion.isIndia
                              ? "\(BillingFormat.rupees(price.basePaise)) + \(BillingFormat.rupees(price.gstPaise)) GST"
@@ -1214,7 +1217,7 @@ private struct CheckoutSheet: View {
                     .buttonStyle(VLSecondaryButtonStyle())
                 Button(payTitle) {
                     BillingDetails.save(customer)
-                    Task { await billing.startCheckout(customer) }
+                    Task { await billing.startCheckout(customer, plan: plan) }
                 }
                 .buttonStyle(VLAccentButtonStyle())
                 .disabled(customer.problem != nil || price == nil || billing.checkout == .starting)
@@ -1273,7 +1276,7 @@ private struct CheckoutSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill").font(.vl(20)).foregroundStyle(Color.vlAccent)
-                Text("You're on Business").font(.vl(15, .bold)).foregroundStyle(Color.vlTextPrimary)
+                Text("You're on \(plan.name)").font(.vl(15, .bold)).foregroundStyle(Color.vlTextPrimary)
             }
             Text(until.map { "Until \(BillingFormat.day($0)). The GST invoice comes by email." }
                  ?? "The GST invoice comes by email.")
@@ -1333,7 +1336,10 @@ private struct InvoiceButton: View {
 /// The open workspace (sidebar switcher): its name, its people and invitations for a team, and
 /// leaving or deleting it. Invitations to other people's teams wait at the top.
 private struct WorkspaceSettingsPage: View {
+    /// Shows the Billing page (teams come with Enterprise).
+    let openBilling: () -> Void
     @ObservedObject private var workspaces = WorkspaceStore.shared
+    @ObservedObject private var billing = BillingStore.shared
     @State private var name = ""
     @State private var invitePhone = "+91 "
     @State private var inviteName = ""
@@ -1394,7 +1400,14 @@ private struct WorkspaceSettingsPage: View {
                         }
                     }
 
-                    if current.isAdmin {
+                    if current.isAdmin && !isEnterprise {
+                        // A team made before Enterprise was needed: it stays, new invitations wait.
+                        SettingsGroup(title: "Invite") {
+                            SettingsRow(icon: "person.badge.plus", title: "Invite your team", subtitle: "With Enterprise") {
+                                Button("Upgrade", action: openBilling).buttonStyle(VLAccentButtonStyle())
+                            }
+                        }
+                    } else if current.isAdmin {
                         SettingsGroup(title: "Invite") {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack(spacing: 8) {
@@ -1427,9 +1440,15 @@ private struct WorkspaceSettingsPage: View {
                     }
                 } else {
                     SettingsGroup(title: "Team") {
-                        SettingsRow(icon: "person.2", title: "Work with your team", subtitle: "Make a team workspace") {
-                            Button("New team workspace") { creatingTeam = true }
-                                .buttonStyle(VLSecondaryButtonStyle())
+                        if isEnterprise {
+                            SettingsRow(icon: "person.2", title: "Work with your team", subtitle: "Make a team workspace") {
+                                Button("New team workspace") { creatingTeam = true }
+                                    .buttonStyle(VLSecondaryButtonStyle())
+                            }
+                        } else {
+                            SettingsRow(icon: "person.2", title: "Work with your team", subtitle: "With Enterprise") {
+                                Button("Upgrade", action: openBilling).buttonStyle(VLAccentButtonStyle())
+                            }
                         }
                     }
                 }
@@ -1462,6 +1481,7 @@ private struct WorkspaceSettingsPage: View {
         .task(id: workspaces.current?.id) {
             name = workspaces.current?.name ?? ""
             message = nil
+            if billing.status == nil { await billing.refresh() }
             if workspaces.current?.isTeam == true { await workspaces.loadMembers() }
         }
         .sheet(isPresented: $creatingTeam) {
@@ -1485,6 +1505,8 @@ private struct WorkspaceSettingsPage: View {
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var inviteDigits: String { invitePhone.filter(\.isNumber) }
+    /// Teams come with Enterprise: making one and inviting people.
+    private var isEnterprise: Bool { billing.tier == .enterprise }
 
     private func roleTitle(_ role: String) -> String { role == "admin" ? "Admin" : "Member" }
 

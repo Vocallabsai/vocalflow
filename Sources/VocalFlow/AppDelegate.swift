@@ -71,7 +71,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated {
                     self?.mainWindowController?.showSettings(.billing)
                     if !NSApp.isActive {
-                        Self.notifyPayment(paid: note.userInfo?["paid"] as? Bool ?? false)
+                        Self.notifyPayment(paid: note.userInfo?["paid"] as? Bool ?? false,
+                                           plan: BillingStore.shared.tier)
                     }
                 }
             }
@@ -164,9 +165,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private static func notifyPayment(paid: Bool) {
+    /// `plan`: the plan in force once the payment was checked (the store refreshes before it posts).
+    private static func notifyPayment(paid: Bool, plan: PlanTier) {
         let content = UNMutableNotificationContent()
-        content.title = paid ? "You're on AgentPanda Business" : "The payment didn't go through"
+        content.title = paid ? "You're on AgentPanda \(plan == .basic ? "Business" : plan.name)"
+                             : "The payment didn't go through"
         content.body = paid ? "Your GST invoice comes by email." : "Open AgentPanda to try again."
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "billing-\(UUID().uuidString)", content: content, trigger: nil))

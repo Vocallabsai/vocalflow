@@ -95,16 +95,21 @@ struct CreateWorkspaceSheet: View {
     @ObservedObject var workspaces: WorkspaceStore
     var startAsTeam = false
     let close: () -> Void
+    @ObservedObject private var billing = BillingStore.shared
     @State private var name = ""
-    @State private var kind = "team"
+    @State private var kind = "personal"
     @State private var busy = false
     @State private var error: String?
+
+    /// Teams come with Enterprise (the server refuses them on other plans too).
+    private var canMakeTeam: Bool { billing.tier == .enterprise }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("New workspace").vlHeading(24).foregroundStyle(Color.vlTextPrimary)
             HStack(spacing: 10) {
-                kindCard("team", icon: "person.2", title: "Team", line: "Invite people")
+                kindCard("team", icon: "person.2", title: "Team",
+                         line: canMakeTeam ? "Invite people" : "With Enterprise", enabled: canMakeTeam)
                 kindCard("personal", icon: "person", title: "Personal", line: "Just you")
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -131,7 +136,8 @@ struct CreateWorkspaceSheet: View {
         .padding(28)
         .frame(width: 440)
         .background(Color.vlWindowBg)
-        .onAppear { kind = startAsTeam ? "team" : kind }
+        .onAppear { kind = canMakeTeam && (startAsTeam || kind == "team") ? "team" : "personal" }
+        .onChange(of: canMakeTeam) { can in if !can { kind = "personal" } }
     }
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -147,7 +153,8 @@ struct CreateWorkspaceSheet: View {
         }
     }
 
-    private func kindCard(_ value: String, icon: String, title: String, line: String) -> some View {
+    private func kindCard(_ value: String, icon: String, title: String, line: String,
+                          enabled: Bool = true) -> some View {
         let selected = kind == value
         return Button {
             kind = value
@@ -163,8 +170,10 @@ struct CreateWorkspaceSheet: View {
             .overlay(RoundedRectangle(cornerRadius: 12)
                 .stroke(selected ? Color.vlAccent.opacity(0.8) : Color.vlCardBorder, lineWidth: selected ? 1.5 : 1))
             .contentShape(Rectangle())
+            .opacity(enabled ? 1 : 0.5)
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 }
 
