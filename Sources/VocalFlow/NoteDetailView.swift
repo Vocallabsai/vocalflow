@@ -124,7 +124,7 @@ struct NoteDetailView: View {
                 switch tab {
                 case .myNotes:
                     editor(text: binding(\.userNotes, default: ""),
-                           placeholder: "Write notes. Panda adds the rest from the meeting when it ends.")
+                           placeholder: "Write notes. AgentPanda adds the rest from the meeting when it ends.")
                 case .enhanced:
                     enhancedContent
                 case .transcript:
@@ -239,7 +239,7 @@ struct NoteDetailView: View {
                 Image(systemName: "sparkles").font(.vl(26)).foregroundStyle(Color.vlAccentHover)
                 Text(appState.isLLMConfigured
                      ? "Enhanced notes appear here after the meeting. You can also generate them any time."
-                     : "Sign in to Panda to generate notes.")
+                     : "Sign in to AgentPanda to generate notes.")
                     .font(.vl(13))
                     .foregroundStyle(Color.vlTextSecondary)
                     .multilineTextAlignment(.center)
@@ -391,7 +391,7 @@ struct NoteDetailView: View {
     private func ask(_ question: String) async {
         askedQuestion = question
         guard appState.isLLMConfigured else {
-            askAnswer = "Sign in to Panda to ask about this meeting."
+            askAnswer = "Sign in to AgentPanda to ask about this meeting."
             return
         }
         asking = true

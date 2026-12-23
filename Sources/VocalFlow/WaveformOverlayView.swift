@@ -13,7 +13,7 @@ struct WaveformOverlayView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            PandaMark(size: 24, animated: true)
+            AgentPandaMark(size: 24)
             HStack(spacing: 5) {
                 bar(animated: bar1)
                 bar(animated: bar2)

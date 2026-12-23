@@ -80,7 +80,7 @@ final class MeetingRecorder: ObservableObject {
     func start(noteID: UUID) async {
         guard state == .idle else { return }
         guard ZibiBackend.shared.isSignedIn else {
-            lastError = "Sign in to Panda to record meetings."
+            lastError = "Sign in to AgentPanda to record meetings."
             return
         }
         guard var note = store.note(id: noteID) else { return }
@@ -259,7 +259,7 @@ final class MeetingRecorder: ObservableObject {
     /// previous enhanced notes; renames the note if it still has the default title.
     func enhance(noteID: UUID) async {
         guard appState.isLLMConfigured else {
-            lastError = "Sign in to Panda to generate notes."
+            lastError = "Sign in to AgentPanda to generate notes."
             return
         }
         guard !enhancingNoteIDs.contains(noteID), let note = store.note(id: noteID) else { return }

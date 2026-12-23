@@ -168,7 +168,7 @@ struct OnboardingFlow: View {
     /// The user just granted a permission in System Settings: come back to the front.
     private func bringWindowForward() {
         if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
-        NSApp.windows.first { $0.title == "Panda" && $0.isVisible }?.makeKeyAndOrderFront(nil)
+        NSApp.windows.first { $0.title == "AgentPanda" && $0.isVisible }?.makeKeyAndOrderFront(nil)
     }
 }
 
@@ -198,15 +198,15 @@ private struct SignInStep: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
-                PandaMark(size: 28, animated: true)
-                Text("Panda")
+                AgentPandaMark(size: 28)
+                Text("AgentPanda")
                     .font(NotypeFont.serif(25))
                     .tracking(-0.5)
                     .foregroundStyle(NotypePaper.ink)
             }
             .padding(.bottom, 40)
             SignInView(account: account, showsMascot: false)
-            Text("By continuing you agree to Panda's [Terms](https://www.vocallabs.ai/terms-and-conditions) and [Privacy policy](https://www.vocallabs.ai/privacy-policy).")
+            Text("By continuing you agree to AgentPanda's [Terms](https://www.vocallabs.ai/terms-and-conditions) and [Privacy policy](https://www.vocallabs.ai/privacy-policy).")
                 .font(NotypeFont.sans(12.5))
                 .foregroundStyle(NotypePaper.muted)
                 .tint(NotypePaper.accentInk)
@@ -299,8 +299,8 @@ private struct MicrophoneStep: View {
                 PandaMark(size: 92, animated: true)
             }
             .padding(.bottom, 6)
-            StepTitle(title: setup.micGranted ? "Panda can hear you." : "Turn on your microphone.",
-                      subtitle: "Panda only listens while you hold \(hotkey). Your audio is never stored.")
+            StepTitle(title: setup.micGranted ? "AgentPanda can hear you." : "Turn on your microphone.",
+                      subtitle: "AgentPanda only listens while you hold \(hotkey). Your audio is never stored.")
             PillButton(title: setup.micGranted ? "Continue" : "Allow microphone") {
                 setup.micGranted ? next() : setup.requestMic()
             }
@@ -325,7 +325,7 @@ private struct AccessibilityStep: View {
                 Rectangle().fill(Color.vlControlBorder).frame(height: 1)
                 HStack(spacing: 12) {
                     PandaAppIcon(size: 44)
-                    Text("Panda").font(.vl(15)).foregroundStyle(Color.vlTextPrimary)
+                    Text("AgentPanda").font(.vl(15)).foregroundStyle(Color.vlTextPrimary)
                     Spacer()
                     FakeSwitch(on: setup.axGranted)
                 }
@@ -335,8 +335,8 @@ private struct AccessibilityStep: View {
             .frame(width: 360)
             .padding(.bottom, 6)
 
-            StepTitle(title: setup.axGranted ? "Panda can type for you." : "Let Panda type for you.",
-                      subtitle: "Switch on Panda in System Settings → Privacy & Security → Accessibility, so it can type wherever your cursor is.")
+            StepTitle(title: setup.axGranted ? "AgentPanda can type for you." : "Let AgentPanda type for you.",
+                      subtitle: "Switch on AgentPanda in System Settings → Privacy & Security → Accessibility, so it can type wherever your cursor is.")
             PillButton(title: setup.axGranted ? "Continue" : "Open System Settings") {
                 setup.axGranted ? next() : setup.requestAccessibility()
             }
@@ -347,7 +347,7 @@ private struct AccessibilityStep: View {
             .font(.vl(13))
             .foregroundStyle(Color.vlAccent)
             if showHelp {
-                Text("In that list, select Panda and remove it with −, then add it again with +. A new version of the app sometimes needs this.")
+                Text("In that list, select AgentPanda and remove it with −, then add it again with +. A new version of the app sometimes needs this.")
                     .font(.vl(12))
                     .foregroundStyle(Color.vlTextSecondary)
                     .multilineTextAlignment(.center)
@@ -378,7 +378,7 @@ private struct PracticeStep: View {
         VStack(spacing: 22) {
             StepTitle(title: succeeded ? "Nice, that was all you." : "Try it now.",
                       subtitle: axGranted
-                        ? "Click the box, hold \(hotkey) and say something. Let go and Panda types it."
+                        ? "Click the box, hold \(hotkey) and say something. Let go and AgentPanda types it."
                         : "Turn on Accessibility first (go back one step), then hold \(hotkey) and speak.")
 
             VStack(spacing: 0) {
@@ -436,7 +436,7 @@ private struct PracticeStep: View {
     }
 }
 
-/// Real names in Google Meet need the Panda extension in Chrome, so a new user is offered it here,
+/// Real names in Google Meet need the AgentPanda extension in Chrome, so a new user is offered it here,
 /// one click from the Web Store (the user's request, 2026-12-22). Skipped when the extension is
 /// already talking to Panda; once it connects, the step moves on by itself.
 private struct MeetNamesStep: View {
@@ -446,18 +446,14 @@ private struct MeetNamesStep: View {
     var body: some View {
         StepCard {
             HStack(spacing: 22) {
-                ZStack {
-                    Circle().fill(Color.vlControlBg).frame(width: 92, height: 92)
-                    Image(systemName: "puzzlepiece.extension.fill")
-                        .font(.vl(36))
-                        .foregroundStyle(bridge.isConnected ? Color.vlAccent : Color.vlTextPrimary)
-                }
+                // The extension's own logo, blinking, linked by dots to Panda.
+                AgentPandaMark(size: 92)
                 SignalDots(active: bridge.isConnected)
                 PandaMark(size: 92, animated: true)
             }
             .padding(.bottom, 6)
             StepTitle(title: bridge.isConnected ? "Names are on." : "Real names in Google Meet.",
-                      subtitle: bridge.isConnected ? "Join a Meet call in Chrome." : "Add Panda to Chrome. One click.")
+                      subtitle: bridge.isConnected ? "Join a Meet call in Chrome." : "Add AgentPanda to Chrome. One click.")
             PillButton(title: bridge.isConnected ? "Continue" : "Add to Chrome") {
                 bridge.isConnected ? next() : MeetExtensionBridge.openWebStore()
             }
@@ -483,10 +479,10 @@ private struct ReadyStep: View {
     var body: some View {
         VStack(spacing: 22) {
             StepTitle(title: "You're all set.",
-                      subtitle: "Hold \(hotkey) in any app and speak. Your notes, meetings and settings are waiting in Panda.")
+                      subtitle: "Hold \(hotkey) in any app and speak. Your notes, meetings and settings are waiting in AgentPanda.")
             PandaMark(size: 150, animated: true)
                 .padding(.vertical, 10)
-            PillButton(title: "Open Panda", action: finish)
+            PillButton(title: "Open AgentPanda", action: finish)
                 .keyboardShortcut(.defaultAction)
             Button("Practice again", action: again)
                 .buttonStyle(.plain)

@@ -111,9 +111,9 @@ private struct MainSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 9) {
-                PandaMark(size: 28)
+                AgentPandaMark(size: 28)
                 // The logo in notype's serif, as on the landing page.
-                Text("Panda").font(NotypeFont.serif(24)).tracking(-0.48).foregroundStyle(Color.vlTextPrimary)
+                Text("AgentPanda").font(NotypeFont.serif(24)).tracking(-0.48).foregroundStyle(Color.vlTextPrimary)
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 18)
@@ -199,7 +199,7 @@ private struct MainSidebar: View {
         .padding(.horizontal, 10)
         .padding(.top, 46)
         .padding(.bottom, 14)
-        .frame(width: 220)
+        .frame(width: 232)
         .frame(maxHeight: .infinity)
         .background(Color.vlSidebarBg)
         .overlay(alignment: .trailing) {
@@ -243,8 +243,8 @@ struct SidebarProfileCard: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 6) {
                 Button(action: openProfile) {
-                    HStack(spacing: 8) {
-                        PandaMark(size: 30)
+                    HStack(spacing: 7) {
+                        AgentPandaMark(size: 28, animated: false)
                         // Courier Prime is wide: shrink a long name a little before cutting it.
                         Text(name).font(.vl(12.5, .semibold)).foregroundStyle(Color.vlTextPrimary)
                             .lineLimit(1).minimumScaleFactor(0.7).truncationMode(.tail)
@@ -280,7 +280,7 @@ private struct SidebarHelpMenu: View {
 
     var body: some View {
         Menu {
-            Button("How Panda works") { open("https://www.vocallabs.ai/vocalflow") }
+            Button("How AgentPanda works") { open("https://www.vocallabs.ai/vocalflow") }
             Button("Email support") { open("mailto:support@vocallabs.ai") }
             Button("Contact us") { open("https://www.vocallabs.ai/contact") }
             Divider()
@@ -466,7 +466,7 @@ private struct NotesListPage: View {
                 if folder == nil && appState.showUpcomingMeetings {
                     ComingUpCard(calendar: calendar, store: store, recorder: recorder, router: router,
                                  startEventNotes: startEventNotes, accessory: AnyView(actions))
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 4)
                 } else {
                     HStack(alignment: .center, spacing: 8) {
                         if let folder {
@@ -502,7 +502,7 @@ private struct NotesListPage: View {
                                 )
                             }
                         }
-                        .padding(.bottom, 14)
+                        .padding(.bottom, 6)
                     }
                     if paged.count > 1 {
                         pager(proxy)
@@ -550,7 +550,7 @@ private struct NotesListPage: View {
             Text(folder == nil ? "No notes yet" : "This folder is empty")
                 .font(.vl(16, .semibold))
                 .foregroundStyle(Color.vlTextPrimary)
-            Text("Click “Start meeting” when your call begins. Panda transcribes you and everyone else, then writes the notes.")
+            Text("Click “Start meeting” when your call begins. AgentPanda transcribes you and everyone else, then writes the notes.")
                 .font(.vl(13))
                 .foregroundStyle(Color.vlTextSecondary)
                 .multilineTextAlignment(.center)

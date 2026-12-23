@@ -162,7 +162,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             defer: false
         )
         window.contentView = NSHostingView(rootView: root)
-        window.title = "Panda"
+        window.title = "AgentPanda"
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.titlebarAppearsTransparent = true
@@ -195,26 +195,26 @@ enum MainMenuBuilder {
         let main = NSMenu()
 
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About Panda",
+        appMenu.addItem(withTitle: "About AgentPanda",
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(item("Settings…", openSettings, ",", target))
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide Panda", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Hide AgentPanda", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Hide Others",
                                          action: #selector(NSApplication.hideOtherApplications(_:)),
                                          keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Panda", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        main.addItem(submenu(appMenu, title: "Panda"))
+        appMenu.addItem(withTitle: "Quit AgentPanda", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(submenu(appMenu, title: "AgentPanda"))
 
         let fileMenu = NSMenu(title: "File")
         fileMenu.addItem(item("New Note", newNote, "n", target))
         let meeting = item("Start / Stop Meeting", toggleMeeting, "r", target)
         meeting.keyEquivalentModifierMask = [.command, .shift]
         fileMenu.addItem(meeting)
-        fileMenu.addItem(item("Open Panda", openMainWindow, "0", target))
+        fileMenu.addItem(item("Open AgentPanda", openMainWindow, "0", target))
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         main.addItem(submenu(fileMenu, title: "File"))

@@ -74,7 +74,7 @@ struct LandingView: View {
 // then they asked for notype's fonts exactly (`NotypeFont`). So this follows notype's sections,
 // layout, type and motion, with Panda's words and demos:
 // - A green bar on top, then a sticky nav with hover menus.
-// - A poster hero: "MEET / PANDA" drawn in with construction lines and a live voice ring, "You talk.
+// - A poster hero: "MEET / AGENTPANDA" drawn in with construction lines and a live voice ring, "You talk.
 //   Panda writes.", stickers and hand-drawn arrows, and app tiles that fly out of a big keycap of
 //   the user's hotkey.
 // - A darker band: "Every app. One key." with a live dictation demo in a Mac window and ribbons.
@@ -287,8 +287,8 @@ private struct LandingNav: View {
         HStack(spacing: 20) {
             Button { onJump(.top) } label: {
                 HStack(spacing: 9) {
-                    PandaMark(size: 28)
-                    Text("Panda")
+                    AgentPandaMark(size: 28)
+                    Text("AgentPanda")
                         .font(NotypeFont.serif(25))
                         .tracking(-0.5)
                         .foregroundStyle(NotypePaper.ink)
@@ -457,8 +457,10 @@ private struct HeroPoster: View {
     @State private var tilesOut = false
 
     var body: some View {
-        let wordSize = min(196, max(76, page.width * 0.15))
-        let tagSize = min(56, max(26, page.width * 0.044))
+        // "AGENTPANDA" is about 7.3 em wide with its ring: at 116 it leaves notype's 980 pt poster
+        // some room on both sides, and the stickers sit out in the page's wider column.
+        let wordSize = min(116, max(60, page.width * 0.068))
+        let tagSize = min(50, max(26, page.width * 0.04))
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 Text("MEET")
@@ -467,7 +469,7 @@ private struct HeroPoster: View {
                     .fadeUp(shown, 0.05)
                 HeroWordmark(size: wordSize, shown: shown)
                     .padding(.top, 12)
-                notypeHeadline(tagSize, [("You talk. ", false), ("Panda writes.", true)], letters: -0.02, words: 0)
+                notypeHeadline(tagSize, [("You talk. ", false), ("AgentPanda writes.", true)], letters: -0.02, words: 0)
                     .foregroundStyle(NotypePaper.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -488,7 +490,9 @@ private struct HeroPoster: View {
             }
             .frame(width: min(980, page.content))
             .overlay {
-                if !page.narrow { PosterDecor(shown: shown) }
+                if !page.narrow {
+                    PosterDecor(shown: shown).frame(width: max(min(980, page.content), page.content))
+                }
             }
             KeyStage(width: min(1100, page.width), height: min(440, max(300, page.viewport * 0.44)),
                      hotkey: hotkey, live: tilesOut)
@@ -516,13 +520,14 @@ private struct HeroPoster: View {
     }
 }
 
-/// "PANDA" as notype draws its name, in EB Garamond: each letter rises and turns into place after
+/// "AGENTPANDA" as notype draws its name, in EB Garamond: each letter rises and turns into place after
 /// the last, inside construction lines that draw themselves, and a green ring with a live waveform
 /// lands as the full stop (notype's "O"; Panda's name has none).
 private struct HeroWordmark: View {
     let size: CGFloat
     let shown: Bool
-    private static let letters = ["P", "A", "N", "D", "A"]
+    /// "AGENT" in the page's ink, "PANDA" in green.
+    private static let letters = Array("AGENTPANDA").map(String.init)
 
     var body: some View {
         // EB Garamond's line is 1.305 em tall with the baseline 1.007 em down. notype sets the name
@@ -531,7 +536,7 @@ private struct HeroWordmark: View {
             ForEach(Array(Self.letters.enumerated()), id: \.offset) { i, letter in
                 Text(letter)
                     .font(NotypeFont.serif(size))
-                    .foregroundStyle(Color.vlAccent)
+                    .foregroundStyle(i < 5 ? NotypePaper.ink : Color.vlAccent)
                     .fixedSize()
                     .opacity(shown ? 1 : 0)
                     .offset(y: shown ? 0 : 30)
@@ -583,7 +588,7 @@ private struct VoiceRing: View {
 }
 
 /// The poster's extras around the name: two framed stickers, two hand-drawn arrows and a paper plane
-/// (notype's positions, in a 980 pt poster).
+/// (notype's positions, spread over the page's column so the long name stays clear).
 private struct PosterDecor: View {
     let shown: Bool
 
@@ -592,7 +597,7 @@ private struct PosterDecor: View {
             let w = geo.size.width
             ZStack(alignment: .topLeading) {
                 Sticker(shown: shown, delay: 0.8, flipped: false) {
-                    PandaMark(size: 50)
+                    AgentPandaMark(size: 54)
                 }
                 .position(x: w * 0.02 + 42, y: 215 + 42)
                 Sticker(shown: shown, delay: 0.95, flipped: true) {
@@ -607,7 +612,7 @@ private struct PosterDecor: View {
                     .position(x: w * 0.91 - 35, y: 135 + 25)
                 PaperPlane()
                     .frame(width: 34, height: 34)
-                    .position(x: w * 0.16 + 17, y: 86 + 17)
+                    .position(x: w * 0.05 + 17, y: 96 + 17)
                     .opacity(shown ? 1 : 0)
                     .animation(.landing(1).delay(0.8), value: shown)
             }
@@ -765,7 +770,7 @@ private struct VoiceSection: View {
     private static let lines = [
         "Deck 3 baje tak ready ho jayega. Arjun numbers bhej raha hai, call se pehle share kar dunga.",
         "Pushed the fix for the login bug. Can someone review the PR before stand-up?",
-        "Running five minutes late, start without me. Panda is taking the notes.",
+        "Running five minutes late, start without me. AgentPanda is taking the notes.",
     ]
 
     private static let ribbons: [(icon: String, text: String, tone: Ribbon.Tone)] = [
@@ -788,7 +793,7 @@ private struct VoiceSection: View {
         VStack(spacing: 0) {
             SectionHead(kicker: "Works in every text field",
                         title: [("Every app. ", false), ("One key.", true)],
-                        lede: "If it has a cursor, Panda types there.",
+                        lede: "If it has a cursor, AgentPanda types there.",
                         page: page)
             Group {
                 if page.narrow { stacked } else { campaign }
@@ -1075,7 +1080,7 @@ private struct HowSection: View {
     var body: some View {
         let dialWidth = page.narrow ? min(560, page.content) : (page.content - 40) / 2.15
         VStack(spacing: 0) {
-            SectionHead(kicker: "How Panda works", title: [("Four parts. ", false), ("One keypress.", true)], page: page)
+            SectionHead(kicker: "How AgentPanda works", title: [("Four parts. ", false), ("One keypress.", true)], page: page)
             Group {
                 if page.narrow {
                     VStack(spacing: 40) { dial(dialWidth); result }
@@ -1110,7 +1115,7 @@ private struct HowSection: View {
 
     private var steps: [Text] {
         [Text("Hold ") + Text(hotkey.displayName).font(NotypeFont.sans(15, bold: true)) + Text(" in any app."),
-         Text("Talk. Panda writes it down."),
+         Text("Talk. AgentPanda writes it down."),
          Text("AI fixes the words."),
          Text("It lands at your cursor.")]
     }
@@ -1214,7 +1219,7 @@ private struct Dial: View {
                     .rotationEffect(.degrees(-90))
                     .frame(width: 300 * s, height: 300 * s)
                     .animation(.landing(2), value: on)
-                PandaAppIcon(size: h * 0.26 / 0.805)
+                PandaAppIcon(size: h * 0.26 / 0.805, animated: true)
                     .scaleEffect(on ? 1.1 : 0.8)
                     .shadow(color: .black.opacity(on ? 0.5 : 0), radius: 30, y: 24)
                     .animation(.landing(1.1).delay(on ? 0.5 : 0), value: on)
@@ -1352,7 +1357,7 @@ private struct NotesSection: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 10)
                 .padding(.bottom, 18)
-            Text("Panda writes").kicker(11.5, spacing: 0.12).foregroundStyle(NotypePaper.accentInk)
+            Text("AgentPanda writes").kicker(11.5, spacing: 0.12).foregroundStyle(NotypePaper.accentInk)
             Text(output)
                 .font(NotypeFont.sans(19))
                 .tracking(-19 * 0.015)
@@ -1641,14 +1646,14 @@ private struct FAQSection: View {
     @State private var open: Set<Int> = []
 
     private static let items: [(String, String)] = [
-        ("Does Panda keep a recording of my meetings?",
+        ("Does AgentPanda keep a recording of my meetings?",
          "No. Only the transcript and notes are kept."),
         ("Do I have to add a bot to my calls?",
-         "No. Panda listens on your Mac."),
+         "No. AgentPanda listens on your Mac."),
         ("Which languages does it understand?",
          "Hinglish, Hindi, English and eight more."),
-        ("How does Panda know who's speaking?",
-         "In Google Meet, the free Panda Chrome extension tells it."),
+        ("How does AgentPanda know who's speaking?",
+         "In Google Meet, the free AgentPanda Chrome extension tells it."),
         ("Is there a limit?",
          "12 hours of transcription a day, reset at midnight India time."),
     ]
@@ -1740,7 +1745,7 @@ private struct ClosingBanner: View {
         VStack(spacing: 0) {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
                 let p = notypeSwing(timeline.date.timeIntervalSinceReferenceDate, period: 10)
-                PandaAppIcon(size: 108)
+                PandaAppIcon(size: 108, animated: true)
                     .rotationEffect(.degrees(-4 + 7 * p))
                     .offset(y: -6 * p)
             }
@@ -1750,7 +1755,7 @@ private struct ClosingBanner: View {
                 .foregroundStyle(Color.vlOnAccent)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            NotypeButton(title: "Open Panda. It's free.", kind: .onAccent, action: onStart)
+            NotypeButton(title: "Open AgentPanda. It's free.", kind: .onAccent, action: onStart)
                 .padding(.top, 30)
         }
         .padding(.vertical, 80)
@@ -1795,15 +1800,15 @@ private struct LandingFooter: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Button { onJump(.top) } label: {
                         HStack(spacing: 9) {
-                            PandaMark(size: 28, animated: true)
-                            Text("Panda")
+                            AgentPandaMark(size: 28)
+                            Text("AgentPanda")
                                 .font(NotypeFont.serif(25))
                                 .tracking(-0.5)
                                 .foregroundStyle(NotypePaper.ink)
                         }
                     }
                     .buttonStyle(.plain)
-                    Text("You talk. Panda writes.")
+                    Text("You talk. AgentPanda writes.")
                         .font(NotypeFont.sans(14.5))
                         .foregroundStyle(NotypePaper.muted)
                         .lineSpacing(NotypeFont.lineGap(14.5))
@@ -1827,7 +1832,7 @@ private struct LandingFooter: View {
                 }
             }
             HStack {
-                Text("© \(String(Calendar.current.component(.year, from: Date()))) VocalLabs. Panda for Mac.")
+                Text("© \(String(Calendar.current.component(.year, from: Date()))) VocalLabs. AgentPanda for Mac.")
                 Spacer()
                 Text("Made in India.")
             }
@@ -1839,7 +1844,7 @@ private struct LandingFooter: View {
             // notype sets the word on a 0.78 em line, so with EB Garamond (1.305 em tall, baseline
             // 1.007 em down) the baseline sits 0.745 em into its box, and the page ends 40 pt below
             // the box, cutting off the "p"'s tail. Same here, so nothing empty is left below it.
-            Text("panda")
+            Text("agentpanda")
                 .font(NotypeFont.serif(giant, medium: false))
                 .tracking(-giant * 0.04)
                 .foregroundStyle(NotypePaper.giant)

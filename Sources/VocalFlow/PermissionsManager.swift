@@ -8,7 +8,7 @@ class PermissionsManager {
             guard micGranted else {
                 self?.showAlert(
                     title: "Microphone Access Required",
-                    message: "Panda needs microphone access to record your speech.\n\nGo to System Settings → Privacy & Security → Microphone and enable Panda.",
+                    message: "AgentPanda needs microphone access to record your speech.\n\nGo to System Settings → Privacy & Security → Microphone and enable AgentPanda.",
                     actionTitle: "Open System Settings",
                     action: {
                         NSWorkspace.shared.open(SystemPrefsURL.microphone)
@@ -19,7 +19,7 @@ class PermissionsManager {
 
             guard let self else { return }
             let trusted = AXIsProcessTrusted()
-            NSLog("Panda: Accessibility trusted at launch: \(trusted)")
+            NSLog("AgentPanda: Accessibility trusted at launch: \(trusted)")
             guard !trusted else {
                 completion()
                 return
@@ -34,11 +34,11 @@ class PermissionsManager {
             self.showAlert(
                 title: "Turn on Accessibility for dictation",
                 message: """
-                Panda needs Accessibility access to notice your dictation hotkey and type the text for you. Meeting notes work without it.
+                AgentPanda needs Accessibility access to notice your dictation hotkey and type the text for you. Meeting notes work without it.
 
-                Click “Open System Settings”, then switch on Panda in the list. This reminder closes by itself once it's on.
+                Click “Open System Settings”, then switch on AgentPanda in the list. This reminder closes by itself once it's on.
 
-                If Panda is listed but already on and dictation still doesn't work, remove it (select it, press −) and add this copy again:
+                If AgentPanda is listed but already on and dictation still doesn't work, remove it (select it, press −) and add this copy again:
                 \(Bundle.main.bundlePath)
                 """,
                 actionTitle: "Open System Settings",

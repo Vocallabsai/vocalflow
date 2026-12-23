@@ -159,7 +159,7 @@ struct ComingUpDays: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     private static func format(_ date: Date, _ pattern: String) -> String {
@@ -306,7 +306,7 @@ struct NoteRow: View {
                 .foregroundStyle(Color.vlTextSecondary)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 9)
+        .padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(hovering ? Color.vlControlBg.opacity(0.6) : .clear))
         .contentShape(Rectangle())

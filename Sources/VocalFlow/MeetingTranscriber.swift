@@ -163,7 +163,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
             guard let self else { return }
             guard let token = await self.backend.token() else {
                 mtLogger.error("[\(self.label, privacy: .public)] no login token; not connecting")
-                DispatchQueue.main.async { [weak self] in self?.onError?("Sign in to Panda to transcribe meetings.") }
+                DispatchQueue.main.async { [weak self] in self?.onError?("Sign in to AgentPanda to transcribe meetings.") }
                 return
             }
             // The meeting may have ended while the token was fetched.
@@ -351,7 +351,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         NotificationCenter.default.post(name: ZibiBackend.dailyLimitReached, object: nil)
         mtLogger.error("[\(self.label, privacy: .public)] daily limit reached; not reconnecting")
         DispatchQueue.main.async { [weak self] in
-            self?.onError?("Today's Panda transcription time is used up, so this meeting stopped transcribing. It resets at midnight (India time).")
+            self?.onError?("Today's AgentPanda transcription time is used up, so this meeting stopped transcribing. It resets at midnight (India time).")
         }
     }
 
@@ -373,7 +373,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
             isActive = false
             stopKeepAlive()
             DispatchQueue.main.async { [weak self] in
-                self?.onError?("Panda's transcription server rejected the session. Please sign in again.")
+                self?.onError?("AgentPanda's transcription server rejected the session. Please sign in again.")
             }
             return
         }

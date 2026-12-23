@@ -322,7 +322,7 @@ struct AskBar: View {
             .overlay(Capsule().stroke(focused ? Color.vlAccent.opacity(0.6) : Color.vlControlBorder, lineWidth: 1))
 
             if showDictationHint {
-                Text("Hold \(appState.selectedHotkey.displayName) and speak — Panda types your question here.")
+                Text("Hold \(appState.selectedHotkey.displayName) and speak — AgentPanda types your question here.")
                     .font(.vl(11))
                     .foregroundStyle(Color.vlTextSecondary)
                     .padding(.leading, 22)

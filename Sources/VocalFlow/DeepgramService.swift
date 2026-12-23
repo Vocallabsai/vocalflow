@@ -314,15 +314,15 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
     }
 
     private static func connectionMessage(status: Int?, opened: Bool, error: Error?, dailyLimit: Bool = false) -> String {
-        if dailyLimit { return "Dictation: today's Panda limit is used up. It resets at midnight (India time)." }
-        if opened { return "Dictation: lost the connection to Panda's server. The words so far were kept." }
+        if dailyLimit { return "Dictation: today's AgentPanda limit is used up. It resets at midnight (India time)." }
+        if opened { return "Dictation: lost the connection to AgentPanda's server. The words so far were kept." }
         switch status {
-        case 429: return "Dictation: too many at once on Panda's server. Try again in a moment."
-        case 401, 403: return "Dictation: Panda's server couldn't check your sign-in. Try again in a moment."
-        case 404: return "Dictation: Panda's server doesn't have speech-to-text yet."
-        case 503: return "Dictation: speech-to-text isn't set up on Panda's server."
-        case .some(let code): return "Dictation: Panda's server answered \(code). Try again."
-        case nil: return "Dictation: couldn't reach Panda's server (\(error?.localizedDescription ?? "no answer"))."
+        case 429: return "Dictation: too many at once on AgentPanda's server. Try again in a moment."
+        case 401, 403: return "Dictation: AgentPanda's server couldn't check your sign-in. Try again in a moment."
+        case 404: return "Dictation: AgentPanda's server doesn't have speech-to-text yet."
+        case 503: return "Dictation: speech-to-text isn't set up on AgentPanda's server."
+        case .some(let code): return "Dictation: AgentPanda's server answered \(code). Try again."
+        case nil: return "Dictation: couldn't reach AgentPanda's server (\(error?.localizedDescription ?? "no answer"))."
         }
     }
 
