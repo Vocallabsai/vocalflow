@@ -160,17 +160,22 @@ final class ZibiNotesSync {
     }
 
     private func upsert(_ note: Note, transcript: [String: Any]?) async throws {
+        // A team workspace's note carries its workspace_id, so teammates see it. Other notes
+        // leave the column out, as before workspaces (an account without the column's permission
+        // still syncs).
+        let team = note.workspaceID.flatMap { WorkspaceDirectory.shared.isTeam($0) ? $0 : nil }
+        let workspaceColumn = team == nil ? "" : ", workspace_id"
         let data = try await gql("""
             mutation UpsertZibiNote($object: karlo_panda_notes_insert_input!) {
               insert_karlo_panda_notes_one(
                 object: $object,
                 on_conflict: {
                   constraint: karlo_panda_notes_pkey,
-                  update_columns: [title, body_md, body_text, transcript, meeting_started_at, meeting_ended_at, duration_seconds, deleted_at, updated_at]
+                  update_columns: [title, body_md, body_text, transcript, meeting_started_at, meeting_ended_at, duration_seconds, deleted_at, updated_at\(workspaceColumn)]
                 }
               ) { id }
             }
-            """, ["object": Self.row(for: note, transcript: transcript, now: Date())])
+            """, ["object": Self.row(for: note, transcript: transcript, now: Date(), teamWorkspace: team)])
         // null: the row exists but isn't this account's (Hasura's check refused it).
         guard (data["insert_karlo_panda_notes_one"] as? [String: Any])?["id"] != nil else {
             throw GraphQLRequestError(message: "The note wasn't saved")
@@ -208,7 +213,8 @@ final class ZibiNotesSync {
     // MARK: - The row (internal for tests)
 
     /// The columns Zibi writes. `user_id`, `created_at` and `source` come from Hasura / defaults.
-    static func row(for note: Note, transcript: [String: Any]? = nil, now: Date) -> [String: Any] {
+    static func row(for note: Note, transcript: [String: Any]? = nil, now: Date,
+                    teamWorkspace: UUID? = nil) -> [String: Any] {
         let markdown = (note.enhancedNotes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let title = note.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let started = note.startedAt ?? note.createdAt
@@ -227,6 +233,7 @@ final class ZibiNotesSync {
         if let ended = note.endedAt, ended >= started {
             row["duration_seconds"] = Int(ended.timeIntervalSince(started).rounded())
         }
+        if let teamWorkspace { row["workspace_id"] = teamWorkspace.uuidString.lowercased() }
         return row
     }
 

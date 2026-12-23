@@ -11,8 +11,12 @@ import Foundation
 final class UsageMeter: ObservableObject {
     static let shared = UsageMeter()
 
-    /// The server's daily cap on streamed time.
+    /// The server's daily cap on streamed time for Basic (the default until the plan is known).
     nonisolated static let dailyLimit: TimeInterval = 12 * 60 * 60
+
+    /// This account's cap, from its plan (Billing.swift): 12 h on Basic, 16 h on Business, nil
+    /// (no cap) on Enterprise. One cap per account, the same in every workspace.
+    @Published var limit: TimeInterval? = UsageMeter.dailyLimit
 
     private enum Key {
         static let seconds = "usage_stream_seconds"          // [India day "yyyy-MM-dd": seconds]
@@ -79,19 +83,21 @@ final class UsageMeter: ObservableObject {
     /// Streamed seconds today (India time), running recordings included, at most the limit.
     func usedToday(now: Date = Date()) -> TimeInterval {
         let today = Self.indiaDay(now)
-        if defaults.string(forKey: Key.usedUp) == today { return Self.dailyLimit }
+        if defaults.string(forKey: Key.usedUp) == today, let limit { return limit }
         let stored = (defaults.dictionary(forKey: Key.seconds) as? [String: Double])?[today] ?? 0
         let live = running.values
             .filter { Self.indiaDay($0.start) == today }
             .reduce(0) { $0 + max(0, now.timeIntervalSince($1.start)) * Double($1.streams) }
-        return min(Self.dailyLimit, stored + live)
+        let used = stored + live
+        return limit.map { min($0, used) } ?? used
     }
 
     /// "1h 20m of 12h today", or "Today's limit used up" (it fits the sidebar card).
     func summary(now: Date = Date()) -> String {
         let used = usedToday(now: now)
-        if used >= Self.dailyLimit { return "Today's limit used up" }
-        return "\(Self.duration(used)) of \(Self.duration(Self.dailyLimit)) today"
+        guard let limit else { return "\(Self.duration(used)) today" }
+        if used >= limit { return "Today's limit used up" }
+        return "\(Self.duration(used)) of \(Self.duration(limit)) today"
     }
 
     /// The day `date` falls on in India ("yyyy-MM-dd"), when the server's caps reset.

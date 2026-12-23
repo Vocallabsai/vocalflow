@@ -13,9 +13,13 @@ final class MainWindowRouter: ObservableObject {
         case settings(AppSettingsPage)
     }
 
-    @Published var route: Route = .home
+    /// Going anywhere closes a teammate's note.
+    @Published var route: Route = .home { didSet { openTeamNoteID = nil } }
     /// When set, the note editor is shown on top of `route`.
-    @Published var openNoteID: UUID?
+    @Published var openNoteID: UUID? { didSet { openTeamNoteID = nil } }
+    /// When set, a teammate's note (read-only) is shown on top of `route`. Set it after `route`
+    /// and `openNoteID`, which clear it.
+    @Published var openTeamNoteID: UUID?
 }
 
 /// Owns the main "notes" window (Home, folders, note editor).

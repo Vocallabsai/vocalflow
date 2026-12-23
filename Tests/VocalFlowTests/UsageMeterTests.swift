@@ -41,6 +41,19 @@ final class UsageMeterTests: XCTestCase {
         XCTAssertEqual(meter.usedToday(now: at("2026-12-16T19:00:00Z")), 0, "a new day in India")
     }
 
+    func testThePlansLimitIsWhatTheMeterCountsAgainst() {
+        let now = at("2026-12-16T10:00:00Z")
+        meter.add(7200, endedAt: now)
+        meter.limit = 16 * 3600 // Business
+        XCTAssertEqual(meter.summary(now: now), "2h of 16h today")
+        meter.limit = nil // Enterprise: no cap
+        XCTAssertEqual(meter.summary(now: now), "2h today")
+        meter.markUsedUp(now: now)
+        XCTAssertEqual(meter.usedToday(now: now), 7200, "with no cap, used up means nothing")
+        meter.limit = UsageMeter.dailyLimit
+        XCTAssertEqual(meter.usedToday(now: now), UsageMeter.dailyLimit)
+    }
+
     func testDurations() {
         XCTAssertEqual(UsageMeter.duration(0), "0m")
         XCTAssertEqual(UsageMeter.duration(45 * 60 + 59), "45m")

@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import UserNotifications
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
@@ -61,6 +62,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.publisher(for: ZibiBackend.signInNeeded)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.mainWindowController?.show() }
+            .store(in: &cancellables)
+        // A payment ended while the customer was in the browser: back to the Billing page. If macOS
+        // keeps the app behind the browser, a notification says how it went.
+        NotificationCenter.default.publisher(for: BillingStore.paymentFinished)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                MainActor.assumeIsolated {
+                    self?.mainWindowController?.showSettings(.billing)
+                    if !NSApp.isActive {
+                        Self.notifyPayment(paid: note.userInfo?["paid"] as? Bool ?? false)
+                    }
+                }
+            }
             .store(in: &cancellables)
         // Meetings' AI notes → the account's karlo_panda_notes (Oplo reads them; its team owns the table).
         // Each dictation's time, for the sidebar's "of 12h today" meter (the server's daily cap).
@@ -135,6 +149,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             notifier.requestAuthorizationIfNeeded()
         }
+    }
+
+    /// `agentpanda://billing/return?payment=<id>`, which the payment return page opens once checkout
+    /// is done in the browser: show Billing and check the payment now.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            let link = BillingLink.checkoutReturn(url)
+            guard link.matches else { continue }
+            MainActor.assumeIsolated {
+                mainWindowController?.showSettings(.billing)
+                BillingStore.shared.checkoutReturned(paymentID: link.paymentID)
+            }
+        }
+    }
+
+    private static func notifyPayment(paid: Bool) {
+        let content = UNMutableNotificationContent()
+        content.title = paid ? "You're on AgentPanda Business" : "The payment didn't go through"
+        content.body = paid ? "Your GST invoice comes by email." : "Open AgentPanda to try again."
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "billing-\(UUID().uuidString)", content: content, trigger: nil))
     }
 
     /// Clicking the Dock icon (only present while the notes window is open) or

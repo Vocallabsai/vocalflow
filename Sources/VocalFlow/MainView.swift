@@ -36,6 +36,9 @@ struct MainView: View {
                             NoteDetailView(appState: appState, store: store, recorder: recorder,
                                            noteID: noteID, backTitle: backTitle, onBack: { router.openNoteID = nil })
                                 .id(noteID)
+                        } else if let teamNoteID = router.openTeamNoteID {
+                            TeamNoteView(workspaces: .shared, noteID: teamNoteID, onBack: { router.openTeamNoteID = nil })
+                                .id(teamNoteID)
                         } else {
                             switch router.route {
                             case .myNotes:
@@ -55,6 +58,11 @@ struct MainView: View {
             }
         }
         .frame(minWidth: 860, minHeight: 560)
+        .onChange(of: account.isSignedIn) { signedIn in
+            guard !signedIn else { return }
+            WorkspaceStore.shared.reset()
+            BillingStore.shared.signedOut()
+        }
         // Text that sets no font of its own gets notype's Courier Prime, not the system font.
         .font(.vl(13))
         .background(Color.vlWindowBg)
@@ -101,6 +109,8 @@ private struct MainSidebar: View {
     @State private var isAddingFolder = false
     @State private var newFolderName = ""
     @State private var folderPendingDelete: Folder?
+    @ObservedObject private var workspaces = WorkspaceStore.shared
+    @State private var creatingWorkspace = false
 
     private var displayName: String {
         let name = appState.profileName.trimmingCharacters(in: .whitespaces)
@@ -116,7 +126,13 @@ private struct MainSidebar: View {
                 Text("AgentPanda").font(NotypeFont.serif(24)).tracking(-0.48).foregroundStyle(Color.vlTextPrimary)
             }
             .padding(.horizontal, 10)
-            .padding(.bottom, 18)
+            .padding(.bottom, workspaces.current == nil ? 18 : 12)
+
+            // JetMail's switcher: which workspace's notes the window shows.
+            WorkspaceSwitcher(workspaces: workspaces,
+                              create: { creatingWorkspace = true },
+                              openSettings: { router.route = .settings(.workspace) })
+                .padding(.bottom, workspaces.current == nil ? 0 : 14)
 
             SidebarButton(title: "Home", icon: "house",
                           isSelected: router.route == .home && router.openNoteID == nil) {
@@ -140,6 +156,10 @@ private struct MainSidebar: View {
             SidebarButton(title: "AI Polish", icon: "sparkles", isSelected: false) {
                 router.openNoteID = nil
                 router.route = .settings(.voice(.aiPolish))
+            }
+            SidebarButton(title: "Billing", icon: "creditcard", isSelected: false) {
+                router.openNoteID = nil
+                router.route = .settings(.billing)
             }
 
             HStack {
@@ -193,6 +213,9 @@ private struct MainSidebar: View {
                     .padding(.bottom, 8)
             }
 
+            WorkspaceInviteBanner(workspaces: workspaces)
+                .padding(.bottom, workspaces.invitations.isEmpty ? 0 : 8)
+
             SidebarProfileCard(name: displayName, openProfile: { router.route = .settings(.profile) },
                                openSettings: openSettings)
         }
@@ -205,6 +228,10 @@ private struct MainSidebar: View {
         .overlay(alignment: .trailing) {
             // Up under the hidden titlebar too, like the sidebar's background.
             Rectangle().fill(Color.vlCardBorder).frame(width: 1).ignoresSafeArea()
+        }
+        .task { await workspaces.refresh(name: displayName) }
+        .sheet(isPresented: $creatingWorkspace) {
+            CreateWorkspaceSheet(workspaces: workspaces) { creatingWorkspace = false }
         }
         .alert("Delete folder “\(folderPendingDelete?.name ?? "")”?",
                isPresented: Binding(get: { folderPendingDelete != nil },
@@ -309,10 +336,26 @@ private struct SidebarHelpMenu: View {
 /// Ticks every 30 s so a running meeting moves it.
 private struct UsageMeterBar: View {
     @ObservedObject var meter: UsageMeter
+    @ObservedObject private var billing = BillingStore.shared
 
     var body: some View {
+        if meter.limit == nil {
+            // Enterprise: no daily cap.
+            HStack(spacing: 6) {
+                Circle().fill(Color.vlAccent).frame(width: 6, height: 6)
+                Text("\(billing.tier.name) · no daily limit")
+                    .font(.vl(11.5)).foregroundStyle(Color.vlTextSecondary)
+                    .lineLimit(1)
+            }
+            .task { await billing.refresh() }
+        } else {
+            limitBar.task { await billing.refresh() }
+        }
+    }
+
+    private var limitBar: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            let share = min(1, meter.usedToday(now: context.date) / UsageMeter.dailyLimit)
+            let share = min(1, meter.usedToday(now: context.date) / (meter.limit ?? UsageMeter.dailyLimit))
             VStack(alignment: .leading, spacing: 7) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -326,7 +369,7 @@ private struct UsageMeterBar: View {
                     .font(.vl(11.5)).foregroundStyle(Color.vlTextSecondary)
                     .lineLimit(1)
             }
-            .help("Speech-to-text used today on this Mac. The limit resets at midnight (India time).")
+            .help("Speech-to-text used today on this Mac, against your plan's daily limit (one for your account, in every workspace). It resets at midnight (India time).")
         }
     }
 }
@@ -448,10 +491,35 @@ private struct NotesListPage: View {
 
     private var paged: Paging.Page<Note> { Paging.page(visibleNotes, index: page, size: Self.pageSize) }
 
+    @ObservedObject private var workspaces = WorkspaceStore.shared
+
     private var visibleNotes: [Note] {
-        let all = store.notes.sorted { $0.listDate > $1.listDate }
-        guard let folder else { return all }
-        return all.filter { $0.folderID == folder.id }
+        let mine = store.notes.filter { workspaces.contains($0) }
+        guard let folder else {
+            return (mine + teammatesNotes(excluding: mine)).sorted { $0.listDate > $1.listDate }
+        }
+        return mine.filter { $0.folderID == folder.id }.sorted { $0.listDate > $1.listDate }
+    }
+
+    /// A team workspace's notes from teammates (yours are on this Mac already), as rows to list.
+    private func teammatesNotes(excluding mine: [Note]) -> [Note] {
+        let local = Set(mine.map(\.id))
+        return workspaces.teamNotes.filter { !$0.isMine && !local.contains($0.id) }.map { remote in
+            let started = remote.startedAt ?? Date.distantPast
+            return Note(id: remote.id, folderID: nil, title: remote.title, userNotes: "", enhancedNotes: nil,
+                        calendarEventID: nil, startedAt: remote.startedAt, endedAt: remote.endedAt,
+                        createdAt: started, updatedAt: started, workspaceID: workspaces.current?.id)
+        }
+    }
+
+    private var teammateNoteIDs: Set<UUID> {
+        Set(workspaces.teamNotes.filter { !$0.isMine }.map(\.id))
+    }
+
+    private func owner(of note: Note) -> String? {
+        guard teammateNoteIDs.contains(note.id) else { return nil }
+        let name = workspaces.teamNotes.first { $0.id == note.id }?.ownerName ?? ""
+        return name.isEmpty ? "A teammate" : name
     }
 
     var body: some View {
@@ -496,9 +564,17 @@ private struct NotesListPage: View {
                                     isEnhancing: recorder.enhancingNoteIDs.contains(note.id),
                                     folderName: folder == nil ? store.folders.first { $0.id == note.folderID }?.name : nil,
                                     folders: store.folders,
-                                    onOpen: { router.openNoteID = note.id },
+                                    onOpen: {
+                                        if teammateNoteIDs.contains(note.id) {
+                                            router.openNoteID = nil
+                                            router.openTeamNoteID = note.id
+                                        } else {
+                                            router.openNoteID = note.id
+                                        }
+                                    },
                                     onMove: { move(note, to: $0) },
-                                    onDelete: { notePendingDelete = note }
+                                    onDelete: { notePendingDelete = note },
+                                    owner: owner(of: note)
                                 )
                             }
                         }

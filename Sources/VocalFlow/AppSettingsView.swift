@@ -11,6 +11,7 @@ enum AppSettingsPage: Hashable {
     case calendar
     case notifications
     case billing
+    case workspace
     /// The dictation ("voice typing") pages, rendered by the existing SettingsView.
     case voice(SettingsSection)
 }
@@ -37,7 +38,8 @@ struct AppSettingsView: View {
                 case .profile:       ProfilePage(appState: appState, store: store, account: account)
                 case .calendar:      CalendarSettingsPage(appState: appState, calendar: calendar)
                 case .notifications: NotificationsSettingsPage(appState: appState, notifier: notifier)
-                case .billing:       BillingSettingsPage(store: store)
+                case .billing:       BillingSettingsPage(store: store, appState: appState)
+                case .workspace:     WorkspaceSettingsPage()
                 case .voice(let section):
                     SettingsView(appState: appState, updater: updater, embeddedSection: section)
                         .id(section)
@@ -75,6 +77,7 @@ struct AppSettingsView: View {
 
                     item("Preferences", "slider.horizontal.3", .preferences)
                     item("Profile", "person", .profile)
+                    item("Workspace", "person.2", .workspace)
                     item("Calendar", "calendar", .calendar)
                     item("Notifications", "bell", .notifications)
                     item("Billing", "creditcard", .billing)
@@ -83,7 +86,6 @@ struct AppSettingsView: View {
                     item("Dictation", "waveform", .voice(.dictation))
                     item("Transcription", "text.bubble", .voice(.transcription))
                     item("AI Polish", "sparkles", .voice(.aiPolish))
-                    item("Corrections", "checkmark.seal", .voice(.corrections))
                     item("Dictionary", "character.book.closed", .voice(.focusWords))
 
                     sectionLabel("App")
@@ -757,12 +759,17 @@ private struct NotificationsSettingsPage: View {
 
 // MARK: - Billing
 
-/// Plans and prices, laid out like Granola's billing page at Granola's prices (the user's
-/// screenshots, 2026-12-23). Only the page: there is no payment system yet (the user's call), so
-/// everyone is on Basic and Upgrade / Talk to us open an email to sales.
+/// Plans and prices, laid out like Granola's billing page (the user's screenshots, 2026-12-23).
+/// Business is paid a month at a time through Veyro (Billing.swift): $14 in rupees at the day's
+/// rate plus 18% GST, with a GST invoice. The table lists only what the app really has (the user's
+/// rule: no "admin controls" and the like).
 private struct BillingSettingsPage: View {
     @ObservedObject var store: NotesStore
+    @ObservedObject var appState: AppState
+    @ObservedObject private var billing = BillingStore.shared
     @ObservedObject private var meter = UsageMeter.shared
+    @State private var showCheckout = false
+    @State private var invoiceMessage: String?
 
     var body: some View {
         SettingsPageScaffold(title: "Billing") {
@@ -770,24 +777,34 @@ private struct BillingSettingsPage: View {
                 HStack(alignment: .center, spacing: 14) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("Basic").vlHeading(22).foregroundStyle(Color.vlTextPrimary)
-                            Text("Free")
+                            Text(tier.name).vlHeading(22).foregroundStyle(Color.vlTextPrimary)
+                            Text(isPaid ? "Active" : "Free")
                                 .font(.vl(11.5, .bold))
-                                .foregroundStyle(Color.vlTextSecondary)
+                                .foregroundStyle(isPaid ? Color.vlAccent : Color.vlTextSecondary)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
-                                .overlay(Capsule().stroke(Color.vlControlBorder, lineWidth: 1))
+                                .overlay(Capsule().stroke(isPaid ? Color.vlAccent.opacity(0.6) : Color.vlControlBorder,
+                                                          lineWidth: 1))
                         }
-                        Text("1 team member").font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
+                        Text(planLine).font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
                     }
                     Spacer(minLength: 12)
                 }
                 .padding(16)
                 DashedDivider()
-                SettingsRow(icon: "arrow.up.circle", title: "Upgrade to AgentPanda Business",
-                            subtitle: "$14 total per month") {
-                    Button("Upgrade") { BillingPlan.business.contactSales() }
-                        .buttonStyle(VLAccentButtonStyle())
+                if tier == .enterprise {
+                    SettingsRow(icon: "building.2", title: "Your Enterprise plan", subtitle: "Talk to us to change it") {
+                        Button("Talk to us") { BillingPlan.enterprise.contactSales() }
+                            .buttonStyle(VLSecondaryButtonStyle())
+                    }
+                } else {
+                    SettingsRow(icon: isBusiness ? "arrow.clockwise" : "arrow.up.circle",
+                                title: isBusiness ? "Add a month of Business" : "Upgrade to AgentPanda Business",
+                                subtitle: priceLine) {
+                        Button(isBusiness ? "Renew" : "Upgrade") { showCheckout = true }
+                            .buttonStyle(VLAccentButtonStyle())
+                            .disabled(!(billing.status?.isBuyable ?? false))
+                    }
                 }
             }
 
@@ -801,25 +818,86 @@ private struct BillingSettingsPage: View {
                 }
             }
 
+            if !billing.payments.isEmpty {
+                payments
+            }
+
             SettingsGroup(title: "Compare plans") {
-                PlanTable()
+                PlanTable(status: billing.status, tier: tier) { showCheckout = true }
             }
 
             SettingsGroup(title: "Contact sales") {
-                SettingsRow(icon: "building.2", title: "AgentPanda for your company",
-                            subtitle: "SSO, admin controls, invoices") {
+                SettingsRow(icon: "building.2", title: "AgentPanda for your team", subtitle: "Custom pricing") {
                     Button("Talk to us") { BillingPlan.enterprise.contactSales() }
                         .buttonStyle(VLSecondaryButtonStyle())
                 }
             }
         }
+        .task {
+            await billing.refresh()
+            await billing.loadPayments()
+        }
+        .sheet(isPresented: $showCheckout) {
+            CheckoutSheet(billing: billing, price: billing.status?.price, isRenewal: isBusiness,
+                          fallbackName: appState.profileName) { showCheckout = false }
+        }
+    }
+
+    /// Past payments, newest first, each with its GST invoice once Veyro has raised it.
+    private var payments: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsGroup(title: "Payments") {
+                ForEach(Array(billing.payments.enumerated()), id: \.element.id) { index, receipt in
+                    if index > 0 { DashedDivider() }
+                    SettingsRow(icon: "doc.text",
+                                title: receipt.paidAt.map(BillingFormat.day) ?? "Business",
+                                subtitle: "\(BillingFormat.rupees(receipt.chargePaise)) · 1 month of Business") {
+                        if receipt.invoiceNumber != nil {
+                            InvoiceButton(billing: billing, paymentID: receipt.paymentId,
+                                          invoiceNumber: receipt.invoiceNumber, message: $invoiceMessage)
+                        } else {
+                            Text(receipt.credited ? "Invoice soon" : "Confirming")
+                                .font(.vl(12))
+                                .foregroundStyle(Color.vlTextSecondary)
+                        }
+                    }
+                }
+            }
+            if let invoiceMessage {
+                Text(invoiceMessage).font(.vl(12)).foregroundStyle(Color.vlError).padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private var tier: PlanTier { billing.tier }
+    private var isBusiness: Bool { tier == .business }
+    private var isPaid: Bool { tier != .basic }
+
+    private var planLine: String {
+        if isPaid, let until = billing.status?.paidUntil { return "Until \(BillingFormat.day(until))" }
+        return "1 team member"
+    }
+
+    private var priceLine: String {
+        if let status = billing.status, let price = status.price {
+            guard status.isBuyable else { return "Payments open soon" }
+            return BillingRegion.isIndia
+                ? "\(BillingFormat.rupees(price.chargePaise)) a month, GST included"
+                : "\(BillingFormat.planPrice(price, usdCents: price.usdCents, rates: status.usdRates)) a month"
+        }
+        if let error = billing.loadError {
+            return error.status == 404 ? "Payments open soon" : error.userMessage
+        }
+        return "$14 a month"
     }
 
     private var meetingCount: Int { store.notes.filter { $0.startedAt != nil }.count }
 
     private var usedToday: String {
         _ = meter.revision
-        return "\(UsageMeter.duration(meter.usedToday())) of \(UsageMeter.duration(UsageMeter.dailyLimit))"
+        let used = UsageMeter.duration(meter.usedToday())
+        guard let limit = meter.limit else { return "\(used) · no limit" }
+        return "\(used) of \(UsageMeter.duration(limit))"
     }
 
     private func stat(_ title: String, _ value: String) -> some View {
@@ -840,11 +918,9 @@ private struct BillingSettingsPage: View {
     }
 }
 
-/// A plan on the billing page, at Granola's prices.
-private enum BillingPlan: CaseIterable, Identifiable {
+/// A column of the plans table.
+private enum BillingPlan: CaseIterable {
     case basic, business, enterprise
-
-    var id: Self { self }
 
     var name: String {
         switch self {
@@ -854,16 +930,7 @@ private enum BillingPlan: CaseIterable, Identifiable {
         }
     }
 
-    /// US dollars per user per month.
-    var price: Int {
-        switch self {
-        case .basic: return 0
-        case .business: return 14
-        case .enterprise: return 35
-        }
-    }
-
-    /// Opens an email to sales about this plan (there is no checkout yet).
+    /// Opens an email to sales about this plan.
     func contactSales() {
         var parts = URLComponents()
         parts.scheme = "mailto"
@@ -879,22 +946,33 @@ private enum PlanCell {
     case text(String)
 }
 
-/// "Compare plans": a row per feature, a column per plan, Business picked out like Granola's.
+/// "Compare plans": a row per feature, a column per plan. Enterprise is picked out and marked
+/// "Recommended" (the user wants people to pick it, 2026-12-23). The app's features are the same on
+/// every plan; what Enterprise adds is what the team provides (accounts for a whole team, dedicated
+/// support, a setup call, a word list set up for the team), not features the app lacks.
 private struct PlanTable: View {
-    private static let headerHeight: CGFloat = 140
+    let status: BillingStatus?
+    let tier: PlanTier
+    let upgrade: () -> Void
+
+    private static let headerHeight: CGFloat = 132
+    /// Basic in rupees: nothing.
+    private static let free = BillingPrice(usdCents: 0, fxRate: 1, rateDate: nil, basePaise: 0, gstPaise: 0, chargePaise: 0)
     private static let rowHeight: CGFloat = 44
     private static let planWidth: CGFloat = 120
 
     private static let features: [(name: String, cells: [PlanCell])] = [
-        ("Meeting notes", [.yes, .yes, .yes]),
         ("Dictation in any app", [.yes, .yes, .yes]),
+        ("Meeting notes", [.yes, .yes, .yes]),
         ("Google Meet names", [.yes, .yes, .yes]),
-        ("Transcription a day", [.text("12 hours"), .text("Unlimited"), .text("Unlimited")]),
-        ("AI requests a day", [.text("1,000"), .text("Unlimited"), .text("Unlimited")]),
-        ("Shared folders", [.no, .yes, .yes]),
-        ("Priority support", [.no, .yes, .yes]),
-        ("Single sign-on", [.no, .no, .yes]),
-        ("Admin controls", [.no, .no, .yes]),
+        ("Ask your notes", [.yes, .yes, .yes]),
+        ("Transcription a day", [.text("12 hours"), .text("16 hours"), .text("No limit")]),
+        ("AI requests a day", [.text("1,000"), .text("No limit"), .text("No limit")]),
+        ("GST invoice", [.no, .yes, .yes]),
+        ("Team members", [.text("Just you"), .text("Just you"), .text("Whole team")]),
+        ("Dedicated support", [.no, .no, .yes]),
+        ("Team setup call", [.no, .no, .yes]),
+        ("Team word list", [.no, .no, .yes]),
     ]
 
     var body: some View {
@@ -931,18 +1009,31 @@ private struct PlanTable: View {
                 }
                 .frame(width: Self.planWidth)
                 .background {
-                    if plan == .business {
-                        RoundedRectangle(cornerRadius: 12).fill(Color.vlControlBg)
+                    if plan == .enterprise {
+                        RoundedRectangle(cornerRadius: 12).fill(Color.vlAccent.opacity(0.08))
                     }
                 }
                 .overlay {
-                    if plan == .business {
-                        RoundedRectangle(cornerRadius: 12).stroke(Color.vlAccent.opacity(0.55), lineWidth: 1)
+                    if plan == .enterprise {
+                        RoundedRectangle(cornerRadius: 12).stroke(Color.vlAccent.opacity(0.8), lineWidth: 1.5)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    if plan == .enterprise {
+                        Text("Recommended")
+                            .font(.vl(10.5, .bold))
+                            .foregroundStyle(Color.vlOnAccent)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.vlAccent))
+                            .fixedSize()
+                            .offset(y: -10)
                     }
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.top, 20)
+        .padding(.bottom, 8)
         .padding(.trailing, 8)
     }
 
@@ -950,22 +1041,52 @@ private struct PlanTable: View {
         Rectangle().fill(Color.vlCardBorder).frame(height: 1)
     }
 
+    /// "₹1,411" in India (from the server's price), "$14" elsewhere or until it has loaded.
+    private func price(_ plan: BillingPlan) -> String {
+        let rates = status?.usdRates
+        switch plan {
+        case .basic: return BillingFormat.planPrice(status?.price.map { _ in Self.free }, usdCents: 0, rates: rates)
+        case .business: return BillingFormat.planPrice(status?.price, usdCents: 1400, rates: rates)
+        case .enterprise: return BillingFormat.planPrice(status?.enterprisePrice, usdCents: 3500, rates: rates)
+        }
+    }
+
     private func header(_ plan: BillingPlan) -> some View {
         VStack(spacing: 6) {
-            Text(plan.name).vlLabel().foregroundStyle(plan == .business ? Color.vlAccent : Color.vlTextSecondary)
-            Text("$\(plan.price)").vlHeading(30).foregroundStyle(Color.vlTextPrimary)
-            Text("per user / mo").font(.vl(11)).foregroundStyle(Color.vlTextSecondary)
+            Text(plan.name).vlLabel().foregroundStyle(plan == .enterprise ? Color.vlAccent : Color.vlTextSecondary)
+            Text(price(plan))
+                .vlHeading(26)
+                .foregroundStyle(Color.vlTextPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text("per month").font(.vl(11)).foregroundStyle(Color.vlTextSecondary)
             Group {
                 switch plan {
                 case .basic:
-                    Text("Current plan")
+                    Text(tier == .basic ? "Current plan" : " ")
                         .font(.vl(12))
                         .foregroundStyle(Color.vlTextSecondary)
                         .padding(.vertical, 6)
                 case .business:
-                    Button("Upgrade") { plan.contactSales() }.buttonStyle(VLAccentButtonStyle())
+                    if tier != .basic {
+                        Text(tier == .business ? "Current plan" : " ")
+                            .font(.vl(12))
+                            .foregroundStyle(Color.vlAccent)
+                            .padding(.vertical, 6)
+                    } else {
+                        Button("Upgrade", action: upgrade)
+                            .buttonStyle(VLSecondaryButtonStyle())
+                            .disabled(!(status?.isBuyable ?? false))
+                    }
                 case .enterprise:
-                    Button("Upgrade") { plan.contactSales() }.buttonStyle(VLSecondaryButtonStyle())
+                    if tier == .enterprise {
+                        Text("Current plan")
+                            .font(.vl(12))
+                            .foregroundStyle(Color.vlAccent)
+                            .padding(.vertical, 6)
+                    } else {
+                        Button("Talk to us") { plan.contactSales() }.buttonStyle(VLAccentButtonStyle())
+                    }
                 }
             }
             .padding(.top, 6)
@@ -989,6 +1110,449 @@ private struct PlanTable: View {
                 .accessibilityLabel("Not included")
         case .text(let words):
             Text(words).font(.vl(12.5)).foregroundStyle(Color.vlTextPrimary)
+        }
+    }
+}
+
+/// Paying for a month of Business: the invoice details (email and state, and a GSTIN and address
+/// for a business), then the PhonePe checkout in the browser while this sheet waits for the
+/// payment to land.
+private struct CheckoutSheet: View {
+    @ObservedObject var billing: BillingStore
+    let price: BillingPrice?
+    let isRenewal: Bool
+    let close: () -> Void
+    @State private var customer: BillingCustomer
+    @State private var invoiceMessage: String?
+
+    init(billing: BillingStore, price: BillingPrice?, isRenewal: Bool, fallbackName: String,
+         close: @escaping () -> Void) {
+        self.billing = billing
+        self.price = price
+        self.isRenewal = isRenewal
+        self.close = close
+        _customer = State(initialValue: BillingDetails.load(fallbackName: fallbackName))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(isRenewal ? "Add a month of Business" : "Upgrade to Business")
+                .vlHeading(24)
+                .foregroundStyle(Color.vlTextPrimary)
+            switch billing.checkout {
+            case .waiting:
+                waiting
+            case .paid(let until, let paymentID, let invoiceNumber):
+                paid(until, paymentID: paymentID, invoiceNumber: invoiceNumber)
+            case .idle, .starting, .failed:
+                form
+            }
+        }
+        .padding(28)
+        .frame(width: 470)
+        .background(Color.vlWindowBg)
+        .font(.vl(13))
+        .tint(.vlAccent)
+        .onAppear {
+            if case .failed = billing.checkout { billing.reset() }
+        }
+    }
+
+    // MARK: Form
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let price {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("1 month of Business").font(.vl(13.5, .medium)).foregroundStyle(Color.vlTextPrimary)
+                        // Outside India the price reads in dollars; the payment is always rupees.
+                        Text(BillingRegion.isIndia
+                             ? "\(BillingFormat.rupees(price.basePaise)) + \(BillingFormat.rupees(price.gstPaise)) GST"
+                             : "Paid in rupees: \(BillingFormat.rupees(price.chargePaise)) with GST")
+                            .font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
+                    }
+                    Spacer()
+                    Text(BillingFormat.planPrice(price, usdCents: price.usdCents, rates: billing.status?.usdRates))
+                        .font(.vl(20, .bold)).foregroundStyle(Color.vlTextPrimary)
+                }
+                .padding(14)
+                .background(Color.vlCardBg, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.vlCardBorder, lineWidth: 1))
+            }
+
+            field("Email") { input("you@example.com", $customer.email) }
+            field("Name on the invoice") { input("Your name", $customer.name) }
+            field("State") {
+                VLPicker(selection: $customer.state,
+                         options: [("Choose your state", "")] + GSTStates.all.map { ($0.name, $0.code) })
+            }
+            Toggle("Buying for a business", isOn: $customer.isBusiness)
+                .toggleStyle(.switch)
+                .font(.vl(13))
+            if customer.isBusiness {
+                field("GSTIN") { input("29ABCDE1234F1Z5", $customer.gstin) }
+                field("Address") { input("Street", $customer.street) }
+                HStack(spacing: 10) {
+                    input("City", $customer.city)
+                    input("PIN code", $customer.zip).frame(width: 120)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Group {
+                    if case .failed(let message) = billing.checkout {
+                        Text(message).foregroundStyle(Color.vlError)
+                    } else if let problem = customer.problem {
+                        Text(problem).foregroundStyle(Color.vlTextSecondary)
+                    }
+                }
+                .font(.vl(12))
+                .lineLimit(2)
+                Spacer(minLength: 8)
+                Button("Cancel") { billing.reset(); close() }
+                    .buttonStyle(VLSecondaryButtonStyle())
+                Button(payTitle) {
+                    BillingDetails.save(customer)
+                    Task { await billing.startCheckout(customer) }
+                }
+                .buttonStyle(VLAccentButtonStyle())
+                .disabled(customer.problem != nil || price == nil || billing.checkout == .starting)
+            }
+            .padding(.top, 6)
+        }
+    }
+
+    private var payTitle: String {
+        if billing.checkout == .starting { return "Opening…" }
+        return price.map { "Pay \(BillingFormat.rupees($0.chargePaise))" } ?? "Pay"
+    }
+
+    private func field<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
+            content()
+        }
+    }
+
+    private func input(_ placeholder: String, _ text: Binding<String>) -> some View {
+        TextField(placeholder, text: text)
+            .textFieldStyle(.plain)
+            .font(.vl(13))
+            .foregroundStyle(Color.vlTextPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.vlControlBorder, lineWidth: 1))
+    }
+
+    // MARK: Waiting and done
+
+    private var waiting: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Finish paying in your browser.").font(.vl(14, .medium)).foregroundStyle(Color.vlTextPrimary)
+            }
+            Text("This updates by itself once the payment lands.")
+                .font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
+            HStack(spacing: 10) {
+                Spacer()
+                Button("Cancel") { billing.reset(); close() }
+                    .buttonStyle(VLSecondaryButtonStyle())
+                if billing.canReopenCheckout {
+                    Button("Open checkout again") { billing.reopenCheckout() }
+                        .buttonStyle(VLAccentButtonStyle())
+                }
+            }
+        }
+    }
+
+    private func paid(_ until: Date?, paymentID: String, invoiceNumber: String?) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill").font(.vl(20)).foregroundStyle(Color.vlAccent)
+                Text("You're on Business").font(.vl(15, .bold)).foregroundStyle(Color.vlTextPrimary)
+            }
+            Text(until.map { "Until \(BillingFormat.day($0)). The GST invoice comes by email." }
+                 ?? "The GST invoice comes by email.")
+                .font(.vl(12.5)).foregroundStyle(Color.vlTextSecondary)
+            if let invoiceMessage {
+                Text(invoiceMessage).font(.vl(12)).foregroundStyle(Color.vlError)
+            }
+            HStack(spacing: 10) {
+                Spacer()
+                if invoiceNumber != nil {
+                    InvoiceButton(billing: billing, paymentID: paymentID, invoiceNumber: invoiceNumber,
+                                  message: $invoiceMessage)
+                }
+                Button("Done") { billing.reset(); close() }
+                    .buttonStyle(VLAccentButtonStyle())
+            }
+        }
+    }
+}
+
+/// "Invoice": gets the payment's GST invoice from the server and asks where to save it.
+private struct InvoiceButton: View {
+    @ObservedObject var billing: BillingStore
+    let paymentID: String
+    let invoiceNumber: String?
+    @Binding var message: String?
+    @State private var busy = false
+
+    var body: some View {
+        Button(busy ? "Getting…" : "Invoice") { download() }
+            .buttonStyle(VLSecondaryButtonStyle())
+            .disabled(busy)
+    }
+
+    private func download() {
+        busy = true
+        message = nil
+        Task {
+            let result = await billing.invoice(for: paymentID)
+            busy = false
+            switch result {
+            case .success(let pdf):
+                do {
+                    try InvoiceFile.save(pdf, name: InvoiceFile.name(invoiceNumber: invoiceNumber, paymentID: paymentID))
+                } catch {
+                    message = "Couldn't save the invoice."
+                }
+            case .failure(let error):
+                message = error.userMessage
+            }
+        }
+    }
+}
+
+// MARK: - Workspace
+
+/// The open workspace (sidebar switcher): its name, its people and invitations for a team, and
+/// leaving or deleting it. Invitations to other people's teams wait at the top.
+private struct WorkspaceSettingsPage: View {
+    @ObservedObject private var workspaces = WorkspaceStore.shared
+    @State private var name = ""
+    @State private var invitePhone = "+91 "
+    @State private var inviteName = ""
+    @State private var inviteRole = "member"
+    @State private var message: String?
+    @State private var busy = false
+    @State private var creatingTeam = false
+    @State private var confirmLeave = false
+    @State private var confirmDelete = false
+
+    var body: some View {
+        SettingsPageScaffold(title: "Workspace") {
+            if !workspaces.invitations.isEmpty {
+                SettingsGroup(title: "Invitations") {
+                    ForEach(Array(workspaces.invitations.enumerated()), id: \.element.id) { index, invite in
+                        if index > 0 { DashedDivider() }
+                        SettingsRow(icon: "envelope.open",
+                                    title: invite.workspaceName,
+                                    subtitle: invite.invitedByName.map { "From \($0)" }) {
+                            HStack(spacing: 8) {
+                                Button("Decline") { run { await workspaces.decline(invite) } }
+                                    .buttonStyle(VLSecondaryButtonStyle())
+                                Button("Join") { run { await workspaces.accept(invite) } }
+                                    .buttonStyle(VLAccentButtonStyle())
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let current = workspaces.current {
+                SettingsGroup(title: "This workspace") {
+                    SettingsRow(title: "Name") {
+                        HStack(spacing: 8) {
+                            SettingsTextField(placeholder: "Workspace name", text: $name, width: 220)
+                                .disabled(!current.isAdmin)
+                            if current.isAdmin && trimmedName != current.name && !trimmedName.isEmpty {
+                                Button("Save") { run { await workspaces.rename(to: trimmedName) } }
+                                    .buttonStyle(VLAccentButtonStyle())
+                            }
+                        }
+                    }
+                    DashedDivider()
+                    SettingsRow(title: current.isTeam ? "Team" : "Personal",
+                                subtitle: current.isTeam ? "Members see the team's meeting notes" : "Just you") {
+                        WorkspaceTile(workspace: current, size: 28)
+                    }
+                }
+
+                if current.isTeam {
+                    SettingsGroup(title: "Members") {
+                        if workspaces.members.isEmpty {
+                            SettingsRow(title: "Loading…") { EmptyView() }
+                        }
+                        ForEach(Array(workspaces.members.enumerated()), id: \.element.id) { index, member in
+                            if index > 0 { DashedDivider() }
+                            memberRow(member, admin: current.isAdmin)
+                        }
+                    }
+
+                    if current.isAdmin {
+                        SettingsGroup(title: "Invite") {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack(spacing: 8) {
+                                    SettingsTextField(placeholder: "+91 98765 43210", text: $invitePhone, width: 180)
+                                    SettingsTextField(placeholder: "Name (optional)", text: $inviteName, width: 160)
+                                    VLPicker(selection: $inviteRole, options: [("Member", "member"), ("Admin", "admin")])
+                                    Spacer(minLength: 0)
+                                    Button(busy ? "Sending…" : "Invite", action: sendInvite)
+                                        .buttonStyle(VLAccentButtonStyle())
+                                        .disabled(busy || inviteDigits.count < 10)
+                                }
+                                Text("They join with this phone number.")
+                                    .font(.vl(11.5)).foregroundStyle(Color.vlTextSecondary)
+                            }
+                            .padding(16)
+                        }
+
+                        if !workspaces.pendingInvites.isEmpty {
+                            SettingsGroup(title: "Waiting to join") {
+                                ForEach(Array(workspaces.pendingInvites.enumerated()), id: \.element.id) { index, invite in
+                                    if index > 0 { DashedDivider() }
+                                    SettingsRow(title: invite.name?.isEmpty == false ? invite.name! : PhoneCountries.displayE164(invite.phone),
+                                                subtitle: invite.status == "expired" ? "Expired" : roleTitle(invite.role)) {
+                                        Button("Revoke") { run { await workspaces.revoke(invite) } }
+                                            .buttonStyle(VLSecondaryButtonStyle())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    SettingsGroup(title: "Team") {
+                        SettingsRow(icon: "person.2", title: "Work with your team", subtitle: "Make a team workspace") {
+                            Button("New team workspace") { creatingTeam = true }
+                                .buttonStyle(VLSecondaryButtonStyle())
+                        }
+                    }
+                }
+
+                if let message {
+                    Text(message).font(.vl(12)).foregroundStyle(Color.vlError).padding(.horizontal, 4)
+                }
+
+                SettingsGroup(title: "Danger zone") {
+                    if current.isTeam && !(current.isAdmin && workspaces.members.count == 1) {
+                        SettingsRow(title: "Leave workspace", subtitle: "You lose the team's notes") {
+                            dangerButton("Leave") { confirmLeave = true }
+                        }
+                    }
+                    if current.isAdmin {
+                        if current.isTeam && !(current.isAdmin && workspaces.members.count == 1) { DashedDivider() }
+                        SettingsRow(title: "Delete workspace", subtitle: "Can't be undone") {
+                            dangerButton("Delete") { confirmDelete = true }
+                        }
+                    }
+                }
+            } else {
+                SettingsGroup(title: "Workspaces") {
+                    SettingsRow(icon: "person.2", title: "Workspaces open soon", subtitle: "Personal and team workspaces") {
+                        EmptyView()
+                    }
+                }
+            }
+        }
+        .task(id: workspaces.current?.id) {
+            name = workspaces.current?.name ?? ""
+            message = nil
+            if workspaces.current?.isTeam == true { await workspaces.loadMembers() }
+        }
+        .sheet(isPresented: $creatingTeam) {
+            CreateWorkspaceSheet(workspaces: workspaces, startAsTeam: true) { creatingTeam = false }
+        }
+        .alert("Leave \(workspaces.current?.name ?? "this workspace")?", isPresented: $confirmLeave) {
+            Button("Leave", role: .destructive) {
+                if let me = workspaces.members.first(where: \.isYou) { run { await workspaces.remove(me) } }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your own notes stay on this Mac. An admin can invite you again.")
+        }
+        .alert("Delete \(workspaces.current?.name ?? "this workspace")?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { run { await workspaces.deleteCurrent() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Nobody can open it any more. Notes on each Mac stay there.")
+        }
+    }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var inviteDigits: String { invitePhone.filter(\.isNumber) }
+
+    private func roleTitle(_ role: String) -> String { role == "admin" ? "Admin" : "Member" }
+
+    private func memberRow(_ member: WorkspaceMember, admin: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text(String(member.displayName.prefix(1)).uppercased())
+                .font(.vl(12, .bold))
+                .foregroundStyle(Color.vlTextPrimary)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.vlControlBg))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(member.isYou ? "\(member.displayName) (you)" : member.displayName)
+                    .font(.vl(13.5, .medium)).foregroundStyle(Color.vlTextPrimary).lineLimit(1)
+                if let phone = member.phone, !phone.isEmpty {
+                    Text(PhoneCountries.displayE164(phone)).font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if admin && !member.isYou {
+                VLPicker(selection: Binding(get: { member.role },
+                                            set: { role in run { await workspaces.setRole(member, to: role) } }),
+                         options: [("Member", "member"), ("Admin", "admin")])
+                Button {
+                    run { await workspaces.remove(member) }
+                } label: {
+                    Image(systemName: "xmark").font(.vl(11, .bold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.vlTextSecondary)
+                .help("Remove from workspace")
+            } else {
+                Text(roleTitle(member.role)).font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private func dangerButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .font(.vl(12, .medium))
+            .foregroundStyle(Color.vlError)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.vlError.opacity(0.6), lineWidth: 1))
+    }
+
+    private func sendInvite() {
+        let phone = invitePhone.trimmingCharacters(in: .whitespaces)
+        let name = inviteName.trimmingCharacters(in: .whitespaces)
+        busy = true
+        Task {
+            let problem = await workspaces.invite(phone: phone, name: name.isEmpty ? nil : name, role: inviteRole)
+            busy = false
+            message = problem
+            if problem == nil {
+                invitePhone = "+91 "
+                inviteName = ""
+                inviteRole = "member"
+            }
+        }
+    }
+
+    /// Runs a change and shows what went wrong, if anything.
+    private func run(_ work: @escaping () async -> String?) {
+        Task {
+            message = await work()
         }
     }
 }

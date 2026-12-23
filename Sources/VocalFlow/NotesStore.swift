@@ -57,8 +57,12 @@ final class NotesStore: ObservableObject {
 
     // MARK: - Notes
 
+    /// The workspace new notes are filed in (the open one); nil before workspaces load.
+    var workspaceForNewNotes: () -> UUID? = { WorkspaceStore.shared.workspaceForNewNotes }
+
     func createNote(title: String = Note.untitled, folderID: UUID? = nil) async -> Note {
-        let note = Note.newLocal(title: title, folderID: folderID)
+        var note = Note.newLocal(title: title, folderID: folderID)
+        note.workspaceID = workspaceForNewNotes()
         insertOrReplace(note)
         persist(note)
         return note
