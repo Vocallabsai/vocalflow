@@ -172,7 +172,7 @@ struct SignInView: View {
                 .vlLabel(13)
                 .foregroundStyle(Color.vlTextSecondary)
             // notype's headline: the second half green and slanted.
-            notypeHeadline(36, model.step == .phone ? [("Sign in to ", false), ("Panda.", true)]
+            notypeHeadline(36, model.step == .phone ? [("Sign in to ", false), ("AgentPanda.", true)]
                                                     : [("Check your ", false), ("phone.", true)],
                            letters: -0.02, words: 0)
                 .foregroundStyle(Color.vlTextPrimary)

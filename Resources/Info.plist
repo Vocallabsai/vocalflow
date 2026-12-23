@@ -15,7 +15,7 @@
 	<key>CFBundleIdentifier</key>
 	<string>com.vocalflow.app</string>
 	<key>CFBundleName</key>
-	<string>Panda</string>
+	<string>AgentPanda</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -36,15 +36,15 @@
 		<true/>
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Panda needs Accessibility access to inject transcribed text.</string>
+	<string>AgentPanda needs Accessibility access to inject transcribed text.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Panda records your Mac's audio during meetings so it can transcribe what the other participants say.</string>
+	<string>AgentPanda records your Mac's audio during meetings so it can transcribe what the other participants say.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Panda reads your calendar to show upcoming meetings and name your meeting notes. It never changes your events.</string>
+	<string>AgentPanda reads your calendar to show upcoming meetings and name your meeting notes. It never changes your events.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Panda reads your calendar to show upcoming meetings and name your meeting notes. It never changes your events.</string>
+	<string>AgentPanda reads your calendar to show upcoming meetings and name your meeting notes. It never changes your events.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Panda needs microphone access to transcribe your speech.</string>
+	<string>AgentPanda needs microphone access to transcribe your speech.</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>

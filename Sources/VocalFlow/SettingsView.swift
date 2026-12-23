@@ -132,10 +132,10 @@ struct SettingsView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 9) {
-                PandaMark(size: 28)
+                AgentPandaMark(size: 28)
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Panda")
+                    Text("AgentPanda")
                         .font(NotypeFont.serif(17))
                         .foregroundStyle(Color.vlTextPrimary)
                     Text("Settings")
@@ -262,7 +262,7 @@ struct SettingsView: View {
     private var transcriptionSection: some View {
         VLCard(title: "Speech to text", actionLabel: "Refresh", isLoading: isFetchingModels,
                action: { Task { await fetchModels() } }) {
-            Text("Runs on Panda's servers. Nothing to set up.").vlCaption()
+            Text("Runs on AgentPanda's servers. Nothing to set up.").vlCaption()
 
             Group {
                 VLInlineDivider()
@@ -316,9 +316,9 @@ struct SettingsView: View {
 
     private var llmSection: some View {
         VLCard {
-            Text("Runs on Panda's servers. Turn things on under Corrections.").vlCaption()
+            Text("Runs on AgentPanda's servers. Turn things on under Corrections.").vlCaption()
             if !llmConfigured {
-                Text("Sign in to Panda to use AI Polish.").font(.vl(11)).foregroundStyle(Color.vlError)
+                Text("Sign in to AgentPanda to use AI Polish.").font(.vl(11)).foregroundStyle(Color.vlError)
             }
         }
     }
@@ -326,7 +326,7 @@ struct SettingsView: View {
     private var correctionsSection: some View {
         VLCard(title: "Features") {
             if !llmConfigured {
-                Text("Sign in to Panda to use these features.").vlCaption()
+                Text("Sign in to AgentPanda to use these features.").vlCaption()
             }
 
             toggleRow("Spelling Correction", isOn: $appState.correctionModeEnabled)
@@ -366,7 +366,7 @@ struct SettingsView: View {
                 .vlControlSurface()
 
             if !llmConfigured {
-                Text("Sign in to Panda to use custom instructions.").vlCaption()
+                Text("Sign in to AgentPanda to use custom instructions.").vlCaption()
             } else if appState.customSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("None yet.").vlCaption()
             }
@@ -665,7 +665,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .aiPolish:      return "LLM cleanup applied after transcription"
         case .corrections:   return "Spelling, grammar, code-mix & translation"
         case .focusWords:    return "Exact spellings & spoken text expansions"
-        case .permissions:   return "System access Panda needs to work"
+        case .permissions:   return "System access AgentPanda needs to work"
         case .about:         return "Version & software updates"
         }
     }

@@ -29,7 +29,7 @@ final class NotesStore: ObservableObject {
         } catch {
             storeLogger.error("Couldn't open local notes database: \(error.localizedDescription, privacy: .public)")
             database = nil
-            lastError = "Couldn't open the notes database on this Mac — notes will only last until Panda quits."
+            lastError = "Couldn't open the notes database on this Mac — notes will only last until AgentPanda quits."
         }
     }
 

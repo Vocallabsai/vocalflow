@@ -10,6 +10,7 @@ enum AppSettingsPage: Hashable {
     case profile
     case calendar
     case notifications
+    case billing
     /// The dictation ("voice typing") pages, rendered by the existing SettingsView.
     case voice(SettingsSection)
 }
@@ -36,6 +37,7 @@ struct AppSettingsView: View {
                 case .profile:       ProfilePage(appState: appState, store: store, account: account)
                 case .calendar:      CalendarSettingsPage(appState: appState, calendar: calendar)
                 case .notifications: NotificationsSettingsPage(appState: appState, notifier: notifier)
+                case .billing:       BillingSettingsPage(store: store)
                 case .voice(let section):
                     SettingsView(appState: appState, updater: updater, embeddedSection: section)
                         .id(section)
@@ -71,6 +73,7 @@ struct AppSettingsView: View {
             item("Profile", "person", .profile)
             item("Calendar", "calendar", .calendar)
             item("Notifications", "bell", .notifications)
+            item("Billing", "creditcard", .billing)
 
             sectionLabel("Voice typing")
             item("Dictation", "waveform", .voice(.dictation))
@@ -105,7 +108,7 @@ struct AppSettingsView: View {
         .padding(.horizontal, 10)
         .padding(.top, 46)
         .padding(.bottom, 14)
-        .frame(width: 220)
+        .frame(width: 232)
         .frame(maxHeight: .infinity)
         .background(Color.vlSidebarBg)
         .overlay(alignment: .trailing) {
@@ -342,7 +345,7 @@ private struct PreferencesPage: View {
     var body: some View {
         SettingsPageScaffold(title: "Preferences") {
             SettingsGroup(title: "General") {
-                SettingsRow(icon: "power", title: "Open Panda when you log in",
+                SettingsRow(icon: "power", title: "Open AgentPanda when you log in",
                             subtitle: loginMessage) {
                     Toggle("", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin)).labelsHidden()
                 }
@@ -392,7 +395,7 @@ private struct PreferencesPage: View {
                 try SMAppService.mainApp.unregister()
             }
             loginMessage = SMAppService.mainApp.status == .requiresApproval
-                ? "Approve Panda in System Settings → General → Login Items"
+                ? "Approve AgentPanda in System Settings → General → Login Items"
                 : nil
         } catch {
             loginMessage = "Couldn't change this: \(error.localizedDescription)"
@@ -504,9 +507,9 @@ private struct ProfilePage: View {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
-        panel.message = "Choose a folder for your Panda notes"
+        panel.message = "Choose a folder for your AgentPanda notes"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
-        let destination = folder.appendingPathComponent("Panda Notes", isDirectory: true)
+        let destination = folder.appendingPathComponent("AgentPanda Notes", isDirectory: true)
         isExporting = true
         Task {
             do {
@@ -524,7 +527,7 @@ private struct ProfilePage: View {
 private extension View {
     /// "Log out of Zibi?" — logging out goes back to the landing page; notes stay on the Mac.
     func logoutConfirmation(isPresented: Binding<Bool>, account: AccountManager) -> some View {
-        alert("Log out of Panda?", isPresented: isPresented) {
+        alert("Log out of AgentPanda?", isPresented: isPresented) {
             Button("Log out", role: .destructive) { account.signOut() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -744,5 +747,243 @@ private struct NotificationsSettingsPage: View {
     private func refreshPermission() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         permission = settings.authorizationStatus
+    }
+}
+
+// MARK: - Billing
+
+/// Plans and prices, laid out like Granola's billing page at Granola's prices (the user's
+/// screenshots, 2026-12-23). Only the page: there is no payment system yet (the user's call), so
+/// everyone is on Basic and Upgrade / Talk to us open an email to sales.
+private struct BillingSettingsPage: View {
+    @ObservedObject var store: NotesStore
+    @ObservedObject private var meter = UsageMeter.shared
+
+    var body: some View {
+        SettingsPageScaffold(title: "Billing") {
+            SettingsGroup(title: "Active plan") {
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text("Basic").vlHeading(22).foregroundStyle(Color.vlTextPrimary)
+                            Text("Free")
+                                .font(.vl(11.5, .bold))
+                                .foregroundStyle(Color.vlTextSecondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .overlay(Capsule().stroke(Color.vlControlBorder, lineWidth: 1))
+                        }
+                        Text("1 team member").font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
+                    }
+                    Spacer(minLength: 12)
+                }
+                .padding(16)
+                DashedDivider()
+                SettingsRow(icon: "arrow.up.circle", title: "Upgrade to AgentPanda Business",
+                            subtitle: "$14 total per month") {
+                    Button("Upgrade") { BillingPlan.business.contactSales() }
+                        .buttonStyle(VLAccentButtonStyle())
+                }
+            }
+
+            SettingsGroup(title: "Workspace") {
+                HStack(spacing: 0) {
+                    stat("Team members", "1")
+                    statDivider
+                    stat("Your meetings", "\(meetingCount)")
+                    statDivider
+                    stat("Used today", usedToday)
+                }
+            }
+
+            SettingsGroup(title: "Compare plans") {
+                PlanTable()
+            }
+
+            SettingsGroup(title: "Contact sales") {
+                SettingsRow(icon: "building.2", title: "AgentPanda for your company",
+                            subtitle: "SSO, admin controls, invoices") {
+                    Button("Talk to us") { BillingPlan.enterprise.contactSales() }
+                        .buttonStyle(VLSecondaryButtonStyle())
+                }
+            }
+        }
+    }
+
+    private var meetingCount: Int { store.notes.filter { $0.startedAt != nil }.count }
+
+    private var usedToday: String {
+        _ = meter.revision
+        return "\(UsageMeter.duration(meter.usedToday())) of \(UsageMeter.duration(UsageMeter.dailyLimit))"
+    }
+
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.vl(12)).foregroundStyle(Color.vlTextSecondary)
+            Text(value)
+                .font(.vl(20, .bold))
+                .foregroundStyle(Color.vlTextPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+    }
+
+    private var statDivider: some View {
+        Rectangle().fill(Color.vlCardBorder).frame(width: 1).padding(.vertical, 12)
+    }
+}
+
+/// A plan on the billing page, at Granola's prices.
+private enum BillingPlan: CaseIterable, Identifiable {
+    case basic, business, enterprise
+
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .basic: return "Basic"
+        case .business: return "Business"
+        case .enterprise: return "Enterprise"
+        }
+    }
+
+    /// US dollars per user per month.
+    var price: Int {
+        switch self {
+        case .basic: return 0
+        case .business: return 14
+        case .enterprise: return 35
+        }
+    }
+
+    /// Opens an email to sales about this plan (there is no checkout yet).
+    func contactSales() {
+        var parts = URLComponents()
+        parts.scheme = "mailto"
+        parts.path = "support@vocallabs.ai"
+        parts.queryItems = [URLQueryItem(name: "subject", value: "AgentPanda \(name)")]
+        if let url = parts.url { NSWorkspace.shared.open(url) }
+    }
+}
+
+/// What each plan has: a tick, a cross or a few words.
+private enum PlanCell {
+    case yes, no
+    case text(String)
+}
+
+/// "Compare plans": a row per feature, a column per plan, Business picked out like Granola's.
+private struct PlanTable: View {
+    private static let headerHeight: CGFloat = 140
+    private static let rowHeight: CGFloat = 44
+    private static let planWidth: CGFloat = 120
+
+    private static let features: [(name: String, cells: [PlanCell])] = [
+        ("Meeting notes", [.yes, .yes, .yes]),
+        ("Dictation in any app", [.yes, .yes, .yes]),
+        ("Google Meet names", [.yes, .yes, .yes]),
+        ("Transcription a day", [.text("12 hours"), .text("Unlimited"), .text("Unlimited")]),
+        ("AI requests a day", [.text("1,000"), .text("Unlimited"), .text("Unlimited")]),
+        ("Shared folders", [.no, .yes, .yes]),
+        ("Priority support", [.no, .yes, .yes]),
+        ("Single sign-on", [.no, .no, .yes]),
+        ("Admin controls", [.no, .no, .yes]),
+    ]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Features")
+                    .vlLabel()
+                    .foregroundStyle(Color.vlTextSecondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(.bottom, 12)
+                    .frame(height: Self.headerHeight)
+                ForEach(Self.features.indices, id: \.self) { row in
+                    Text(Self.features[row].name)
+                        .font(.vl(13))
+                        .foregroundStyle(Color.vlTextPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: Self.rowHeight)
+                        .overlay(alignment: .top) { rule }
+                }
+            }
+            .padding(.leading, 16)
+
+            ForEach(Array(BillingPlan.allCases.enumerated()), id: \.offset) { column, plan in
+                VStack(spacing: 0) {
+                    header(plan).frame(height: Self.headerHeight)
+                    ForEach(Self.features.indices, id: \.self) { row in
+                        cell(Self.features[row].cells[column])
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Self.rowHeight)
+                            .overlay(alignment: .top) { rule }
+                    }
+                }
+                .frame(width: Self.planWidth)
+                .background {
+                    if plan == .business {
+                        RoundedRectangle(cornerRadius: 12).fill(Color.vlControlBg)
+                    }
+                }
+                .overlay {
+                    if plan == .business {
+                        RoundedRectangle(cornerRadius: 12).stroke(Color.vlAccent.opacity(0.55), lineWidth: 1)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.trailing, 8)
+    }
+
+    private var rule: some View {
+        Rectangle().fill(Color.vlCardBorder).frame(height: 1)
+    }
+
+    private func header(_ plan: BillingPlan) -> some View {
+        VStack(spacing: 6) {
+            Text(plan.name).vlLabel().foregroundStyle(plan == .business ? Color.vlAccent : Color.vlTextSecondary)
+            Text("$\(plan.price)").vlHeading(30).foregroundStyle(Color.vlTextPrimary)
+            Text("per user / mo").font(.vl(11)).foregroundStyle(Color.vlTextSecondary)
+            Group {
+                switch plan {
+                case .basic:
+                    Text("Current plan")
+                        .font(.vl(12))
+                        .foregroundStyle(Color.vlTextSecondary)
+                        .padding(.vertical, 6)
+                case .business:
+                    Button("Upgrade") { plan.contactSales() }.buttonStyle(VLAccentButtonStyle())
+                case .enterprise:
+                    Button("Upgrade") { plan.contactSales() }.buttonStyle(VLSecondaryButtonStyle())
+                }
+            }
+            .padding(.top, 6)
+        }
+        .padding(.top, 14)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder
+    private func cell(_ value: PlanCell) -> some View {
+        switch value {
+        case .yes:
+            Image(systemName: "checkmark")
+                .font(.vl(12, .bold))
+                .foregroundStyle(Color.vlAccent)
+                .accessibilityLabel("Included")
+        case .no:
+            Image(systemName: "xmark")
+                .font(.vl(11))
+                .foregroundStyle(Color.vlTextSecondary.opacity(0.6))
+                .accessibilityLabel("Not included")
+        case .text(let words):
+            Text(words).font(.vl(12.5)).foregroundStyle(Color.vlTextPrimary)
+        }
     }
 }

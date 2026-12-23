@@ -34,7 +34,9 @@ final class MeetExtensionBridge: ObservableObject {
     /// Must match `ZIBI_PORT` in extension/background.js.
     nonisolated static let defaultPort: UInt16 = 47823
     /// The extension's Chrome Web Store page. The listing is unlisted, so only this link finds it.
-    nonisolated static let webStoreURL = URL(string: "https://chromewebstore.google.com/detail/panda-for-google-meet/bmggdmojkdnlndlfmjafmjhbbplmlnlo")!
+    /// By id alone: the store redirects to the page whatever the name in its URL (it went from
+    /// "panda-for-google-meet" to AgentPanda's).
+    nonisolated static let webStoreURL = URL(string: "https://chromewebstore.google.com/detail/bmggdmojkdnlndlfmjafmjhbbplmlnlo")!
 
     /// "Add to Chrome": opens the Web Store page in Chrome, which is where it installs, or in the
     /// default browser when Chrome isn't on this Mac (the page then offers to get Chrome).
@@ -229,7 +231,7 @@ final class MeetExtensionBridge: ObservableObject {
         if type == "hello", !greeted.contains(id) {
             greeted.insert(id)
             connectionCount = greeted.count
-            send(["type": "welcome", "v": 1, "app": "Panda", "recording": recording], on: connection)
+            send(["type": "welcome", "v": 1, "app": "AgentPanda", "recording": recording], on: connection)
             bridgeLogger.notice("Extension connected (version \(message["version"] as? String ?? "?", privacy: .public))")
         }
         guard greeted.contains(id) else { return }

@@ -111,41 +111,21 @@ enum PandaFace {
 
 // MARK: - App icon
 
-/// The app icon artwork: the panda on a graphite rounded square with a faint grid and a sprig of
-/// bamboo. Rendered to Resources/AppIcon.icns by scripts/make-app-icon.swift.
+/// The app icon artwork: the AgentPanda logo, the same drawing as the Chrome extension's
+/// (extension/icons/agentpanda.svg; the user's pick when the app became AgentPanda, 2026-12-23), on
+/// the macOS icon grid with a soft shadow. Rendered to Resources/AppIcon.icns by
+/// scripts/make-app-icon.swift, and shown in the app wherever its icon appears.
 struct PandaAppIcon: View {
     var size: CGFloat = 1024
+    /// Blinking, for the landing page; still for the icon file and pictures of system lists.
+    var animated = false
 
     var body: some View {
-        // macOS icon grid: the rounded square is ~80% of the canvas, centered.
-        let tile = size * 0.805
-        let shape = RoundedRectangle(cornerRadius: tile * 0.225, style: .continuous)
-        ZStack {
-            shape
-                .fill(LinearGradient(colors: [PandaColors.rgb(0x222428), PandaColors.rgb(0x0D0E10)],
-                                     startPoint: .top, endPoint: .bottom))
-                .overlay(
-                    IconGrid(step: tile / 8)
-                        .stroke(Color.white.opacity(0.045), lineWidth: tile * 0.004)
-                        .clipShape(shape)
-                )
-                .overlay(
-                    RadialGradient(colors: [PandaColors.bamboo.opacity(0.22), .clear],
-                                   center: .bottom, startRadius: 0, endRadius: tile * 0.7)
-                        .clipShape(shape)
-                )
-                .overlay(shape.stroke(Color.white.opacity(0.10), lineWidth: tile * 0.006))
-                .frame(width: tile, height: tile)
-                .shadow(color: .black.opacity(0.35), radius: size * 0.02, y: size * 0.012)
-            Canvas { context, canvas in
-                BambooSprig.draw(&context, in: CGRect(x: canvas.width * 0.60, y: canvas.height * 0.10,
-                                                      width: canvas.width * 0.30, height: canvas.height * 0.30))
-            }
-            .frame(width: tile, height: tile)
-            PandaMark(size: tile * 0.70)
-                .offset(y: tile * 0.04)
-        }
-        .frame(width: size, height: size)
+        // macOS icon grid: the rounded square is ~80% of the canvas; the logo's tile is 120/128 of
+        // its frame.
+        AgentPandaMark(size: size * 0.805 * 128 / 120, animated: animated)
+            .shadow(color: .black.opacity(0.35), radius: size * 0.02, y: size * 0.012)
+            .frame(width: size, height: size)
     }
 }
 
@@ -224,7 +204,99 @@ enum PandaMenuBarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Panda"
+        image.accessibilityDescription = "AgentPanda"
         return image
+    }
+}
+
+// MARK: - AgentPanda
+
+/// The AgentPanda Chrome extension's logo (extension/icons/agentpanda.svg, the user's design request,
+/// 2026-12-23): a dark tile, the panda's face rising from the bottom with black ears, a nose and a
+/// small mouth, and green "agent" eyes that blink every 2 seconds, as in the extension's popup.
+struct AgentPandaMark: View {
+    var size: CGFloat = 92
+    /// Off for still pictures (the app icon) and with Reduce Motion: the eyes stay open.
+    var animated = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if animated && !reduceMotion {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+                    let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.blinkPeriod)
+                    Canvas { context, canvas in
+                        Self.draw(in: &context, scale: canvas.width / 128, eyesOpen: Self.openness(t))
+                    }
+                }
+            } else {
+                Canvas { context, canvas in
+                    Self.draw(in: &context, scale: canvas.width / 128, eyesOpen: 1)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    /// The eyes blink once every this many seconds (the user asked for 2 s, 2026-12-23), as in the
+    /// extension's popup.
+    static let blinkPeriod: Double = 2
+    /// How long the eyes take to shut and open again.
+    static let blinkLength: Double = 0.28
+
+    /// 1 with the eyes open; down to 0.08 and back over a blink that ends `blinkLength / 2` before
+    /// the period does. `t` is the time into the period, in seconds.
+    static func openness(_ t: Double) -> CGFloat {
+        let middle = blinkPeriod - blinkLength
+        let distance = abs(t - middle) / (blinkLength / 2)
+        return distance >= 1 ? 1 : max(0.08, CGFloat(distance))
+    }
+
+    private static func draw(in context: inout GraphicsContext, scale s: CGFloat, eyesOpen: CGFloat) {
+        let ink = PandaColors.rgb(0x141412)
+        let fur = PandaColors.rgb(0xF3EFE4)
+        func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            CGRect(x: x * s, y: y * s, width: w * s, height: h * s)
+        }
+        func turned(_ path: Path, _ degrees: CGFloat, around x: CGFloat, _ y: CGFloat) -> Path {
+            let c = CGPoint(x: x * s, y: y * s)
+            return path.applying(CGAffineTransform(translationX: c.x, y: c.y)
+                .rotated(by: degrees * .pi / 180)
+                .translatedBy(x: -c.x, y: -c.y))
+        }
+        let tile = Path(roundedRect: rect(4, 4, 120, 120), cornerRadius: 30 * s, style: .continuous)
+        context.fill(tile, with: .color(ink))
+        context.drawLayer { layer in
+            layer.clip(to: tile)
+            layer.fill(Path(ellipseIn: rect(0, 36, 128, 124)), with: .color(fur))
+            // A panda's black ears, sitting on the face's edge, with a light rim so they show on the
+            // dark tile (the user asked for a more panda-like logo, 2026-12-23).
+            for x in [CGFloat(30), 98] {
+                let ear = Path(ellipseIn: rect(x - 15, 27, 30, 30))
+                layer.fill(ear, with: .color(ink))
+                layer.stroke(ear, with: .color(fur), lineWidth: 3.5 * s)
+            }
+        }
+        context.stroke(Path(roundedRect: rect(4.5, 4.5, 119, 119), cornerRadius: 29.5 * s, style: .continuous),
+                       with: .color(.white.opacity(0.16)), lineWidth: max(0.5, s))
+        context.fill(turned(Path(roundedRect: rect(35, 58, 21, 34), cornerRadius: 10.5 * s), 28, around: 45.5, 75),
+                     with: .color(ink))
+        context.fill(turned(Path(roundedRect: rect(72, 58, 21, 34), cornerRadius: 10.5 * s), -28, around: 82.5, 75),
+                     with: .color(ink))
+        // The eyes squeeze shut about their middles when they blink.
+        let eyeHeight = 13 * eyesOpen
+        let eye = PandaColors.rgb(0x5DB57C)
+        context.fill(turned(Path(roundedRect: rect(44.5, 70.5 - eyeHeight / 2, 6, eyeHeight), cornerRadius: min(3, eyeHeight / 2) * s),
+                            28, around: 47.5, 70.5), with: .color(eye))
+        context.fill(turned(Path(roundedRect: rect(77.5, 70.5 - eyeHeight / 2, 6, eyeHeight), cornerRadius: min(3, eyeHeight / 2) * s),
+                            -28, around: 80.5, 70.5), with: .color(eye))
+        // The nose and a small "w" of a mouth.
+        context.fill(Path(ellipseIn: rect(57.5, 85.5, 13, 9)), with: .color(ink))
+        var mouth = Path()
+        mouth.move(to: CGPoint(x: 57.5 * s, y: 97 * s))
+        mouth.addQuadCurve(to: CGPoint(x: 64 * s, y: 97 * s), control: CGPoint(x: 60.75 * s, y: 100.5 * s))
+        mouth.addQuadCurve(to: CGPoint(x: 70.5 * s, y: 97 * s), control: CGPoint(x: 67.25 * s, y: 100.5 * s))
+        context.stroke(mouth, with: .color(ink),
+                       style: StrokeStyle(lineWidth: 2.4 * s, lineCap: .round, lineJoin: .round))
     }
 }

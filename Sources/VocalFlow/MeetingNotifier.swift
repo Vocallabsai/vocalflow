@@ -230,7 +230,7 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
             guard fireIn > 1, fireIn < 24 * 60 * 60 else { continue }
             let content = UNMutableNotificationContent()
             content.title = meeting.title
-            content.body = "Starts in 1 minute — take notes with Panda"
+            content.body = "Starts in 1 minute — take notes with AgentPanda"
             content.sound = .default
             content.categoryIdentifier = NotificationID.category
             content.userInfo = ["eventID": meeting.id, "title": meeting.title]
@@ -283,7 +283,7 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
 
         let content = UNMutableNotificationContent()
         content.title = current?.title ?? title ?? "Google Meet call"
-        content.body = "Take notes with Panda? Names come from Google Meet."
+        content.body = "Take notes with AgentPanda? Names come from Google Meet."
         // Quiet when it only updates the microphone notice of a moment ago.
         content.sound = meetNotices.micNoticeRecently(at: now) ? nil : .default
         content.categoryIdentifier = NotificationID.category

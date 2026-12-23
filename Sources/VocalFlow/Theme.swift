@@ -65,17 +65,24 @@ enum VLPage {
 
 // MARK: - Type
 
+enum VLType {
+    /// Courier Prime looks smaller than SF at the same size (its lowercase is short), so the app's
+    /// text is set this much larger than the sizes written in the views (the user asked for a little
+    /// bigger text, 2026-12-23). The landing page uses `NotypeFont` at notype's own sizes.
+    static let scale: CGFloat = 1.1
+}
+
 extension Font {
     /// The app's text face: Courier Prime, notype's typewriter text. It has Regular and Bold, so
     /// semibold and heavier are Bold and the rest Regular, as notype's CSS weights fall. Falls back
     /// to SF when the font isn't loaded.
     static func vl(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        NotypeFont.sans(size, bold: weight.isBoldFace)
+        NotypeFont.sans(size * VLType.scale, bold: weight.isBoldFace)
     }
 
     /// Labels, buttons and code: also Courier Prime, which is monospaced already.
     static func vlMono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font {
-        NotypeFont.sans(size, bold: weight.isBoldFace)
+        NotypeFont.sans(size * VLType.scale, bold: weight.isBoldFace)
     }
 }
 
@@ -93,7 +100,8 @@ extension View {
 
     /// A small label, uppercase and spaced like notype's kickers ("HOW NOTYPE WORKS").
     func vlLabel(_ size: CGFloat = 11) -> some View {
-        font(NotypeFont.sans(size)).textCase(.uppercase).tracking(size * 0.14)
+        let size = size * VLType.scale
+        return font(NotypeFont.sans(size)).textCase(.uppercase).tracking(size * 0.14)
     }
 }
 

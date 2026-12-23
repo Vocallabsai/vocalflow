@@ -86,7 +86,7 @@ final class LLMServiceBackendTests: XCTestCase {
 
     func testASessionThatEndedTellsTheUserToSignIn() {
         XCTAssertEqual(APIError.http(status: 401, body: nil).userMessage,
-                       "Your Panda session ended (401). Please sign in again.")
+                       "Your AgentPanda session ended (401). Please sign in again.")
     }
 
     /// A used-up daily cap is a 429 with Retry-After; a moment's rate limit is a 429 without it.
