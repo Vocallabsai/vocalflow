@@ -1,5 +1,5 @@
 'use strict';
-// Panda (the Chrome extension for Google Meet): the toolbar popup. Shows whether Panda and the Meet tab are talking, and
+// AgentPanda (the Chrome extension for Google Meet): the toolbar popup. Shows whether the AgentPanda app and the Meet tab are talking, and
 // "Copy report" copies what the extension can see on the Meet page (names and counts), for
 // fixing it when Meet changes.
 
@@ -37,8 +37,8 @@ async function refresh() {
 
   const linked = status?.link === 'connected';
   row('app', linked ? 'ok' : '', linked
-    ? (status.recording ? 'Connected · recording this meeting' : 'Connected · start a meeting in Panda to record')
-    : status?.link === 'connecting' ? 'Connecting…' : 'Not running. Open Panda on this Mac.');
+    ? (status.recording ? 'Connected · recording this meeting' : 'Connected · start a meeting in AgentPanda to record')
+    : status?.link === 'connecting' ? 'Connecting…' : 'Not running. Open AgentPanda on this Mac.');
 
   const meeting = status?.meeting;
   const inCall = Boolean(page?.joined || meeting);
@@ -57,7 +57,7 @@ async function refresh() {
     ? now || `${stats.lastSpeaker || 'Someone'}, ${ago(stats.lastSpeakerAt)}`
     : inCall ? 'Waiting for someone to talk' : '—');
 
-  // Start / Stop notes in Panda, only on the user's click.
+  // Start / Stop notes in AgentPanda, only on the user's click.
   const notes = document.getElementById('notes');
   notes.hidden = !linked;
   if (!busy) {
@@ -67,8 +67,8 @@ async function refresh() {
   }
 
   let hint = '';
-  if (!linked) hint = 'Panda listens only on this Mac (127.0.0.1). Start the Panda app and this turns green.';
-  else if (inCall && !status.recording) hint = 'Names go into the transcript while Panda records the meeting.';
+  if (!linked) hint = 'AgentPanda listens only on this Mac (127.0.0.1). Start the app and this turns green.';
+  else if (inCall && !status.recording) hint = 'Names go into the transcript while AgentPanda records the meeting.';
   document.getElementById('hint').textContent = hint;
   return { status, page };
 }
@@ -80,8 +80,8 @@ document.getElementById('notes').addEventListener('click', async (event) => {
   button.disabled = true;
   button.textContent = button.dataset.action === 'stop' ? 'Stopping…' : 'Starting…';
   const answer = await chrome.runtime.sendMessage({ type: 'command', action: button.dataset.action }).catch(() => null);
-  if (!answer?.ok) document.getElementById('hint').textContent = 'Panda isn\u2019t connected. Open Panda on this Mac.';
-  // Panda says when it starts or stops recording; the next refresh shows it.
+  if (!answer?.ok) document.getElementById('hint').textContent = 'AgentPanda isn\u2019t connected. Open the app on this Mac.';
+  // The app says when it starts or stops recording; the next refresh shows it.
   setTimeout(() => { busy = false; refresh(); }, 1500);
 });
 

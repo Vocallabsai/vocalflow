@@ -2,20 +2,36 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Panda</title>
+  <title>AgentPanda</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header>
-    <img src="../icons/icon48.png" alt="" width="28" height="28">
+    <!-- The logo (../icons/agentpanda.svg), with its green eyes blinking. -->
+    <svg class="logo" viewBox="0 0 128 128" width="36" height="36" aria-hidden="true">
+      <defs><clipPath id="t"><rect x="4" y="4" width="120" height="120" rx="30"/></clipPath></defs>
+      <rect x="4" y="4" width="120" height="120" rx="30" fill="#141412"/>
+      <g clip-path="url(#t)">
+        <ellipse cx="64" cy="98" rx="64" ry="62" fill="#F3EFE4"/>
+        <circle cx="30" cy="42" r="15" fill="#141412" stroke="#F3EFE4" stroke-width="3.5"/>
+        <circle cx="98" cy="42" r="15" fill="#141412" stroke="#F3EFE4" stroke-width="3.5"/>
+      </g>
+      <rect x="4.5" y="4.5" width="119" height="119" rx="29.5" fill="none" stroke="#fff" stroke-opacity=".16"/>
+      <rect x="35" y="58" width="21" height="34" rx="10.5" transform="rotate(28 45.5 75)" fill="#141412"/>
+      <rect x="72" y="58" width="21" height="34" rx="10.5" transform="rotate(-28 82.5 75)" fill="#141412"/>
+      <g transform="rotate(28 47.5 70.5)"><rect class="eye" x="44.5" y="64" width="6" height="13" rx="3" fill="#5DB57C"/></g>
+      <g transform="rotate(-28 80.5 70.5)"><rect class="eye" x="77.5" y="64" width="6" height="13" rx="3" fill="#5DB57C"/></g>
+      <ellipse cx="64" cy="90" rx="6.5" ry="4.5" fill="#141412"/>
+      <path d="M57.5 97 q3.25 3.5 6.5 0 q3.25 3.5 6.5 0" fill="none" stroke="#141412" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
     <div>
-      <h1>Panda</h1>
+      <h1>AgentPanda</h1>
       <p class="muted">Real names in your meeting transcripts</p>
     </div>
   </header>
 
   <ul class="checks">
-    <li id="app"><span class="dot"></span><div><strong>Panda app</strong><small></small></div></li>
+    <li id="app"><span class="dot"></span><div><strong>Mac app</strong><small></small></div></li>
     <li id="meet"><span class="dot"></span><div><strong>Google Meet</strong><small></small></div></li>
     <li id="names"><span class="dot"></span><div><strong>Names</strong><small></small></div></li>
     <li id="speaking"><span class="dot"></span><div><strong>Who's speaking</strong><small></small></div></li>
