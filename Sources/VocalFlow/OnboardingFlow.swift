@@ -183,13 +183,15 @@ private struct SignInStep: View {
 
     var body: some View {
         GeometryReader { geo in
-            let cardWidth = min(560, geo.size.width * 0.42)
-            let cardHeight = min(600, geo.size.height - 150)
-            let gap = min(80, max(40, geo.size.width * 0.05))
+            // Grows up to 30% on a big screen (a 27" monitor), so it doesn't sit small in the middle.
+            let big = min(1.3, max(1, min(geo.size.width / 1710, geo.size.height / 980)))
+            let cardWidth = min(560 * big, geo.size.width * 0.42)
+            let cardHeight = min(600 * big, geo.size.height - 150)
+            let gap = min(80 * big, max(40, geo.size.width * 0.05))
             HStack(alignment: .center, spacing: gap) {
                 SignInPoster(hotkey: hotkey, width: cardWidth, height: cardHeight)
                 form
-                    .frame(width: min(380, geo.size.width - cardWidth - gap - 80), alignment: .leading)
+                    .frame(width: min(380 * big, geo.size.width - cardWidth - gap - 80), alignment: .leading)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
