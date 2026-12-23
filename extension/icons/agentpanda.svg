@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- AgentPanda: a dark tile, the panda's face rising from the bottom with black ears (a light rim
+       shows them on the tile), a nose and a small mouth, and green "agent" eyes.
+       The toolbar and store icons (icon16/32/48/128.png) are rendered from this file; the popup
+       inlines the same drawing with blinking eyes, and the Mac app draws it in PandaMark.swift. -->
+  <defs><clipPath id="t"><rect x="4" y="4" width="120" height="120" rx="30"/></clipPath></defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="#141412"/>
+  <g clip-path="url(#t)">
+    <ellipse cx="64" cy="98" rx="64" ry="62" fill="#F3EFE4"/>
+    <circle cx="30" cy="42" r="15" fill="#141412" stroke="#F3EFE4" stroke-width="3.5"/>
+    <circle cx="98" cy="42" r="15" fill="#141412" stroke="#F3EFE4" stroke-width="3.5"/>
+  </g>
+  <rect x="4.5" y="4.5" width="119" height="119" rx="29.5" fill="none" stroke="#fff" stroke-opacity=".16"/>
+  <rect x="35" y="58" width="21" height="34" rx="10.5" transform="rotate(28 45.5 75)" fill="#141412"/>
+  <rect x="72" y="58" width="21" height="34" rx="10.5" transform="rotate(-28 82.5 75)" fill="#141412"/>
+  <rect x="44.5" y="64" width="6" height="13" rx="3" transform="rotate(28 47.5 70.5)" fill="#5DB57C"/>
+  <rect x="77.5" y="64" width="6" height="13" rx="3" transform="rotate(-28 80.5 70.5)" fill="#5DB57C"/>
+  <ellipse cx="64" cy="90" rx="6.5" ry="4.5" fill="#141412"/>
+  <path d="M57.5 97 q3.25 3.5 6.5 0 q3.25 3.5 6.5 0" fill="none" stroke="#141412" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -30,7 +30,16 @@ body {
 }
 
 header { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
-header img { border-radius: 7px; }
+header .logo { flex: none; }
+/* The logo's eyes blink every 2 seconds, like the Mac app's logo: a quick squeeze shut (0.28 s) and
+   open again. */
+.logo .eye { transform-box: fill-box; transform-origin: center; animation: blink 2s infinite; }
+@keyframes blink {
+  0%, 79%, 100% { transform: scaleY(1); }
+  86% { transform: scaleY(0.08); }
+  93% { transform: scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) { .logo .eye { animation: none; } }
 h1 { margin: 0; font: 500 15px/1.2 var(--sans); letter-spacing: -0.01em; }
 .muted { color: var(--muted); margin: 0; font-size: 12px; }
 
