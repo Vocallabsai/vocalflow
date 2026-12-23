@@ -145,6 +145,7 @@ final class WorkspacesTests: XCTestCase {
         XCTAssertEqual(problem, "Already invited.")
         XCTAssertEqual(WorkspaceError(status: 409, code: "last_admin", message: "").userMessage, "Make someone else an admin first.")
         XCTAssertEqual(WorkspaceError(status: 403, code: "wrong_person", message: "").userMessage, "This invite is for another number.")
+        XCTAssertEqual(WorkspaceError(status: 403, code: "enterprise_only", message: "").userMessage, "Teams come with Enterprise.")
     }
 
     func testTeamNoteDetailDecodesItsTranscript() throws {

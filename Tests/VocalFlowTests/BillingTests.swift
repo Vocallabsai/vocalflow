@@ -191,6 +191,36 @@ final class BillingTests: XCTestCase {
                        "Couldn't get the invoice. Try again.")
     }
 
+    func testEnterpriseIsBoughtLikeBusiness() throws {
+        let json = """
+        {"plan":"basic","paid_until":null,
+         "price":{"usd_cents":1400,"fx_rate":92.8,"rate_date":"2026-12-23","base_paise":129900,"gst_paise":23400,"charge_paise":153300},
+         "enterprise_price":{"usd_cents":3500,"fx_rate":92.8,"rate_date":"2026-12-23","base_paise":324800,"gst_paise":58500,"charge_paise":383300},
+         "limits":null,"can_buy":true}
+        """
+        let status = try BillingService.decoder.decode(BillingStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(status.price(for: .business)?.chargePaise, 153_300)
+        XCTAssertEqual(status.price(for: .enterprise)?.chargePaise, 383_300)
+        XCTAssertNil(status.price(for: .basic))
+        XCTAssertTrue(status.isBuyable(.enterprise))
+        XCTAssertFalse(status.isBuyable(.basic))
+
+        // The checkout says which plan; Business when nothing else is asked for.
+        let customer = BillingCustomer(email: "a@b.co", state: "KA")
+        for (plan, sent) in [(PlanTier.enterprise, "enterprise"), (.business, "business")] {
+            let body = try JSONSerialization.jsonObject(with: BillingService.checkoutBody(customer, plan: plan)) as? [String: Any]
+            XCTAssertEqual(body?["plan"] as? String, sent)
+            XCTAssertEqual(body?["email"] as? String, "a@b.co")
+        }
+
+        // A past payment says what it was for; an older server's says nothing (Business).
+        let receipts = try BillingService.decoder.decode([BillingReceipt].self, from: Data("""
+        [{"payment_id":"p1","plan":"enterprise","charge_paise":383300,"paid_at":null,"credited":true,"invoice_number":null},
+         {"payment_id":"p2","charge_paise":153300,"paid_at":null,"credited":true,"invoice_number":null}]
+        """.utf8))
+        XCTAssertEqual(receipts.map(\.tier), [.enterprise, .business])
+    }
+
     func testInvoiceFilesAreNamedAfterTheirNumber() {
         XCTAssertEqual(InvoiceFile.name(invoiceNumber: "INV/2026-27/0001", paymentID: "7c41c6b6-1494"),
                        "AgentPanda invoice INV-2026-27-0001.pdf")

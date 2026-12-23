@@ -136,6 +136,7 @@ struct WorkspaceError: Error, Equatable {
         case "wrong_person": return "This invite is for another number."
         case "expired": return "This invite has expired."
         case "bad_request": return "Check the number and try again."
+        case "enterprise_only": return "Teams come with Enterprise."
         default:
             if status == 401 { return "Your session ended. Sign in again." }
             if status == 404 { return "Not found." }

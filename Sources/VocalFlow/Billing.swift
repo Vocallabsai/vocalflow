@@ -2,10 +2,11 @@ import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
-// AgentPanda Business, paid through Veyro (VocalLabs' PhonePe payments service) by way of Zibi's
-// server: the app never sees a payment key. The server prices a month of Business ($14 in rupees
-// at the day's rate, plus 18% GST), starts the payment, and grants the month once Veyro says the
-// money arrived (superduperfast `zibi/billing`, the user's request on 2026-12-23).
+// AgentPanda Business and Enterprise, paid through Veyro (VocalLabs' PhonePe payments service) by
+// way of Zibi's server: the app never sees a payment key. The server prices a month ($14 Business,
+// $35 Enterprise, in rupees at the day's rate plus 18% GST), starts the payment, and grants the
+// month once Veyro says the money arrived (superduperfast `zibi/billing`, the user's request on
+// 2026-12-23; Enterprise became something to buy the same day).
 //
 //   GET  /zibi/billing                         plan, paid_until, prices, limits
 //   POST /zibi/billing/checkout                customer details -> payment_id, checkout_url
@@ -41,7 +42,19 @@ struct BillingStatus: Decodable, Equatable {
     /// Units of each currency per US dollar, to show prices in the viewer's own currency.
     let usdRates: [String: Double]?
 
-    var isBuyable: Bool { (canBuy ?? true) && price != nil }
+    var isBuyable: Bool { isBuyable(.business) }
+
+    /// A month of `tier` as the server prices it (Basic has none).
+    func price(for tier: PlanTier) -> BillingPrice? {
+        switch tier {
+        case .basic: return nil
+        case .business: return price
+        case .enterprise: return enterprisePrice
+        }
+    }
+
+    /// The server can take a payment for a month of `tier` now.
+    func isBuyable(_ tier: PlanTier) -> Bool { (canBuy ?? true) && price(for: tier) != nil }
 
     /// The plan in force: Business or Enterprise until `paid_until`, else Basic.
     func tier(now: Date = Date()) -> PlanTier {
@@ -60,9 +73,12 @@ struct BillingStatus: Decodable, Equatable {
 }
 
 /// What an account pays for. Limits are per account (the phone number signed in), the same in
-/// every workspace.
-enum PlanTier: String, Equatable {
+/// every workspace. Business and Enterprise are bought a month at a time; Enterprise also makes
+/// team workspaces.
+enum PlanTier: String, Equatable, Identifiable {
     case basic, business, enterprise
+
+    var id: String { rawValue }
 
     var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 
@@ -97,6 +113,8 @@ struct BillingPayment: Decodable, Equatable {
 /// has raised the GST invoice; until then there is nothing to download.
 struct BillingReceipt: Decodable, Equatable, Identifiable {
     let paymentId: String
+    /// "business" or "enterprise" (missing from older servers: business).
+    let plan: String?
     let chargePaise: Int
     let paidAt: Date?
     /// The month was given (false only while the server is still confirming it).
@@ -104,6 +122,7 @@ struct BillingReceipt: Decodable, Equatable, Identifiable {
     let invoiceNumber: String?
 
     var id: String { paymentId }
+    var tier: PlanTier { PlanTier(rawValue: plan ?? "") ?? .business }
 }
 
 private struct BillingReceipts: Decodable {
@@ -292,9 +311,16 @@ struct BillingService {
         try await send(BillingStatus.self, "zibi/billing")
     }
 
-    func checkout(_ customer: BillingCustomer) async throws -> BillingCheckout {
-        let body = try JSONSerialization.data(withJSONObject: customer.json, options: [.sortedKeys])
-        return try await send(BillingCheckout.self, "zibi/billing/checkout", method: "POST", body: body)
+    func checkout(_ customer: BillingCustomer, plan: PlanTier = .business) async throws -> BillingCheckout {
+        try await send(BillingCheckout.self, "zibi/billing/checkout", method: "POST",
+                       body: Self.checkoutBody(customer, plan: plan))
+    }
+
+    /// The checkout request: the invoice details and the plan a month is bought of.
+    static func checkoutBody(_ customer: BillingCustomer, plan: PlanTier) throws -> Data {
+        var body = customer.json
+        body["plan"] = plan.rawValue
+        return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     }
 
     func payment(_ id: String) async throws -> BillingPayment {
@@ -448,12 +474,12 @@ final class BillingStore: ObservableObject {
         }
     }
 
-    /// Starts a payment for a month of Business and opens its checkout in the browser.
-    func startCheckout(_ customer: BillingCustomer) async {
+    /// Starts a payment for a month of `plan` and opens its checkout in the browser.
+    func startCheckout(_ customer: BillingCustomer, plan: PlanTier = .business) async {
         polling?.cancel()
         checkout = .starting
         do {
-            let started = try await service.checkout(customer)
+            let started = try await service.checkout(customer, plan: plan)
             checkout = .waiting(paymentID: started.paymentId, url: started.checkoutUrl, expiresAt: started.expiresAt)
             NSWorkspace.shared.open(started.checkoutUrl)
             poll(started.paymentId, until: started.expiresAt)
