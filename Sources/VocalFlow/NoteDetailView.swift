@@ -111,8 +111,10 @@ struct NoteDetailView: View {
                        actionTitle: "Dismiss", action: { recorder.lastError = nil })
             }
 
-            TextField("New note", text: binding(\.title, default: ""))
+            // Wraps a long title onto more lines instead of cutting it off at the column's edge.
+            TextField("New note", text: binding(\.title, default: ""), axis: .vertical)
                 .textFieldStyle(.plain)
+                .lineLimit(1...3)
                 .font(.vl(32))
                 .tracking(-0.4)
                 .foregroundStyle(Color.vlTextPrimary)
@@ -151,10 +153,19 @@ struct NoteDetailView: View {
         HStack(spacing: 6) {
             tabPicker
             if let note {
-                // Can shorten (with "…") so the toolbar never runs past the note's column.
-                Chip(icon: "calendar", text: Self.dateText(note) + durationText(note))
-                    .lineLimit(1)
-                    .layoutPriority(-1)
+                // Gives up words before the toolbar runs past the note's column (a narrow window):
+                // the date and length, then the date, then only the icon, with it all in the tooltip.
+                ViewThatFits(in: .horizontal) {
+                    Chip(icon: "calendar", text: Self.dateText(note) + durationText(note)).fixedSize()
+                    Chip(icon: "calendar", text: Self.dateText(note)).fixedSize()
+                    Image(systemName: "calendar")
+                        .font(.vl(12))
+                        .foregroundStyle(Color.vlTextSecondary)
+                        .frame(width: 30, height: 30)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.vlControlBorder, lineWidth: 1))
+                }
+                .layoutPriority(-1)
+                .help(Self.dateText(note) + durationText(note))
                 Menu {
                     Button("None") { update { $0.folderID = nil } }
                     ForEach(store.folders) { folder in

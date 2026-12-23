@@ -302,7 +302,11 @@ private struct LandingNav: View {
                 ForEach(NavMenu.allCases, id: \.self) { menu in
                     menuButton(menu).zIndex(open == menu ? 1 : 0)
                 }
-                NavItem(title: "How it works") { onJump(.how) }
+                // A narrow window (down to the app's 860 pt) has no room for all four on one line;
+                // the hero's "See how it works" still goes there.
+                if page.content >= 900 {
+                    NavItem(title: "How it works") { onJump(.how) }
+                }
                 NavItem(title: "FAQ") { onJump(.faq) }
             }
             .zIndex(1)
@@ -369,7 +373,7 @@ private struct NavItem: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(title).font(NotypeFont.sans(14.5))
+                Text(title).font(NotypeFont.sans(14.5)).lineLimit(1).fixedSize()
                 if chevron {
                     Image(systemName: "chevron.down")
                         .font(NotypeFont.sans(10, bold: true))

@@ -67,26 +67,31 @@ struct AppSettingsView: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 18)
 
-            profileHeader.padding(.bottom, 18)
+            // Scrolls when the window is shorter than the list (the app's smallest is 560 pt), so
+            // "Back to notes" and "Log out" stay in view.
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 2) {
+                    profileHeader.padding(.bottom, 18)
 
-            item("Preferences", "slider.horizontal.3", .preferences)
-            item("Profile", "person", .profile)
-            item("Calendar", "calendar", .calendar)
-            item("Notifications", "bell", .notifications)
-            item("Billing", "creditcard", .billing)
+                    item("Preferences", "slider.horizontal.3", .preferences)
+                    item("Profile", "person", .profile)
+                    item("Calendar", "calendar", .calendar)
+                    item("Notifications", "bell", .notifications)
+                    item("Billing", "creditcard", .billing)
 
-            sectionLabel("Voice typing")
-            item("Dictation", "waveform", .voice(.dictation))
-            item("Transcription", "text.bubble", .voice(.transcription))
-            item("AI Polish", "sparkles", .voice(.aiPolish))
-            item("Corrections", "checkmark.seal", .voice(.corrections))
-            item("Dictionary", "character.book.closed", .voice(.focusWords))
+                    sectionLabel("Voice typing")
+                    item("Dictation", "waveform", .voice(.dictation))
+                    item("Transcription", "text.bubble", .voice(.transcription))
+                    item("AI Polish", "sparkles", .voice(.aiPolish))
+                    item("Corrections", "checkmark.seal", .voice(.corrections))
+                    item("Dictionary", "character.book.closed", .voice(.focusWords))
 
-            sectionLabel("App")
-            item("Permissions", "lock.shield", .voice(.permissions))
-            item("About", "info.circle", .voice(.about))
-
-            Spacer(minLength: 8)
+                    sectionLabel("App")
+                    item("Permissions", "lock.shield", .voice(.permissions))
+                    item("About", "info.circle", .voice(.about))
+                }
+                .padding(.bottom, 8)
+            }
 
             if account.isSignedIn {
                 Button { confirmLogout = true } label: {
