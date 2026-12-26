@@ -34,7 +34,7 @@ class KeyboardViewController: UIInputViewController {
     private var awaitingStart = false
     private var startAnswered = false
 
-    // Zibi's bee colours (Theme.swift in the app): warm near-black, cream text, honey accent,
+    // AgentPanda's bee colours (Theme.swift in the app): warm near-black, cream text, honey accent,
     // and charcoal (never white) on honey.
     private static func rgb(_ hex: UInt32) -> UIColor {
         UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
@@ -57,7 +57,7 @@ class KeyboardViewController: UIInputViewController {
             self?.refreshFromState()
         }
         if !hasFullAccess {
-            statusLabel.text = "Enable “Allow Full Access” for Zibi in Settings → General → Keyboard — dictation needs it to hand text back."
+            statusLabel.text = "Enable “Allow Full Access” for AgentPanda in Settings → General → Keyboard — dictation needs it to hand text back."
         }
     }
 
@@ -104,7 +104,7 @@ class KeyboardViewController: UIInputViewController {
         if staleRecording || staleTranscribing {
             SharedTranscript.clearState()
             mode = .idle
-            statusLabel.text = "Lost the connection to Zibi — tap 🎤 to try again."
+            statusLabel.text = "Lost the connection to AgentPanda — tap 🎤 to try again."
             return
         }
 
@@ -147,7 +147,7 @@ class KeyboardViewController: UIInputViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self else { return }
             self.awaitingStart = false
-            // The app answered (e.g. "Open Zibi and sign in"): the message is already showing.
+            // The app answered (e.g. "Open AgentPanda and sign in"): the message is already showing.
             if self.startAnswered { return }
             if let state = SharedTranscript.readState(),
                state.phase == .recording,
@@ -229,7 +229,7 @@ class KeyboardViewController: UIInputViewController {
             }
             responder = current.next
         }
-        statusLabel.text = "Couldn't open Zibi — open it from your home screen."
+        statusLabel.text = "Couldn't open AgentPanda — open it from your home screen."
     }
 
     // MARK: UI construction

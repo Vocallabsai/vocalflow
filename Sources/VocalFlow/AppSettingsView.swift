@@ -244,7 +244,7 @@ private struct SettingsGroup<Content: View>: View {
     }
 }
 
-/// Whether the Zibi browser extension is talking to this app (it names Google Meet speakers).
+/// Whether the AgentPanda browser extension is talking to this app (it names Google Meet speakers).
 private struct MeetExtensionRow: View {
     @ObservedObject var bridge: MeetExtensionBridge
 
@@ -532,7 +532,7 @@ private struct ProfilePage: View {
 }
 
 private extension View {
-    /// "Log out of Zibi?" — logging out goes back to the landing page; notes stay on the Mac.
+    /// "Log out of AgentPanda?" — logging out goes back to the landing page; notes stay on the Mac.
     func logoutConfirmation(isPresented: Binding<Bool>, account: AccountManager) -> some View {
         alert("Log out of AgentPanda?", isPresented: isPresented) {
             Button("Log out", role: .destructive) { account.signOut() }

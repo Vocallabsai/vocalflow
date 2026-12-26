@@ -38,7 +38,7 @@ public sealed class DictationStream
 }
 
 /// <summary>
-/// Push-to-talk speech-to-text through Zibi's server (<c>/zibi/listen</c>, passed through to Deepgram
+/// Push-to-talk speech-to-text through AgentPanda's server (<c>/panda/listen</c>, passed through to Deepgram
 /// live transcription), signed with the user's login token. Port of the macOS DeepgramService:
 /// audio sent before the socket opens is buffered; on key release the <c>CloseStream</c> message goes
 /// out after that audio; the words are delivered when the server closes the socket (or after
@@ -72,20 +72,20 @@ public sealed class DeepgramService
     public Action<string>? OnPartialTranscript;
 
     /// <summary>
-    /// A dictation couldn't reach Zibi's server (even after a retry), or lost it mid-recording: a
+    /// A dictation couldn't reach AgentPanda's server (even after a retry), or lost it mid-recording: a
     /// message for the user. May fire on a background thread.
     /// </summary>
     public Action<string>? OnConnectionError;
 
-    private readonly ZibiBackend _backend;
+    private readonly PandaBackend _backend;
     private readonly HttpClient _http;
     private readonly object _lock = new();
     /// <summary>The latest press: the one whose live text the overlay shows.</summary>
     private DictationStream? _current;
 
-    public DeepgramService(ZibiBackend? backend = null, HttpMessageHandler? handler = null)
+    public DeepgramService(PandaBackend? backend = null, HttpMessageHandler? handler = null)
     {
-        _backend = backend ?? ZibiBackend.Shared;
+        _backend = backend ?? PandaBackend.Shared;
         _http = handler == null ? SharedHttp : new HttpClient(handler, disposeHandler: false);
     }
 
@@ -105,7 +105,7 @@ public sealed class DeepgramService
     }
 
     /// <summary>
-    /// Opens the stream's socket through Zibi's server, signed with the login token. Audio sent since
+    /// Opens the stream's socket through AgentPanda's server, signed with the login token. Audio sent since
     /// <see cref="BeginSession"/> is flushed once it opens.
     /// </summary>
     public void Connect(DictationStream stream, string token, string model, string language,
@@ -320,14 +320,14 @@ public sealed class DeepgramService
     /// <summary>What to tell the user when dictation can't reach the server. Internal for tests.</summary>
     internal static string ConnectionMessage(int? status, bool opened, Exception? error)
     {
-        if (opened) return "Dictation: lost the connection to Zibi's server. The words so far were kept.";
+        if (opened) return "Dictation: lost the connection to AgentPanda's server. The words so far were kept.";
         return status switch
         {
-            401 or 403 => "Dictation: Zibi's server couldn't check your sign-in. Try again in a moment.",
-            404 => "Dictation: Zibi's server doesn't have speech-to-text yet.",
-            503 => "Dictation: speech-to-text isn't set up on Zibi's server.",
-            { } code => $"Dictation: Zibi's server answered {code}. Try again.",
-            null => $"Dictation: couldn't reach Zibi's server ({DeepgramSocket.Describe(error)}).",
+            401 or 403 => "Dictation: AgentPanda's server couldn't check your sign-in. Try again in a moment.",
+            404 => "Dictation: AgentPanda's server doesn't have speech-to-text yet.",
+            503 => "Dictation: speech-to-text isn't set up on AgentPanda's server.",
+            { } code => $"Dictation: AgentPanda's server answered {code}. Try again.",
+            null => $"Dictation: couldn't reach AgentPanda's server ({DeepgramSocket.Describe(error)}).",
         };
     }
 
@@ -432,7 +432,7 @@ public sealed class DeepgramService
 
     // MARK: - Models
 
-    /// <summary>Deepgram's streaming models, through Zibi's server (<c>/zibi/models</c>).</summary>
+    /// <summary>Deepgram's streaming models, through AgentPanda's server (<c>/panda/models</c>).</summary>
     public async Task<IReadOnlyList<DeepgramModel>> FetchModelsAsync()
     {
         var token = await _backend.TokenAsync().ConfigureAwait(false) ?? throw ApiException.SignedOut();

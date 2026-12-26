@@ -247,8 +247,8 @@ class AppState: ObservableObject {
     /// mute system audio (the other people on the call) mid-meeting.
     @Published var isMeetingActive = false
 
-    /// AI runs on Zibi's server for any signed-in user (no keys or models to set up).
-    var isLLMConfigured: Bool { ZibiBackend.shared.isSignedIn }
+    /// AI runs on AgentPanda's server for any signed-in user (no keys or models to set up).
+    var isLLMConfigured: Bool { PandaBackend.shared.isSignedIn }
 
     // MARK: - Preferences (meeting notes)
 

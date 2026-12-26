@@ -8,7 +8,7 @@ namespace VocalFlow.Services;
 
 /// <summary>
 /// Records a meeting into a note: mic → "Me" stream, system audio (WASAPI loopback) → "Them" stream
-/// with Deepgram diarization ("Speaker 1", "Speaker 2"…), each through its own connection to Zibi's
+/// with Deepgram diarization ("Speaker 1", "Speaker 2"…), each through its own connection to AgentPanda's
 /// server. Final lines are appended to the note's transcript and saved every few seconds; on stop the
 /// transcript is flushed and AI notes are written. Port of the macOS MeetingRecorder. Used from the UI
 /// thread; property changes are raised there.
@@ -79,9 +79,9 @@ public sealed class MeetingRecorder : INotifyPropertyChanged
     public void Start(Guid noteId)
     {
         if (State != RecorderState.Idle) return;
-        if (!ZibiBackend.Shared.IsSignedIn)
+        if (!PandaBackend.Shared.IsSignedIn)
         {
-            LastError = "Sign in to Zibi to record meetings.";
+            LastError = "Sign in to AgentPanda to record meetings.";
             return;
         }
         if (_store.Note(noteId) is not { } note) return;
@@ -188,7 +188,7 @@ public sealed class MeetingRecorder : INotifyPropertyChanged
     {
         if (!_appState.IsLlmConfigured)
         {
-            LastError = "Sign in to Zibi to generate notes.";
+            LastError = "Sign in to AgentPanda to generate notes.";
             return;
         }
         if (_enhancing.Contains(noteId) || _store.Note(noteId) is not { } note) return;

@@ -51,7 +51,7 @@ final class MeetExtensionBridgeTests: XCTestCase {
         XCTAssertTrue(status.contains("\"recording\":true"), status)
     }
 
-    /// A web page's WebSocket carries the page's own origin, so a site can't reach Zibi.
+    /// A web page's WebSocket carries the page's own origin, so a site can't reach AgentPanda.
     func testAWebsiteIsRefused() async throws {
         let (bridge, port) = try await startBridge()
         defer { bridge.stop() }

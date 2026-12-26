@@ -1,23 +1,23 @@
 namespace VocalFlow.Core;
 
 /// <summary>
-/// Where Zibi's speech-to-text and AI run: the superduperfast server, which holds the Deepgram and
+/// Where AgentPanda's speech-to-text and AI run: the superduperfast server, which holds the Deepgram and
 /// OpenRouter keys. Requests are signed with the user's Subspace login token, so users never enter
-/// API keys. Port of the macOS ZibiBackend.
+/// API keys. Port of the macOS PandaBackend.
 ///
-/// - <c>GET  /zibi/listen</c>  WebSocket, passed through to Deepgram live transcription (same query params)
-/// - <c>POST /zibi/polish</c>  OpenAI-style chat completions (the server picks the model)
-/// - <c>GET  /zibi/models</c>  Deepgram's model list
+/// - <c>GET  /panda/listen</c>  WebSocket, passed through to Deepgram live transcription (same query params)
+/// - <c>POST /panda/polish</c>  OpenAI-style chat completions (the server picks the model)
+/// - <c>GET  /panda/models</c>  Deepgram's model list
 ///
-/// The address is <see cref="DefaultBaseUrl"/>; the <c>ZIBI_BACKEND_URL</c> environment variable points
+/// The address is <see cref="DefaultBaseUrl"/>; the <c>PANDA_BACKEND_URL</c> environment variable points
 /// it at another server (plain http only for localhost / 127.0.0.1).
 /// </summary>
-public sealed class ZibiBackend
+public sealed class PandaBackend
 {
     public const string DefaultBaseUrl = "https://superapi.subspace.money";
-    public const string EnvironmentVariable = "ZIBI_BACKEND_URL";
+    public const string EnvironmentVariable = "PANDA_BACKEND_URL";
 
-    public static ZibiBackend Shared { get; } = new(ConfiguredBaseUri());
+    public static PandaBackend Shared { get; } = new(ConfiguredBaseUri());
 
     /// <summary>Something needs the account while signed out (e.g. the dictation hotkey): show sign-in.</summary>
     public event Action? SignInNeeded;
@@ -28,9 +28,9 @@ public sealed class ZibiBackend
     private Func<Task<string?>>? _tokenSource;
     private bool _signedIn;
 
-    public ZibiBackend(Uri baseUri) => BaseUri = baseUri;
+    public PandaBackend(Uri baseUri) => BaseUri = baseUri;
 
-    /// <summary>The <c>ZIBI_BACKEND_URL</c> override when it is valid, else production.</summary>
+    /// <summary>The <c>PANDA_BACKEND_URL</c> override when it is valid, else production.</summary>
     public static Uri ConfiguredBaseUri()
         => ParseBaseUrl(Environment.GetEnvironmentVariable(EnvironmentVariable)) ?? new Uri(DefaultBaseUrl);
 
@@ -85,14 +85,14 @@ public sealed class ZibiBackend
     {
         get
         {
-            var b = new UriBuilder(Route("zibi/listen"));
+            var b = new UriBuilder(Route("panda/listen"));
             b.Scheme = b.Scheme == Uri.UriSchemeHttps ? "wss" : "ws";
             return b.Uri;
         }
     }
 
-    public Uri PolishUri => Route("zibi/polish");
-    public Uri ModelsUri => Route("zibi/models");
+    public Uri PolishUri => Route("panda/polish");
+    public Uri ModelsUri => Route("panda/models");
 
     private Uri Route(string path)
     {

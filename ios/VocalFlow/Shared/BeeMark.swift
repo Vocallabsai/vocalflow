@@ -1,8 +1,8 @@
 import SwiftUI
 
-// Zibi's mascot: an original bee, drawn in code so it stays sharp at any size and can move.
+// AgentPanda's mascot: an original bee, drawn in code so it stays sharp at any size and can move.
 // iOS copy of Sources/VocalFlow/BeeMark.swift without the AppKit menu-bar icon (`BeeMenuBarIcon`);
-// the bee, its colours and `ZibiAppIcon` are unchanged.
+// the bee, its colours and `PandaAppIcon` are unchanged.
 
 /// The bee, facing right. `animated`: wings flutter and the bee gently hovers.
 struct BeeMark: View {
@@ -175,7 +175,7 @@ private struct BeeWing: Shape {
 
 /// The app icon artwork: the bee on a warm charcoal rounded square with a faint honeycomb.
 /// Rendered to Resources/AppIcon.icns by scripts/make-app-icon.swift.
-struct ZibiAppIcon: View {
+struct PandaAppIcon: View {
     var size: CGFloat = 1024
 
     var body: some View {

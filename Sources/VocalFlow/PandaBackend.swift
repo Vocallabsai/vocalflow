@@ -1,22 +1,22 @@
 import Foundation
 
-/// Where Zibi's speech-to-text and AI run: the superduperfast server, which holds the Deepgram and
+/// Where AgentPanda's speech-to-text and AI run: the superduperfast server, which holds the Deepgram and
 /// OpenRouter keys. The app signs its requests with the user's Subspace login token, so users never
 /// enter API keys.
 ///
-/// - `GET  /zibi/listen`  WebSocket, passed through to Deepgram live transcription (same query params)
-/// - `POST /zibi/polish`  OpenAI-style chat completions, answered by OpenRouter (the server picks the model)
-/// - `GET  /zibi/models`  Deepgram's model list
+/// - `GET  /panda/listen`  WebSocket, passed through to Deepgram live transcription (same query params)
+/// - `POST /panda/polish`  OpenAI-style chat completions, answered by OpenRouter (the server picks the model)
+/// - `GET  /panda/models`  Deepgram's model list
 ///
-/// The server address is `ZibiBackendURL` in Info.plist.
-final class ZibiBackend: @unchecked Sendable {
-    static let shared = ZibiBackend()
+/// The server address is `PandaBackendURL` in Info.plist.
+final class PandaBackend: @unchecked Sendable {
+    static let shared = PandaBackend()
 
     /// Posted (main queue) when something needs the account while signed out, e.g. the dictation
     /// hotkey — the app brings its window forward on the sign-in page.
-    static let signInNeeded = Notification.Name("ZibiSignInNeeded")
+    static let signInNeeded = Notification.Name("PandaSignInNeeded")
     /// Posted when the server says today's streaming time is used up (the Mac's usage meter fills).
-    static let dailyLimitReached = Notification.Name("ZibiDailyLimitReached")
+    static let dailyLimitReached = Notification.Name("PandaDailyLimitReached")
 
     /// Whether the server refused because a daily cap is used up (streaming time or AI calls):
     /// 429 with `Retry-After` (seconds to midnight, India time). A 429 without it is a moment's
@@ -32,13 +32,13 @@ final class ZibiBackend: @unchecked Sendable {
     private var tokenSource: (@Sendable () async -> String?)?
     private var signedIn = false
 
-    init(baseURL: URL = ZibiBackend.configuredBaseURL) {
+    init(baseURL: URL = PandaBackend.configuredBaseURL) {
         self.baseURL = baseURL
     }
 
-    /// `ZibiBackendURL` from Info.plist; a local server when it's missing (tests, `swift run`).
+    /// `PandaBackendURL` from Info.plist; a local server when it's missing (tests, `swift run`).
     static var configuredBaseURL: URL {
-        if let raw = Bundle.main.object(forInfoDictionaryKey: "ZibiBackendURL") as? String,
+        if let raw = Bundle.main.object(forInfoDictionaryKey: "PandaBackendURL") as? String,
            let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)), url.host != nil {
             return url
         }
@@ -73,13 +73,13 @@ final class ZibiBackend: @unchecked Sendable {
     // MARK: - Routes
 
     var listenURL: URL {
-        var components = URLComponents(url: url("zibi/listen"), resolvingAgainstBaseURL: false)!
+        var components = URLComponents(url: url("panda/listen"), resolvingAgainstBaseURL: false)!
         components.scheme = components.scheme == "https" ? "wss" : "ws"
         return components.url!
     }
 
-    var polishURL: URL { url("zibi/polish") }
-    var modelsURL: URL { url("zibi/models") }
+    var polishURL: URL { url("panda/polish") }
+    var modelsURL: URL { url("panda/models") }
 
     private func url(_ path: String) -> URL {
         baseURL.appendingPathComponent(path)

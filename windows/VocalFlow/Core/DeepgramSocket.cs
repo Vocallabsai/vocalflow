@@ -15,7 +15,7 @@ internal readonly record struct OutFrame(ReadOnlyMemory<byte> Data, bool IsText)
 
 /// <summary>
 /// Plumbing shared by dictation (<see cref="DeepgramService"/>) and meetings
-/// (<see cref="MeetingTranscriber"/>): the <c>/zibi/listen</c> URL, the socket, and the send / receive
+/// (<see cref="MeetingTranscriber"/>): the <c>/panda/listen</c> URL, the socket, and the send / receive
 /// loops. A ClientWebSocket allows one send at a time, so every frame goes through a single-reader
 /// channel: whatever is written to it first is sent first.
 /// </summary>

@@ -1,7 +1,7 @@
 import SwiftUI
 
 // ============================================================
-// Zibi brand theme — bee colours. iOS copy of Sources/VocalFlow/Theme.swift:
+// AgentPanda brand theme — bee colours. iOS copy of Sources/VocalFlow/Theme.swift:
 // the palette and gradient are identical; controls are sized for touch
 // (bigger text and padding) instead of the Mac's 12 pt settings controls.
 //

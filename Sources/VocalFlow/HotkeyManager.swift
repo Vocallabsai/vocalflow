@@ -6,7 +6,7 @@ private let hotkeyLogger = Logger(subsystem: "com.vocalflow.app", category: "hot
 class HotkeyManager {
     private var flagsMonitor: Any?
     private var escapeMonitor: Any?
-    /// Global monitors never see events while Zibi itself is frontmost (its notes, chat, the
+    /// Global monitors never see events while AgentPanda itself is frontmost (its notes, chat, the
     /// setup's practice box): these catch the same keys there.
     private var localFlagsMonitor: Any?
     private var localEscapeMonitor: Any?
@@ -70,12 +70,12 @@ class HotkeyManager {
     private func startRecording() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            hotkeyLogger.info("Hotkey down (signed in: \(ZibiBackend.shared.isSignedIn))")
-            // Speech-to-text runs on Zibi's server, which needs the account.
-            guard ZibiBackend.shared.isSignedIn else {
+            hotkeyLogger.info("Hotkey down (signed in: \(PandaBackend.shared.isSignedIn))")
+            // Speech-to-text runs on AgentPanda's server, which needs the account.
+            guard PandaBackend.shared.isSignedIn else {
                 self.triggerKeyIsDown = false
                 self.appState.reportError("Sign in to AgentPanda to dictate.")
-                NotificationCenter.default.post(name: ZibiBackend.signInNeeded, object: nil)
+                NotificationCenter.default.post(name: PandaBackend.signInNeeded, object: nil)
                 return
             }
             self.appState.recordingState = .recording
@@ -86,7 +86,7 @@ class HotkeyManager {
             // during the handshake isn't lost. Previously we delayed capture by
             // 150ms (to let the chime finish before muting), which dropped the
             // start of the user's speech.
-            // Buffer from the first word; the socket (through Zibi's server) opens as soon as the
+            // Buffer from the first word; the socket (through AgentPanda's server) opens as soon as the
             // login token is in hand — instant while it's fresh.
             let deepgram = self.appState.deepgramService
             let stream = deepgram.beginSession()
@@ -96,7 +96,7 @@ class HotkeyManager {
             let keyterms = self.appState.focusWordTerms
             let hints = self.appState.languageHints
             Task { @MainActor in
-                guard let token = await ZibiBackend.shared.token() else {
+                guard let token = await PandaBackend.shared.token() else {
                     deepgram.cancel(stream)
                     self.appState.reportError("Sign in to AgentPanda to dictate.")
                     return
@@ -191,7 +191,7 @@ class HotkeyManager {
                 return
             }
 
-            let hasLLMConfig = ZibiBackend.shared.isSignedIn
+            let hasLLMConfig = PandaBackend.shared.isSignedIn
 
             let options = LLMProcessingOptions(
                 codeMix: (self.appState.codeMixEnabled && !self.appState.selectedCodeMix.isEmpty)

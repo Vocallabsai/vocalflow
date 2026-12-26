@@ -91,7 +91,7 @@ public class SubspaceAuthServiceTests
         Assert.Equal("https://auth.test/v1/graphql", call.Url.ToString());
         Assert.Equal("+919876543210", call.Variables["phone"]!.GetValue<string>());
         Assert.Equal("cap-token", call.Variables["recaptcha_token"]!.GetValue<string>());
-        Assert.Equal("Zibi", call.Header("X-Source-App"));
+        Assert.Equal("AgentPanda", call.Header("X-Source-App"));
         Assert.Null(call.Header("Authorization"));
         Assert.Equal("no-store", call.Header("Cache-Control"));
         // The exact document JetMail and the Mac send.
@@ -143,7 +143,7 @@ public class SubspaceAuthServiceTests
         Assert.Equal(exp, session.TokenExpiry.ToUnixTimeSeconds());
         var call = Assert.Single(_server.Calls);
         Assert.Equal("123456", call.Variables["otp"]!.GetValue<string>());
-        Assert.Equal("Zibi", call.Header("X-Source-App"));
+        Assert.Equal("AgentPanda", call.Header("X-Source-App"));
     }
 
     [Fact]

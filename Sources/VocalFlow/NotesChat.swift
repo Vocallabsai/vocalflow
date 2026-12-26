@@ -54,7 +54,7 @@ enum NotesChatRecipe: String, CaseIterable, Identifiable {
 }
 
 enum NotesChat {
-    /// ~6k tokens of notes per question, so each chat call to Zibi's server stays small and
+    /// ~6k tokens of notes per question, so each chat call to AgentPanda's server stays small and
     /// quick. Newest notes are kept first.
     static let contextCharacterBudget = 24_000
     static let maxHistoryMessages = 4

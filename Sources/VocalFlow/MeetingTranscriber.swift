@@ -62,10 +62,10 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
     private static let maxAuthRetries = 3
 
     private static let maxKeyterms = 100
-    /// Zibi's server: it holds the Deepgram key and passes the socket through to Deepgram.
-    private let backend: ZibiBackend
+    /// AgentPanda's server: it holds the Deepgram key and passes the socket through to Deepgram.
+    private let backend: PandaBackend
 
-    init(label: String, options: Options, backend: ZibiBackend = .shared) {
+    init(label: String, options: Options, backend: PandaBackend = .shared) {
         self.label = label
         self.options = options
         self.backend = backend
@@ -156,7 +156,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
 
     // MARK: - Connection
 
-    /// (Re)connects through Zibi's server with a fresh login token — a meeting outlives one
+    /// (Re)connects through AgentPanda's server with a fresh login token — a meeting outlives one
     /// token, so every reconnect asks for it again. Audio keeps buffering meanwhile.
     private func connect() {
         Task { [weak self] in
@@ -348,7 +348,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
         lock.lock(); isSocketOpen = false; lock.unlock()
         isActive = false
         stopKeepAlive()
-        NotificationCenter.default.post(name: ZibiBackend.dailyLimitReached, object: nil)
+        NotificationCenter.default.post(name: PandaBackend.dailyLimitReached, object: nil)
         mtLogger.error("[\(self.label, privacy: .public)] daily limit reached; not reconnecting")
         DispatchQueue.main.async { [weak self] in
             self?.onError?("Today's AgentPanda transcription time is used up, so this meeting stopped transcribing. It resets at midnight (India time).")
@@ -358,7 +358,7 @@ final class MeetingTranscriber: NSObject, URLSessionWebSocketDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         // Handshake failures (bad key, network down) land here, not in receive().
         guard let error, task === self.task, !isFinishing else { return }
-        if ZibiBackend.isDailyLimit(task.response) {
+        if PandaBackend.isDailyLimit(task.response) {
             stopForDailyLimit()
             return
         }

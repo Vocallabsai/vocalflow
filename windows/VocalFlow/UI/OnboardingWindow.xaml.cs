@@ -149,7 +149,7 @@ public partial class OnboardingWindow : Window
                 SignIn.Activate();
                 break;
             case Step.Welcome:
-                WelcomeSubtitle.Text = $"Hold {Hotkey}, speak, and Zibi types it into any app. Your meetings become notes.";
+                WelcomeSubtitle.Text = $"Hold {Hotkey}, speak, and AgentPanda types it into any app. Your meetings become notes.";
                 break;
             case Step.Microphone:
                 _micHeard = false;
@@ -163,7 +163,7 @@ public partial class OnboardingWindow : Window
                 Dispatcher.BeginInvoke(() => PracticeBox.Focus(), DispatcherPriority.Input);
                 break;
             case Step.Ready:
-                ReadySubtitle.Text = $"Hold {Hotkey} in any app and speak. Your notes and settings are in the Zibi tray menu.";
+                ReadySubtitle.Text = $"Hold {Hotkey} in any app and speak. Your notes and settings are in the AgentPanda tray menu.";
                 break;
         }
     }
@@ -215,7 +215,7 @@ public partial class OnboardingWindow : Window
         catch (Exception e)
         {
             Debug.WriteLine($"[setup] mic test failed: {e.Message}");
-            ShowMicProblem($"Zibi couldn't open your microphone ({e.Message}). Check that microphone access is on for desktop apps.");
+            ShowMicProblem($"AgentPanda couldn't open your microphone ({e.Message}). Check that microphone access is on for desktop apps.");
             return;
         }
         _micQuietTimer?.Stop();
@@ -264,10 +264,10 @@ public partial class OnboardingWindow : Window
 
     private void RenderMic()
     {
-        MicTitle.Text = _micHeard ? "Zibi can hear you." : "Check your microphone.";
+        MicTitle.Text = _micHeard ? "AgentPanda can hear you." : "Check your microphone.";
         MicSubtitle.Text = _micHeard
-            ? $"Zibi only listens while you hold {Hotkey}. Your audio is never stored."
-            : "Say a few words: the bar moves when Zibi hears you.";
+            ? $"AgentPanda only listens while you hold {Hotkey}. Your audio is never stored."
+            : "Say a few words: the bar moves when AgentPanda hears you.";
         MicGlyph.Foreground = (Brush)FindResource(_micHeard ? "AccentBrush" : "TextPrimaryBrush");
         MicButton.Content = _micHeard ? "Continue" : _micTesting ? "Listening…" : "Test microphone";
         MicButton.IsEnabled = _micHeard || !_micTesting;
@@ -293,7 +293,7 @@ public partial class OnboardingWindow : Window
     {
         var succeeded = PracticeBox.Text.Trim().Length > 0 || _appState.TranscriptHistory.Count > _practiceStartCount;
         PracticeTitle.Text = succeeded ? "Nice, that was all you." : "Try it now.";
-        PracticeSubtitle.Text = $"Click the box, hold {Hotkey} and say something. Let go and Zibi types it.";
+        PracticeSubtitle.Text = $"Click the box, hold {Hotkey} and say something. Let go and AgentPanda types it.";
         PracticeHint.Visibility = PracticeBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         PracticeHintTitle.Text = $"↘  Click here, then hold {Hotkey}";
         PracticeCard.BorderBrush = succeeded

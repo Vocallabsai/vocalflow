@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:VocalFlow.UI"
-        Title="Zibi"
+        Title="AgentPanda"
         Width="1040" Height="700" MinWidth="820" MinHeight="520"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource WindowBgBrush}"
@@ -81,7 +81,7 @@
                 <StackPanel DockPanel.Dock="Top">
                     <StackPanel Orientation="Horizontal" Margin="6,0,0,14">
                         <ui:BeeMark Width="28" Height="28" />
-                        <TextBlock Text="Zibi" FontFamily="{StaticResource TitleFont}" FontSize="22"
+                        <TextBlock Text="AgentPanda" FontFamily="{StaticResource TitleFont}" FontSize="22"
                                    Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <Button x:Name="NewMeetingButton" Style="{StaticResource AccentButton}" Height="36" FontSize="13"
@@ -129,7 +129,7 @@
                            HorizontalAlignment="Center" Margin="0,10,0,0" />
                 <TextBlock FontSize="14" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"
                            TextAlignment="Center" MaxWidth="440" Margin="0,10,0,22"
-                           Text="Start a meeting and Zibi writes the notes. Your mic is “Me”; your PC's audio is everyone else." />
+                           Text="Start a meeting and AgentPanda writes the notes. Your mic is “Me”; your PC's audio is everyone else." />
                 <Button Style="{StaticResource PillButton}" Content="Start meeting notes" Click="OnNewMeeting" />
             </StackPanel>
 
@@ -201,7 +201,7 @@
                                  VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Padding="10,8"
                                  TextChanged="OnMyNotesChanged" />
                         <TextBlock x:Name="MyNotesPlaceholder" Style="{StaticResource Placeholder}" VerticalAlignment="Top"
-                                   Margin="12,9,0,0" Text="Type your own notes. Zibi builds the AI notes around them." />
+                                   Margin="12,9,0,0" Text="Type your own notes. AgentPanda builds the AI notes around them." />
                     </Grid>
                     <!-- Transcript -->
                     <Grid x:Name="TranscriptPane" Visibility="Collapsed">

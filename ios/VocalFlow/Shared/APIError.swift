@@ -5,7 +5,7 @@ import Foundation
 enum APIError: Error, Equatable {
     case missingKey
     case missingModel
-    /// No Zibi account signed in: the server needs the login token.
+    /// No AgentPanda account signed in: the server needs the login token.
     case signedOut
     case network(String)
     case http(status: Int, body: String?)
@@ -20,18 +20,18 @@ enum APIError: Error, Equatable {
         case .missingModel:
             return "No model selected."
         case .signedOut:
-            return "Sign in to Zibi first."
+            return "Sign in to AgentPanda first."
         case .network(let detail):
             return "Network error: \(detail)"
         case .http(let status, let body):
             switch status {
             case 401, 403:
-                return "Your Zibi session ended (\(status)). Please sign in again."
+                return "Your AgentPanda session ended (\(status)). Please sign in again."
             case 404:
                 return "Not found (404). The endpoint or model may be wrong."
             case 429:
                 if body?.contains("daily limit") == true {
-                    return "Today's Zibi limit is used up. It resets at midnight (India time)."
+                    return "Today's AgentPanda limit is used up. It resets at midnight (India time)."
                 }
                 return "Too many requests at once (429). Try again in a moment."
             case 500..<600:

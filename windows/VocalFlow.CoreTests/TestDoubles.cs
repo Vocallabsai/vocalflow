@@ -11,7 +11,7 @@ using VocalFlow.Core;
 namespace VocalFlow.CoreTests;
 
 /// <summary>
-/// Stands in for Subspace's Hasura and Zibi's server: no request leaves the machine. Answers by
+/// Stands in for Subspace's Hasura and AgentPanda's server: no request leaves the machine. Answers by
 /// GraphQL operation name ("AuthSendOtp", …); plain REST calls are filed under "".
 /// </summary>
 public sealed class StubServer : HttpMessageHandler
@@ -89,7 +89,7 @@ public static class TestTokens
 }
 
 /// <summary>
-/// A local stand-in for Zibi's <c>/zibi/listen</c> (TcpListener + a hand-made WebSocket handshake):
+/// A local stand-in for AgentPanda's <c>/panda/listen</c> (TcpListener + a hand-made WebSocket handshake):
 /// counts each connection's audio bytes and, on <c>CloseStream</c>, answers "bytes N" as a final
 /// result and closes the socket, like Deepgram.
 /// </summary>

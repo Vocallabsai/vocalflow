@@ -234,14 +234,14 @@ final class BillingTests: XCTestCase {
 
     func testServiceSendsTheTokenAndReadsErrors() async throws {
         let session = StubBillingServer.session()
-        let backend = ZibiBackend(baseURL: URL(string: "https://api.test")!)
+        let backend = PandaBackend(baseURL: URL(string: "https://api.test")!)
         backend.configure(token: { "token-123" })
         let service = BillingService(backend: backend, session: session)
 
         StubBillingServer.reply = (200, #"{"plan":"basic","paid_until":null,"price":null,"enterprise_price":null,"limits":null}"#)
         let status = try await service.status()
         XCTAssertEqual(status.plan, "basic")
-        XCTAssertEqual(StubBillingServer.lastRequest?.url?.path, "/zibi/billing")
+        XCTAssertEqual(StubBillingServer.lastRequest?.url?.path, "/panda/billing")
         XCTAssertEqual(StubBillingServer.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer token-123")
 
         StubBillingServer.reply = (400, #"{"error_code":"bad_customer_details","error":"customer_state is required"}"#)
@@ -253,11 +253,11 @@ final class BillingTests: XCTestCase {
             XCTAssertEqual(error.code, "bad_customer_details")
         }
         XCTAssertEqual(StubBillingServer.lastRequest?.httpMethod, "POST")
-        XCTAssertEqual(StubBillingServer.lastRequest?.url?.path, "/zibi/billing/checkout")
+        XCTAssertEqual(StubBillingServer.lastRequest?.url?.path, "/panda/billing/checkout")
     }
 
     func testPastPaymentsAreRead() async throws {
-        let backend = ZibiBackend(baseURL: URL(string: "https://api.test")!)
+        let backend = PandaBackend(baseURL: URL(string: "https://api.test")!)
         backend.configure(token: { "token-123" })
         let service = BillingService(backend: backend, session: StubBillingServer.session())
 
@@ -268,7 +268,7 @@ final class BillingTests: XCTestCase {
         ]}
         """)
         let payments = try await service.payments()
-        XCTAssertEqual(StubBillingServer.lastRequest?.url?.path, "/zibi/billing/payments")
+        XCTAssertEqual(StubBillingServer.lastRequest?.url?.path, "/panda/billing/payments")
         XCTAssertEqual(payments.count, 2)
         XCTAssertEqual(payments[0].id, "7c41c6b6-1494-4c4c-b0a6-287b84a42a63")
         XCTAssertEqual(payments[0].chargePaise, 141_100)
@@ -279,7 +279,7 @@ final class BillingTests: XCTestCase {
     }
 
     func testTheInvoiceComesAsAPDFOrAPlainError() async throws {
-        let backend = ZibiBackend(baseURL: URL(string: "https://api.test")!)
+        let backend = PandaBackend(baseURL: URL(string: "https://api.test")!)
         backend.configure(token: { "token-123" })
         let service = BillingService(backend: backend, session: StubBillingServer.session())
         let id = "7c41c6b6-1494-4c4c-b0a6-287b84a42a63"
@@ -287,7 +287,7 @@ final class BillingTests: XCTestCase {
         StubBillingServer.reply = (200, "%PDF-1.4 fake invoice")
         let pdf = try await service.invoice(id)
         XCTAssertEqual(String(decoding: pdf, as: UTF8.self), "%PDF-1.4 fake invoice")
-        XCTAssertEqual(StubBillingServer.lastRequest?.url?.path, "/zibi/billing/payments/\(id)/invoice")
+        XCTAssertEqual(StubBillingServer.lastRequest?.url?.path, "/panda/billing/payments/\(id)/invoice")
         XCTAssertEqual(StubBillingServer.lastRequest?.value(forHTTPHeaderField: "Accept"), "application/pdf")
         XCTAssertEqual(StubBillingServer.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer token-123")
 
@@ -311,7 +311,7 @@ final class BillingTests: XCTestCase {
     }
 
     func testSignedOutNeverCallsTheServer() async {
-        let backend = ZibiBackend(baseURL: URL(string: "https://api.test")!)
+        let backend = PandaBackend(baseURL: URL(string: "https://api.test")!)
         backend.configure(token: { nil })
         StubBillingServer.lastRequest = nil
         let service = BillingService(backend: backend, session: StubBillingServer.session())

@@ -4,7 +4,7 @@ import Combine
 /// The app's settings, in App Group `UserDefaults` (standard defaults if the group isn't
 /// provisioned — e.g. signing hiccups on a personal team). Key names match the Mac's
 /// `AppState.DefaultsKey`. The sign-in session is not here: it lives in the Keychain
-/// (`AccountManager`). Users enter no API keys — speech-to-text and AI go through Zibi's server.
+/// (`AccountManager`). Users enter no API keys — speech-to-text and AI go through AgentPanda's server.
 @MainActor
 final class AppSettings: ObservableObject {
     nonisolated static var defaults: UserDefaults {
@@ -29,7 +29,7 @@ final class AppSettings: ObservableObject {
 
     private let defaults: UserDefaults
 
-    // MARK: AI Polish (runs on Zibi's server)
+    // MARK: AI Polish (runs on AgentPanda's server)
     @Published var correctionModeEnabled: Bool { didSet { defaults.set(correctionModeEnabled, forKey: Key.correctionModeEnabled) } }
     @Published var grammarCorrectionEnabled: Bool { didSet { defaults.set(grammarCorrectionEnabled, forKey: Key.grammarCorrectionEnabled) } }
     @Published var codeMixEnabled: Bool { didSet { defaults.set(codeMixEnabled, forKey: Key.codeMixEnabled) } }

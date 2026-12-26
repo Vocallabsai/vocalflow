@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 import UIKit
 
-// iOS copy of Sources/VocalFlow/ZibiNotesSync.swift: retries when the app comes to the
+// iOS copy of Sources/VocalFlow/PandaNotesSync.swift: retries when the app comes to the
 // foreground instead of when the Mac wakes. Same mutations, queue, fingerprints and owner reset.
 
 /// Sends each meeting's AI notes to the signed-in account's `karlo_panda_notes` table on the
@@ -14,14 +14,14 @@ import UIKit
 ///   the user's own typed notes or audio.
 /// - Writes only to `karlo_panda_notes`, only with the user's own login token (Hasura sets
 ///   `user_id` from it). No admin secret, no other Oplo table.
-/// - One row per Zibi note (`id` = the note's id): (re)generating or editing the AI notes
-///   updates that row; deleting the note in Zibi soft-deletes it (`deleted_at`, like
+/// - One row per AgentPanda note (`id` = the note's id): (re)generating or editing the AI notes
+///   updates that row; deleting the note in AgentPanda soft-deletes it (`deleted_at`, like
 ///   `karlo_notes`).
 /// - Work that fails (offline, or before the table exists) stays queued and is retried at
 ///   launch, when the app comes to the foreground, on sign-in and after the next change. Signing out or switching accounts
 ///   drops the queue so one person's notes never go to another's account.
 @MainActor
-final class ZibiNotesSync {
+final class PandaNotesSync {
     nonisolated static let defaultEndpoint = URL(string: "https://db.subspace.money/v1/graphql")!
     static let table = "karlo_panda_notes"
 
@@ -47,7 +47,7 @@ final class ZibiNotesSync {
         static let owner = "zibi_notes_sync_user"                // the account the two above belong to
     }
 
-    init(account: AccountManager, endpoint: URL = ZibiNotesSync.defaultEndpoint, session: URLSession = .shared,
+    init(account: AccountManager, endpoint: URL = PandaNotesSync.defaultEndpoint, session: URLSession = .shared,
          defaults: UserDefaults = .standard, debounce: TimeInterval = 3,
          isEnabled: @escaping () -> Bool, loadNote: @escaping (UUID) -> Note?) {
         self.account = account
@@ -147,7 +147,7 @@ final class ZibiNotesSync {
 
     private func upsert(_ note: Note) async throws {
         let data = try await gql("""
-            mutation UpsertZibiNote($object: karlo_panda_notes_insert_input!) {
+            mutation UpsertPandaNote($object: karlo_panda_notes_insert_input!) {
               insert_karlo_panda_notes_one(
                 object: $object,
                 on_conflict: {
@@ -166,7 +166,7 @@ final class ZibiNotesSync {
     private func softDelete(_ id: UUID) async throws {
         let now = Self.timestamp(Date())
         _ = try await gql("""
-            mutation SoftDeleteZibiNote($id: uuid!, $now: timestamptz!) {
+            mutation SoftDeletePandaNote($id: uuid!, $now: timestamptz!) {
               update_karlo_panda_notes(where: {id: {_eq: $id}}, _set: {deleted_at: $now, updated_at: $now}) { affected_rows }
             }
             """, ["id": id.uuidString.lowercased(), "now": now])
@@ -193,7 +193,7 @@ final class ZibiNotesSync {
 
     // MARK: - The row (internal for tests)
 
-    /// The columns Zibi writes. `user_id`, `created_at` and `source` come from Hasura / defaults.
+    /// The columns AgentPanda writes. `user_id`, `created_at` and `source` come from Hasura / defaults.
     static func row(for note: Note, now: Date) -> [String: Any] {
         let markdown = (note.enhancedNotes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let title = note.title.trimmingCharacters(in: .whitespacesAndNewlines)

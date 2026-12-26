@@ -4,19 +4,19 @@ using Xunit;
 
 namespace VocalFlow.CoreTests;
 
-public class ZibiBackendTests
+public class PandaBackendTests
 {
     [Fact]
     public void Routes()
     {
-        var secure = new ZibiBackend(new Uri("https://api.example.com"));
-        Assert.Equal("wss://api.example.com/zibi/listen", secure.ListenUri.ToString());
-        Assert.Equal("https://api.example.com/zibi/polish", secure.PolishUri.ToString());
-        Assert.Equal("https://api.example.com/zibi/models", secure.ModelsUri.ToString());
+        var secure = new PandaBackend(new Uri("https://api.example.com"));
+        Assert.Equal("wss://api.example.com/panda/listen", secure.ListenUri.ToString());
+        Assert.Equal("https://api.example.com/panda/polish", secure.PolishUri.ToString());
+        Assert.Equal("https://api.example.com/panda/models", secure.ModelsUri.ToString());
 
-        var local = new ZibiBackend(new Uri("http://localhost:3000"));
-        Assert.Equal("ws://localhost:3000/zibi/listen", local.ListenUri.ToString());
-        Assert.Equal("https://superapi.subspace.money/", ZibiBackend.DefaultBaseUrl + "/");
+        var local = new PandaBackend(new Uri("http://localhost:3000"));
+        Assert.Equal("ws://localhost:3000/panda/listen", local.ListenUri.ToString());
+        Assert.Equal("https://superapi.subspace.money/", PandaBackend.DefaultBaseUrl + "/");
     }
 
     [Theory]
@@ -30,12 +30,12 @@ public class ZibiBackendTests
     [InlineData("", null)]
     [InlineData(null, null)]
     public void ServerOverride(string? raw, string? expected)
-        => Assert.Equal(expected, ZibiBackend.ParseBaseUrl(raw)?.ToString());
+        => Assert.Equal(expected, PandaBackend.ParseBaseUrl(raw)?.ToString());
 
     [Fact]
     public async Task TokenComesFromTheAccount()
     {
-        var backend = new ZibiBackend(new Uri("https://api.example.com"));
+        var backend = new PandaBackend(new Uri("https://api.example.com"));
         Assert.Null(await backend.TokenAsync());
         backend.Configure(() => Task.FromResult<string?>("tok-1"));
         Assert.Equal("tok-1", await backend.TokenAsync());
@@ -56,7 +56,7 @@ public class LlmServiceTests
 
     public LlmServiceTests()
     {
-        var backend = new ZibiBackend(new Uri("https://api.test"));
+        var backend = new PandaBackend(new Uri("https://api.test"));
         backend.Configure(() => Task.FromResult<string?>("user-token"));
         _llm = new LlmService(backend, _server) { RetryDelay = TimeSpan.Zero };
         // Not a GraphQL call: the stub files it under the empty operation name.
@@ -64,13 +64,13 @@ public class LlmServiceTests
     }
 
     [Fact]
-    public async Task ChatGoesToZibisServerWithTheLoginToken()
+    public async Task ChatGoesToPandasServerWithTheLoginToken()
     {
         var answer = await _llm.ChatAsync(new[] { new ChatMessage("user", "hi") }, temperature: 0.3);
         Assert.Equal("Hello, world.", answer);
 
         var call = Assert.Single(_server.Calls);
-        Assert.Equal("https://api.test/zibi/polish", call.Url.ToString());
+        Assert.Equal("https://api.test/panda/polish", call.Url.ToString());
         Assert.Equal("Bearer user-token", call.Header("Authorization"));
         Assert.Equal(0.3, call.Body["temperature"]!.GetValue<double>());
         Assert.Equal("hi", call.Body["messages"]![0]!["content"]!.GetValue<string>());
@@ -111,7 +111,7 @@ public class LlmServiceTests
     [Fact]
     public async Task SignedOut()
     {
-        var signedOut = new LlmService(new ZibiBackend(new Uri("https://api.test")), _server);
+        var signedOut = new LlmService(new PandaBackend(new Uri("https://api.test")), _server);
         var error = await Assert.ThrowsAsync<ApiException>(() => signedOut.ChatAsync(new[] { new ChatMessage("user", "hi") }));
         Assert.Equal(ApiException.Kind.SignedOut, error.ErrorKind);
         Assert.Empty(_server.Calls);
@@ -119,7 +119,7 @@ public class LlmServiceTests
 
     [Fact]
     public void ASessionThatEndedTellsTheUserToSignIn()
-        => Assert.Equal("Your Zibi session ended (401). Please sign in again.", ApiException.Http(401, null).UserMessage);
+        => Assert.Equal("Your AgentPanda session ended (401). Please sign in again.", ApiException.Http(401, null).UserMessage);
 
     [Fact]
     public void PromptAssembly()
@@ -139,7 +139,7 @@ public class LlmServiceTests
 public class ModelsTests
 {
     [Fact]
-    public async Task ModelsComeFromZibisServerGroupedByName()
+    public async Task ModelsComeFromPandasServerGroupedByName()
     {
         var server = new StubServer();
         server.Responses[""] = (200, """
@@ -149,20 +149,20 @@ public class ModelsTests
               {"name":"whisper","canonical_name":"whisper-large","streaming":false,"languages":["en"]}
             ]}
             """);
-        var backend = new ZibiBackend(new Uri("https://api.test"));
+        var backend = new PandaBackend(new Uri("https://api.test"));
         backend.Configure(() => Task.FromResult<string?>("tok"));
         var models = await new DeepgramService(backend, server).FetchModelsAsync();
         var model = Assert.Single(models);
         Assert.Equal("nova-3-general", model.CanonicalName);
         Assert.Equal(new[] { "de", "en", "en-US", "multi" }, model.Languages);
         var call = server.Calls.Single();
-        Assert.Equal("https://api.test/zibi/models", call.Url.ToString());
+        Assert.Equal("https://api.test/panda/models", call.Url.ToString());
         Assert.Equal("Bearer tok", call.Header("Authorization"));
     }
 }
 
 /// <summary>
-/// Push-to-talk streams against a local fake <c>/zibi/listen</c> (port of the Mac's DictationStreamTests):
+/// Push-to-talk streams against a local fake <c>/panda/listen</c> (port of the Mac's DictationStreamTests):
 /// buffering before the socket opens, the close signal after the audio, retry, timeouts, overlapping presses.
 /// </summary>
 public class DictationStreamTests : IDisposable
@@ -176,7 +176,7 @@ public class DictationStreamTests : IDisposable
 
     public DictationStreamTests()
     {
-        _service = new DeepgramService(new ZibiBackend(_server.BaseUri));
+        _service = new DeepgramService(new PandaBackend(_server.BaseUri));
         _service.OnConnectionError = _errors.Enqueue;
     }
 
@@ -185,7 +185,7 @@ public class DictationStreamTests : IDisposable
     private DictationStream Press(int chunks)
     {
         var stream = _service.BeginSession();
-        _service.Connect(stream, "token", "nova-3", "en", new[] { "Zibi", " " });
+        _service.Connect(stream, "token", "nova-3", "en", new[] { "AgentPanda", " " });
         for (var i = 0; i < chunks; i++) _service.SendAudio(Chunk(), stream);
         return stream;
     }
@@ -209,7 +209,7 @@ public class DictationStreamTests : IDisposable
     {
         Assert.Equal("bytes 3200", await Release(Press(1)));
         _server.RequestLines.TryPeek(out var line);
-        Assert.StartsWith("GET /zibi/listen?encoding=linear16&sample_rate=16000&channels=1&model=nova-3&language=en&punctuate=true&interim_results=true&keyterm=Zibi ", line);
+        Assert.StartsWith("GET /panda/listen?encoding=linear16&sample_rate=16000&channels=1&model=nova-3&language=en&punctuate=true&interim_results=true&keyterm=AgentPanda ", line);
         _server.AuthorizationHeaders.TryPeek(out var auth);
         Assert.Equal("Bearer token", auth);
     }
@@ -252,7 +252,7 @@ public class DictationStreamTests : IDisposable
         Assert.Equal("", await Release(stream));
         Assert.Equal(DeepgramService.MaxAttempts, _server.Handshakes);
         var error = Assert.Single(_errors);
-        Assert.Equal("Dictation: Zibi's server couldn't check your sign-in. Try again in a moment.", error);
+        Assert.Equal("Dictation: AgentPanda's server couldn't check your sign-in. Try again in a moment.", error);
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public class DictationStreamTests : IDisposable
         _server.Dispose(); // nothing listens on the port any more
         var stream = Press(1);
         Assert.Equal("", await Release(stream));
-        Assert.StartsWith("Dictation: couldn't reach Zibi's server", Assert.Single(_errors));
+        Assert.StartsWith("Dictation: couldn't reach AgentPanda's server", Assert.Single(_errors));
     }
 
     [Fact]

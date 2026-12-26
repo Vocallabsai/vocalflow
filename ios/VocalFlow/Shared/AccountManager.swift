@@ -9,9 +9,9 @@ import UIKit
 //   clears it (Keychain items outlive an uninstall on iOS);
 // - no Profile page, so `onNameLoaded` is unused; the name is shown from `session.name`.
 
-/// The signed-in Zibi account (Subspace phone sign-in, the same accounts as JetMail and EazyReach).
+/// The signed-in AgentPanda account (Subspace phone sign-in, the same accounts as JetMail and EazyReach).
 ///
-/// Dictation, AI Polish and meetings go through Zibi's server, which needs the login token.
+/// Dictation, AI Polish and meetings go through AgentPanda's server, which needs the login token.
 /// The login token lives ~15 minutes; it is renewed when something asks for it (`freshToken()`),
 /// at launch, and when the app comes to the foreground — not on a timer.
 @MainActor

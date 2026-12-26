@@ -66,7 +66,7 @@
 	<string>sgKFJaVbCUqpJnWvIUSxGuhvrj11ndWuIlgGqNuOXf4=</string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
-	<key>ZibiBackendURL</key>
+	<key>PandaBackendURL</key>
 	<string>https://superapi.subspace.money</string>
 </dict>
 </plist>

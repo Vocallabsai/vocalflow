@@ -5,7 +5,7 @@ using VocalFlow.Services;
 namespace VocalFlow.UI;
 
 /// <summary>
-/// Owns Zibi's windows (setup / sign-in, notes, settings) so the tray, the hotkey and the windows
+/// Owns AgentPanda's windows (setup / sign-in, notes, settings) so the tray, the hotkey and the windows
 /// themselves open them the same way. Port of the macOS MainWindowController's commands: notes and
 /// meetings need a signed-in, set-up user, otherwise the setup window shows instead
 /// (<see cref="RequireSignIn"/>). Stopping a recording never needs an account. UI thread.
@@ -134,7 +134,7 @@ public sealed class Shell
         // Signed out: the notes window is for signed-in users (the onboarding window handles itself).
         _notes?.Close();
         if (_account.SignedOutReason is { } reason)
-            Notify?.Invoke("Zibi", reason); // the session ended on its own
+            Notify?.Invoke("AgentPanda", reason); // the session ended on its own
         else
             ShowOnboarding(OnboardingWindow.Step.Welcome);
     }

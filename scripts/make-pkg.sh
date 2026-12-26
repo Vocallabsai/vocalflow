@@ -109,7 +109,7 @@ lipo -create \
 
 cp "Resources/Info.plist"   "${CONTENTS}/Info.plist"
 cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
-# Localized display name ("Zibi") for Finder / Dock / Launchpad.
+# Localized display name ("AgentPanda") for Finder / Dock / Launchpad.
 cp -R "Resources/en.lproj" "${RESOURCES_DIR}/en.lproj"
 # Bundled typefaces (notype's Courier Prime, Special Elite and EB Garamond, which the app uses, and the
 # unused Space Grotesk and IBM Plex Mono; licences alongside), loaded via ATSApplicationFontsPath.

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Tests for the platform-neutral Core code (sign-in, Zibi server, dictation streams, meeting
+  <!-- Tests for the platform-neutral Core code (sign-in, AgentPanda server, dictation streams, meeting
        notes, notes sync). Plain net8.0 so `dotnet test` runs on macOS and Linux as well as Windows:
        the sources are linked in, not referenced, because the app itself targets net8.0-windows.
        Linked files must stay free of WPF / WinForms / Win32 types. -->
@@ -40,8 +40,8 @@
     <Compile Include="..\VocalFlow\Core\Storage.cs" Link="Core\Storage.cs" />
     <Compile Include="..\VocalFlow\Core\SubspaceAuthService.cs" Link="Core\SubspaceAuthService.cs" />
     <Compile Include="..\VocalFlow\Core\TypeOverDetector.cs" Link="Core\TypeOverDetector.cs" />
-    <Compile Include="..\VocalFlow\Core\ZibiBackend.cs" Link="Core\ZibiBackend.cs" />
-    <Compile Include="..\VocalFlow\Core\ZibiNotesSync.cs" Link="Core\ZibiNotesSync.cs" />
+    <Compile Include="..\VocalFlow\Core\PandaBackend.cs" Link="Core\PandaBackend.cs" />
+    <Compile Include="..\VocalFlow\Core\PandaNotesSync.cs" Link="Core\PandaNotesSync.cs" />
     <!-- The original Windows test project's cases, so they run here too. -->
     <Compile Include="..\VocalFlow.Tests\TypeOverDetectorTests.cs" Link="TypeOverDetectorTests.cs" />
   </ItemGroup>

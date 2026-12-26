@@ -7,10 +7,10 @@ import UIKit
 ///   1. Keyboard 🎤 → "start" command. Mic still hot from a recent dictation → recording starts
 ///      here in the background, no app switch. Otherwise the keyboard opens
 ///      `vocalflow://dictate?host=<bundle id>`, the app starts recording and bounces back.
-///   2. Mic → `DeepgramService` (`/zibi/listen` on Zibi's server, signed with the account's login
+///   2. Mic → `DeepgramService` (`/panda/listen` on AgentPanda's server, signed with the account's login
 ///      token), one `DictationStream` per dictation: audio is buffered until the socket opens.
-///   3. Keyboard ✓ → the stream is closed, the words are polished on Zibi's server if any AI
-///      Polish step is on (`/zibi/polish`; on failure the raw words are used), the Dictionary is
+///   3. Keyboard ✓ → the stream is closed, the words are polished on AgentPanda's server if any AI
+///      Polish step is on (`/panda/polish`; on failure the raw words are used), the Dictionary is
 ///      applied, and the text goes to the keyboard, which inserts it.
 @MainActor
 final class DictationController: ObservableObject {
@@ -30,8 +30,8 @@ final class DictationController: ObservableObject {
     @Published private(set) var micHot = false
     @Published private(set) var lastDictationAt: Date?
 
-    static let signedOutMessage = "Open Zibi and sign in."
-    static let meetingMessage = "Zibi is recording a meeting."
+    static let signedOutMessage = "Open AgentPanda and sign in."
+    static let meetingMessage = "AgentPanda is recording a meeting."
     static let nothingHeardMessage = "Nothing heard — try again."
 
     /// Set by the app: true while a meeting is recording (it owns the microphone then).
@@ -141,7 +141,7 @@ final class DictationController: ObservableObject {
     /// The keyboard opened `vocalflow://dictate` (or Try again): start in front, then bounce back.
     func begin(returnToHost host: String?) {
         returnURL = host.flatMap { Self.returnSchemes[$0] }.flatMap { URL(string: $0) }
-        // Dictating into a field inside Zibi itself: don't leave the app.
+        // Dictating into a field inside AgentPanda itself: don't leave the app.
         stayInApp = host != nil && host == Bundle.main.bundleIdentifier
         if isMeetingRecording() {
             isActive = true
@@ -163,7 +163,7 @@ final class DictationController: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 guard granted else {
-                    self.fail("Microphone is off for Zibi. Turn it on in Settings → Zibi.")
+                    self.fail("Microphone is off for AgentPanda. Turn it on in Settings → AgentPanda.")
                     return
                 }
                 self.startRecording()
@@ -196,7 +196,7 @@ final class DictationController: ObservableObject {
     }
 
     /// A new stream for this dictation: audio is kept from now on and sent once the socket
-    /// (through Zibi's server, signed with the account's login token) opens.
+    /// (through AgentPanda's server, signed with the account's login token) opens.
     @discardableResult
     private func openStream() -> DictationStream {
         let deepgram = self.deepgram
@@ -302,7 +302,7 @@ final class DictationController: ObservableObject {
         }
     }
 
-    /// AI Polish on Zibi's server when any step is on (raw words if it fails), then the
+    /// AI Polish on AgentPanda's server when any step is on (raw words if it fails), then the
     /// Dictionary's expansions — the same order as the Mac.
     private func polish(_ raw: String, stream: DictationStream) async -> String {
         let options = settings.polishOptions
@@ -323,7 +323,7 @@ final class DictationController: ObservableObject {
         return FocusWordsDictionary.apply(settings.focusWords, to: text)
     }
 
-    /// Zibi's server couldn't be reached, or dropped mid-recording. No more audio can reach this
+    /// AgentPanda's server couldn't be reached, or dropped mid-recording. No more audio can reach this
     /// stream, so finish now with the words so far (or show the problem if there are none).
     private func connectionFailed(_ message: String) {
         guard activeStream != nil else { return }

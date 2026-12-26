@@ -9,7 +9,7 @@ namespace VocalFlow;
 
 /// <summary>
 /// Application entry point and composition root, mirroring the macOS AppDelegate: a tray app that
-/// wires up the account, Zibi's server, the hotkey, meeting notes and the notes sync, then shows the
+/// wires up the account, AgentPanda's server, the hotkey, meeting notes and the notes sync, then shows the
 /// setup window when the user isn't signed in or set up yet.
 /// </summary>
 public partial class App : Application
@@ -20,7 +20,7 @@ public partial class App : Application
     private HotkeyManager? _hotkeyManager;
     private UpdaterManager? _updater;
     private AccountManager? _account;
-    private ZibiNotesSync? _notesSync;
+    private PandaNotesSync? _notesSync;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,11 +39,11 @@ public partial class App : Application
 
         var state = new AppState();
 
-        // Phone sign-in (Subspace accounts, like JetMail). Speech-to-text and AI go through Zibi's
+        // Phone sign-in (Subspace accounts, like JetMail). Speech-to-text and AI go through AgentPanda's
         // server, signed with the account's login token.
         var account = new AccountManager(new SubspaceAuthService(), state.Credentials);
         _account = account;
-        var backend = ZibiBackend.Shared;
+        var backend = PandaBackend.Shared;
         backend.Configure(account.FreshTokenAsync);
         backend.SetSignedIn(account.IsSignedIn);
         account.SessionChanged += session => backend.SetSignedIn(session != null);
@@ -52,13 +52,13 @@ public partial class App : Application
         {
             if (string.IsNullOrWhiteSpace(state.ProfileName)) state.ProfileName = name;
         });
-        Debug.WriteLine($"[zibi] server: {backend.BaseUri}");
+        Debug.WriteLine($"[panda] server: {backend.BaseUri}");
 
         // Meeting notes, stored only on this PC; their AI notes also go to the account's karlo_panda_notes.
         var store = NotesStore.OpenDefault();
         store.Load();
         var recorder = new MeetingRecorder(state, store);
-        var notesSync = new ZibiNotesSync(account, state.Settings,
+        var notesSync = new PandaNotesSync(account, state.Settings,
             isEnabled: () => state.SyncNotesToAccount, loadNote: id => store.Note(id));
         store.NoteSaved += notesSync.NoteSaved;
         store.NotesDeleted += notesSync.NotesDeleted;
@@ -79,7 +79,7 @@ public partial class App : Application
         _hotkeyManager = new HotkeyManager(state);
         _hotkeyManager.StartListening();
         // Dictating while signed out: the sign-in window, with a short note.
-        backend.SignInNeeded += () => AppState.OnUi(() => shell.ShowSignIn("Sign in to Zibi to dictate."));
+        backend.SignInNeeded += () => AppState.OnUi(() => shell.ShowSignIn("Sign in to AgentPanda to dictate."));
         _updater.Start();
 
         if (e.Args.Contains("--settings"))

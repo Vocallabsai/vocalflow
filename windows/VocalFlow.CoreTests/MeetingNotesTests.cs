@@ -115,11 +115,11 @@ public class NoteEnhancerTests
     }
 
     [Fact]
-    public async Task EnhanceAsksZibisServer()
+    public async Task EnhanceAsksPandasServer()
     {
         var server = new StubServer();
         server.Responses[""] = (200, """{"choices":[{"message":{"content":"TITLE: Weekly sync\n### Launch\n- Friday"}}]}""");
-        var backend = new ZibiBackend(new Uri("https://api.test"));
+        var backend = new PandaBackend(new Uri("https://api.test"));
         backend.Configure(() => Task.FromResult<string?>("tok"));
         var note = Note.NewLocal() with { UserNotes = "launch?" };
         var result = await NoteEnhancer.EnhanceAsync(note, Array.Empty<TranscriptSegment>(), new UserProfile(), new LlmService(backend, server));
@@ -181,7 +181,7 @@ public class MarkdownTests
 
 public class LocalNotesDatabaseTests : IDisposable
 {
-    private readonly string _path = Path.Combine(Path.GetTempPath(), $"zibi-{Guid.NewGuid()}.sqlite");
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"panda-{Guid.NewGuid()}.sqlite");
 
     public void Dispose()
     {
@@ -243,8 +243,8 @@ public class LocalNotesDatabaseTests : IDisposable
     }
 }
 
-/// <summary>Port of the Mac's ZibiNotesSyncTests, against a stubbed Hasura (no live calls).</summary>
-public class ZibiNotesSyncTests
+/// <summary>Port of the Mac's PandaNotesSyncTests, against a stubbed Hasura (no live calls).</summary>
+public class PandaNotesSyncTests
 {
     private readonly StubServer _server = new();
     private readonly MemorySettings _settings = new();
@@ -252,16 +252,16 @@ public class ZibiNotesSyncTests
     private readonly Dictionary<Guid, Note> _notes = new();
     private bool _enabled = true;
 
-    public ZibiNotesSyncTests()
+    public PandaNotesSyncTests()
     {
         var auth = new SubspaceAuthService(new Uri("https://auth.test/v1/graphql"), _server);
         _account = new AccountManager(auth, new MemorySecrets());
         _account.CompleteSignIn(TestTokens.Session(TimeSpan.FromHours(1), token: "tok-A", userId: "user-A"));
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
-        _server.Responses["SoftDeleteZibiNote"] = (200, """{"data":{"update_karlo_panda_notes":{"affected_rows":1}}}""");
+        _server.Responses["UpsertPandaNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
+        _server.Responses["SoftDeletePandaNote"] = (200, """{"data":{"update_karlo_panda_notes":{"affected_rows":1}}}""");
     }
 
-    private ZibiNotesSync MakeSync() => new(_account, _settings, () => _enabled, id => _notes.GetValueOrDefault(id),
+    private PandaNotesSync MakeSync() => new(_account, _settings, () => _enabled, id => _notes.GetValueOrDefault(id),
         new Uri("https://db.test/v1/graphql"), _server, debounce: TimeSpan.Zero);
 
     private Note MakeNote(string? ai = "## Decisions\n- **Launch** moves to Friday", string title = "Weekly sync")
@@ -284,7 +284,7 @@ public class ZibiNotesSyncTests
         sync.NoteSaved(note);
         await sync.WaitForScheduledFlushAsync();
 
-        var call = Assert.Single(_server.CallsTo("UpsertZibiNote"));
+        var call = Assert.Single(_server.CallsTo("UpsertPandaNote"));
         Assert.Equal("https://db.test/v1/graphql", call.Url.ToString());
         Assert.Equal("Bearer tok-A", call.Header("Authorization"));
         var row = call.Variables["object"]!.AsObject();
@@ -314,13 +314,13 @@ public class ZibiNotesSyncTests
         await sync.WaitForScheduledFlushAsync();
         sync.NoteSaved(note);
         await sync.WaitForScheduledFlushAsync();
-        Assert.Single(_server.CallsTo("UpsertZibiNote"));
+        Assert.Single(_server.CallsTo("UpsertPandaNote"));
 
         var edited = note with { EnhancedNotes = "## Decisions\n- Launch moves to Monday" };
         _notes[note.Id] = edited;
         sync.NoteSaved(edited);
         await sync.WaitForScheduledFlushAsync();
-        Assert.Equal(2, _server.CallsTo("UpsertZibiNote").Count);
+        Assert.Equal(2, _server.CallsTo("UpsertPandaNote").Count);
     }
 
     [Fact]
@@ -330,50 +330,50 @@ public class ZibiNotesSyncTests
         sync.NoteSaved(MakeNote(ai: null));
         sync.NoteSaved(MakeNote(ai: "   "));
         await sync.WaitForScheduledFlushAsync();
-        Assert.Empty(_server.CallsTo("UpsertZibiNote"));
+        Assert.Empty(_server.CallsTo("UpsertPandaNote"));
     }
 
     [Fact]
     public async Task AFailedUploadStaysQueuedAndIsRetried()
     {
         // Before the table existed: Hasura doesn't know the field.
-        _server.Responses["UpsertZibiNote"] = (200, """{"errors":[{"message":"field 'insert_karlo_panda_notes_one' not found"}]}""");
+        _server.Responses["UpsertPandaNote"] = (200, """{"errors":[{"message":"field 'insert_karlo_panda_notes_one' not found"}]}""");
         var sync = MakeSync();
         sync.NoteSaved(MakeNote());
         await sync.WaitForScheduledFlushAsync();
-        Assert.Single(_server.CallsTo("UpsertZibiNote"));
+        Assert.Single(_server.CallsTo("UpsertPandaNote"));
 
         // The table exists now: the queued note goes out on the next flush.
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
+        _server.Responses["UpsertPandaNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
         await sync.FlushAsync();
-        Assert.Equal(2, _server.CallsTo("UpsertZibiNote").Count);
+        Assert.Equal(2, _server.CallsTo("UpsertPandaNote").Count);
         await sync.FlushAsync();
-        Assert.Equal(2, _server.CallsTo("UpsertZibiNote").Count); // nothing left to send
+        Assert.Equal(2, _server.CallsTo("UpsertPandaNote").Count); // nothing left to send
     }
 
     [Fact]
     public async Task ARowThatIsntThisAccountsIsAFailure()
     {
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":null}}""");
+        _server.Responses["UpsertPandaNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":null}}""");
         var sync = MakeSync();
         sync.NoteSaved(MakeNote());
         await sync.WaitForScheduledFlushAsync();
         await sync.FlushAsync();
-        Assert.Equal(2, _server.CallsTo("UpsertZibiNote").Count); // still queued
+        Assert.Equal(2, _server.CallsTo("UpsertPandaNote").Count); // still queued
     }
 
     [Fact]
     public async Task TheQueueSurvivesARestart()
     {
-        _server.Responses["UpsertZibiNote"] = (503, "{}");
+        _server.Responses["UpsertPandaNote"] = (503, "{}");
         var first = MakeSync();
         first.NoteSaved(MakeNote());
         await first.WaitForScheduledFlushAsync();
 
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
+        _server.Responses["UpsertPandaNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
         var relaunched = MakeSync(); // same settings, same account
         await relaunched.FlushAsync();
-        Assert.Equal(2, _server.CallsTo("UpsertZibiNote").Count);
+        Assert.Equal(2, _server.CallsTo("UpsertPandaNote").Count);
     }
 
     [Fact]
@@ -390,7 +390,7 @@ public class ZibiNotesSyncTests
         sync.NotesDeleted(new[] { sent.Id, neverSent.Id });
         await sync.WaitForScheduledFlushAsync();
 
-        var delete = Assert.Single(_server.CallsTo("SoftDeleteZibiNote"));
+        var delete = Assert.Single(_server.CallsTo("SoftDeletePandaNote"));
         Assert.Equal(sent.Id.ToString().ToLowerInvariant(), delete.Variables["id"]!.GetValue<string>());
         Assert.EndsWith("Z", delete.Variables["now"]!.GetValue<string>());
     }
@@ -406,36 +406,36 @@ public class ZibiNotesSyncTests
         _enabled = false;
         sync.NoteSaved(MakeNote());
         await sync.WaitForScheduledFlushAsync();
-        Assert.Single(_server.CallsTo("UpsertZibiNote"));
+        Assert.Single(_server.CallsTo("UpsertPandaNote"));
 
         sync.NotesDeleted(new[] { sent.Id });
         await sync.WaitForScheduledFlushAsync();
-        Assert.Single(_server.CallsTo("SoftDeleteZibiNote"));
+        Assert.Single(_server.CallsTo("SoftDeletePandaNote"));
     }
 
     [Fact]
     public async Task SigningOutDropsTheQueue()
     {
-        _server.Responses["UpsertZibiNote"] = (503, "{}");
+        _server.Responses["UpsertPandaNote"] = (503, "{}");
         var sync = MakeSync();
         sync.NoteSaved(MakeNote());
         await sync.WaitForScheduledFlushAsync();
-        Assert.Single(_server.CallsTo("UpsertZibiNote"));
+        Assert.Single(_server.CallsTo("UpsertPandaNote"));
 
         _account.SignOut();
         // Someone else signs in on this PC: the first account's queue must not go to them.
-        _server.Responses["UpsertZibiNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
+        _server.Responses["UpsertPandaNote"] = (200, """{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}""");
         _account.CompleteSignIn(TestTokens.Session(TimeSpan.FromHours(1), token: "tok-B", userId: "user-B", phone: "+919999999999"));
         await sync.FlushAsync();
         await Task.Delay(100);
-        Assert.Single(_server.CallsTo("UpsertZibiNote"));
+        Assert.Single(_server.CallsTo("UpsertPandaNote"));
         Assert.Equal("user-B", _settings.GetString("zibi_notes_sync_user"));
     }
 
     [Fact]
     public void PlainText()
         => Assert.Equal("T\nHead\nFirst step\nDone code\nquote link",
-                        ZibiNotesSync.PlainText("T", "# Head\n\n1. First *step*\n- [x] Done `code`\n> quote [link](http://x)"));
+                        PandaNotesSync.PlainText("T", "# Head\n\n1. First *step*\n- [x] Done `code`\n> quote [link](http://x)"));
 }
 
 public class MeetingTranscriberTests
@@ -452,18 +452,18 @@ public class MeetingTranscriberTests
     [Fact]
     public void TheOtherSideAsksForDiarization()
     {
-        var listen = new ZibiBackend(new Uri("https://api.test")).ListenUri;
-        var them = MeetingTranscriber.BuildUri(listen, new MeetingTranscriber.Options("nova-3-general", "en-US", new[] { "Zibi" }, Diarize: true));
-        Assert.Equal("wss://api.test/zibi/listen?encoding=linear16&sample_rate=16000&channels=1&model=nova-3-general&language=en-US" +
-                     "&punctuate=true&smart_format=true&interim_results=true&endpointing=500&diarize=true&keyterm=Zibi", them.ToString());
-        var me = MeetingTranscriber.BuildUri(listen, new MeetingTranscriber.Options("nova-2", "hi", new[] { "Zibi" }));
+        var listen = new PandaBackend(new Uri("https://api.test")).ListenUri;
+        var them = MeetingTranscriber.BuildUri(listen, new MeetingTranscriber.Options("nova-3-general", "en-US", new[] { "AgentPanda" }, Diarize: true));
+        Assert.Equal("wss://api.test/panda/listen?encoding=linear16&sample_rate=16000&channels=1&model=nova-3-general&language=en-US" +
+                     "&punctuate=true&smart_format=true&interim_results=true&endpointing=500&diarize=true&keyterm=AgentPanda", them.ToString());
+        var me = MeetingTranscriber.BuildUri(listen, new MeetingTranscriber.Options("nova-2", "hi", new[] { "AgentPanda" }));
         Assert.DoesNotContain("diarize", me.Query);
         Assert.DoesNotContain("keyterm", me.Query); // keyterms only on Nova-3 + English
     }
 
     private static MeetingTranscriber Stream(FakeListenServer server)
     {
-        var backend = new ZibiBackend(server.BaseUri);
+        var backend = new PandaBackend(server.BaseUri);
         backend.Configure(() => Task.FromResult<string?>("token"));
         backend.SetSignedIn(true);
         return new MeetingTranscriber("them", new MeetingTranscriber.Options("nova-3", "en", Array.Empty<string>()), backend);

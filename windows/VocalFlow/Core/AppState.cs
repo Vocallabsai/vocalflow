@@ -9,7 +9,7 @@ namespace VocalFlow.Core;
 /// Central observable application state and the home of the shared services. Port of the macOS
 /// AppState (ObservableObject -> INotifyPropertyChanged). Persisted preferences go through
 /// SettingsStore; the sign-in session goes through CredentialStore (DPAPI). No API keys: speech-to-text
-/// and AI run on Zibi's server for any signed-in user.
+/// and AI run on AgentPanda's server for any signed-in user.
 /// </summary>
 public sealed class AppState : INotifyPropertyChanged
 {
@@ -385,8 +385,8 @@ public sealed class AppState : INotifyPropertyChanged
     /// <summary>A meeting is being recorded: dictation then doesn't mute system audio (the other people on the call).</summary>
     public bool IsMeetingActive { get => _isMeetingActive; set => SetField(ref _isMeetingActive, value); }
 
-    /// <summary>AI runs on Zibi's server for any signed-in user (no keys or models to set up).</summary>
-    public bool IsLlmConfigured => ZibiBackend.Shared.IsSignedIn;
+    /// <summary>AI runs on AgentPanda's server for any signed-in user (no keys or models to set up).</summary>
+    public bool IsLlmConfigured => PandaBackend.Shared.IsSignedIn;
 
     private string _profileName;
     public string ProfileName

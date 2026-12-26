@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// AI Polish: what Zibi's server does to a dictation before the keyboard types it. Same steps as
+/// AI Polish: what AgentPanda's server does to a dictation before the keyboard types it. Same steps as
 /// the Mac (`LLMService.buildSystemPrompt`). Stored in App Group defaults (`AppSettings`).
 struct PolishSettingsView: View {
     @ObservedObject var settings: AppSettings
@@ -8,7 +8,7 @@ struct PolishSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Runs on Zibi's server after each dictation. Nothing to set up. If it fails, Zibi types your words as you said them.")
+                Text("Runs on AgentPanda's server after each dictation. Nothing to set up. If it fails, AgentPanda types your words as you said them.")
                     .vlCaption()
 
                 VLCard {

@@ -5,7 +5,7 @@ import Foundation
 /// Two independent signals, neither enough alone:
 /// - **Voices** — Deepgram's diarization on the system-audio stream groups lines by voice
 ///   ("Speaker 1", "Speaker 2"), but doesn't know names.
-/// - **Meet** — the Zibi browser extension reports when Meet shows each participant speaking, but
+/// - **Meet** — the AgentPanda browser extension reports when Meet shows each participant speaking, but
 ///   that indicator flickers, lags the audio, and lights up for "mm-hm"s while someone else talks.
 ///   Timing is all it sends: it never reads what anyone says (no audio, no captions), so Panda's
 ///   own transcript is the only one (the mentor's rule, 2026-12-19).

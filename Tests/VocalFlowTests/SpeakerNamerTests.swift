@@ -2,7 +2,7 @@ import XCTest
 @testable import VocalFlow
 
 /// `SpeakerNamer`: real names for the other side of a Google Meet call, from Deepgram's voices plus
-/// what the Zibi extension saw in Meet.
+/// what the AgentPanda extension saw in Meet.
 final class SpeakerNamerTests: XCTestCase {
     private typealias Line = SpeakerNamer.Line
     private typealias Span = SpeakerNamer.Span

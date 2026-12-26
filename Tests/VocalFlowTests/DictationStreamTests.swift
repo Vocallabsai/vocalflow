@@ -3,7 +3,7 @@ import AVFoundation
 import Network
 @testable import VocalFlow
 
-/// A local stand-in for Zibi's `/zibi/listen`: counts each connection's audio bytes and, on
+/// A local stand-in for AgentPanda's `/panda/listen`: counts each connection's audio bytes and, on
 /// `CloseStream`, answers "bytes N" as a final result and closes the socket, like Deepgram.
 private final class FakeListenServer {
     /// `answer`: the result comes on CloseStream, then the socket closes. `finalizeFirst`: like
@@ -128,7 +128,7 @@ final class DictationStreamTests: XCTestCase {
 
     override func setUpWithError() throws {
         server = try FakeListenServer()
-        service = DeepgramService(backend: ZibiBackend(baseURL: URL(string: "http://127.0.0.1:\(server.port)")!))
+        service = DeepgramService(backend: PandaBackend(baseURL: URL(string: "http://127.0.0.1:\(server.port)")!))
         errors = []
         service.onConnectionError = { [weak self] in self?.errors.append($0) }
     }

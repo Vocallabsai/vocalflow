@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Packs the app icon PNGs (Resources/AppIcon.iconset, drawn by the Mac app's BeeMark.swift)
-into windows/VocalFlow/Assets/zibi.ico: one PNG-compressed entry per size (Windows Vista+).
+into windows/VocalFlow/Assets/agentpanda.ico: one PNG-compressed entry per size (Windows Vista+).
 
     python3 windows/scripts/make-ico.py
 
@@ -11,7 +11,7 @@ import struct
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC = ROOT / "Resources" / "AppIcon.iconset"
-OUT = ROOT / "windows" / "VocalFlow" / "Assets" / "zibi.ico"
+OUT = ROOT / "windows" / "VocalFlow" / "Assets" / "agentpanda.ico"
 
 # (pixel size, source file). ICO entries stop at 256 px.
 SIZES = [

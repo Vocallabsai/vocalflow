@@ -61,7 +61,7 @@ struct SettingsView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var updater: UpdaterManager
 
-    // Speech-to-text models (from Zibi's server)
+    // Speech-to-text models (from AgentPanda's server)
     @State private var isFetchingModels = false
     @State private var modelFetchError: String? = nil
 

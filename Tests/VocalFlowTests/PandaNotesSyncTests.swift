@@ -2,7 +2,7 @@ import XCTest
 @testable import VocalFlow
 
 @MainActor
-final class ZibiNotesSyncTests: XCTestCase {
+final class PandaNotesSyncTests: XCTestCase {
     private var defaults: UserDefaults!
     private var account: AccountManager!
     private var notes: [UUID: Note] = [:]
@@ -12,7 +12,7 @@ final class ZibiNotesSyncTests: XCTestCase {
 
     override func setUp() async throws {
         StubAuthServer.reset()
-        defaults = UserDefaults(suiteName: "ZibiNotesSyncTests-\(UUID().uuidString)")
+        defaults = UserDefaults(suiteName: "PandaNotesSyncTests-\(UUID().uuidString)")
         let auth = SubspaceAuthService(endpoint: URL(string: "https://auth.test/v1/graphql")!,
                                        session: StubAuthServer.session())
         account = AccountManager(auth: auth, storage: InMemoryKeychain())
@@ -22,12 +22,12 @@ final class ZibiNotesSyncTests: XCTestCase {
         transcripts = [:]
         enabled = true
         profileName = ""
-        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}"#)
-        StubAuthServer.responses["SoftDeleteZibiNote"] = (200, #"{"data":{"update_karlo_panda_notes":{"affected_rows":1}}}"#)
+        StubAuthServer.responses["UpsertPandaNote"] = (200, #"{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}"#)
+        StubAuthServer.responses["SoftDeletePandaNote"] = (200, #"{"data":{"update_karlo_panda_notes":{"affected_rows":1}}}"#)
     }
 
-    private func makeSync() -> ZibiNotesSync {
-        ZibiNotesSync(account: account, endpoint: URL(string: "https://db.test/v1/graphql")!,
+    private func makeSync() -> PandaNotesSync {
+        PandaNotesSync(account: account, endpoint: URL(string: "https://db.test/v1/graphql")!,
                       session: StubAuthServer.session(), defaults: defaults, debounce: 0,
                       isEnabled: { [unowned self] in self.enabled }, loadNote: { [unowned self] in self.notes[$0] },
                       loadTranscript: { [unowned self] in self.transcripts[$0] ?? [] },
@@ -53,7 +53,7 @@ final class ZibiNotesSyncTests: XCTestCase {
         sync.noteSaved(n)
         await sync.waitForScheduledFlush()
 
-        let call = try XCTUnwrap(calls("UpsertZibiNote").first)
+        let call = try XCTUnwrap(calls("UpsertPandaNote").first)
         XCTAssertEqual(call.headers["Authorization"], "Bearer tok-A")
         let object = try XCTUnwrap(call.variables["object"] as? [String: Any])
         XCTAssertEqual(object["id"] as? String, n.id.uuidString.lowercased())
@@ -76,14 +76,14 @@ final class ZibiNotesSyncTests: XCTestCase {
         await sync.waitForScheduledFlush()
         sync.noteSaved(n)
         await sync.waitForScheduledFlush()
-        XCTAssertEqual(calls("UpsertZibiNote").count, 1)
+        XCTAssertEqual(calls("UpsertPandaNote").count, 1)
 
         var edited = n
         edited.enhancedNotes = "## Decisions\n- Launch moves to Monday"
         notes[n.id] = edited
         sync.noteSaved(edited)
         await sync.waitForScheduledFlush()
-        XCTAssertEqual(calls("UpsertZibiNote").count, 2)
+        XCTAssertEqual(calls("UpsertPandaNote").count, 2)
     }
 
     private func line(_ note: Note, _ speaker: Speaker, _ text: String, at seconds: Int, name: String? = nil) -> TranscriptSegment {
@@ -100,7 +100,7 @@ final class ZibiNotesSyncTests: XCTestCase {
         sync.noteSaved(n)
         await sync.waitForScheduledFlush()
 
-        let object = try XCTUnwrap(calls("UpsertZibiNote").first?.variables["object"] as? [String: Any])
+        let object = try XCTUnwrap(calls("UpsertPandaNote").first?.variables["object"] as? [String: Any])
         let transcript = try XCTUnwrap(object["transcript"] as? [String: Any])
         XCTAssertEqual(transcript["version"] as? Int, 1)
         XCTAssertEqual(transcript["speakers"] as? [String], ["Me", "Riya"])
@@ -125,7 +125,7 @@ final class ZibiNotesSyncTests: XCTestCase {
         sync.noteSaved(n)
         await sync.waitForScheduledFlush()
 
-        let object = try XCTUnwrap(calls("UpsertZibiNote").first?.variables["object"] as? [String: Any])
+        let object = try XCTUnwrap(calls("UpsertPandaNote").first?.variables["object"] as? [String: Any])
         let transcript = try XCTUnwrap(object["transcript"] as? [String: Any])
         XCTAssertEqual(transcript["speakers"] as? [String], ["Sneha Mishra", "Riya"])
         XCTAssertEqual(transcript["participants"] as? [String], ["Sneha Mishra", "Riya", "Amit"])
@@ -136,11 +136,11 @@ final class ZibiNotesSyncTests: XCTestCase {
     /// Without Meet, the name from Settings → Profile says who "Me" was.
     func testTheProfileNameStandsInForMeOutsideMeet() throws {
         let n = note()
-        let json = try XCTUnwrap(ZibiNotesSync.transcriptJSON([line(n, .me, "Hello.", at: 0),
+        let json = try XCTUnwrap(PandaNotesSync.transcriptJSON([line(n, .me, "Hello.", at: 0),
                                                                line(n, .them, "Hi.", at: 9)],
                                                               me: "  Asha  "))
         XCTAssertEqual(json["speakers"] as? [String], ["Asha", "Them"])
-        XCTAssertNil(ZibiNotesSync.transcriptJSON([line(n, .me, "   ", at: 0)]), "nothing was said")
+        XCTAssertNil(PandaNotesSync.transcriptJSON([line(n, .me, "   ", at: 0)]), "nothing was said")
     }
 
     /// A transcript over the limit is cut: what fits, the cut turn ending in "…", and `truncated`.
@@ -149,7 +149,7 @@ final class ZibiNotesSyncTests: XCTestCase {
         let lines = (0..<200).map { i in
             line(n, i % 2 == 0 ? .me : .them, String(repeating: "word\(i) ", count: 40), at: i * 10)
         }
-        let json = try XCTUnwrap(ZibiNotesSync.transcriptJSON(lines, limit: 20_000))
+        let json = try XCTUnwrap(PandaNotesSync.transcriptJSON(lines, limit: 20_000))
         let size = try JSONSerialization.data(withJSONObject: json).count
         XCTAssertLessThanOrEqual(size, 20_000)
         XCTAssertGreaterThan(size, 19_000, "fills the room it has")
@@ -159,7 +159,7 @@ final class ZibiNotesSyncTests: XCTestCase {
         XCTAssertTrue(turns.last?["text"]?.hasSuffix("…") ?? false)
         XCTAssertEqual(turns.first?["text"], lines[0].text.trimmingCharacters(in: .whitespaces))
 
-        let whole = try XCTUnwrap(ZibiNotesSync.transcriptJSON(lines))
+        let whole = try XCTUnwrap(PandaNotesSync.transcriptJSON(lines))
         XCTAssertEqual(whole["truncated"] as? Bool, false)
         XCTAssertEqual((whole["turns"] as? [Any])?.count, 200)
     }
@@ -172,7 +172,7 @@ final class ZibiNotesSyncTests: XCTestCase {
         sync.noteSaved(n)
         await sync.waitForScheduledFlush()
 
-        let object = try XCTUnwrap(calls("UpsertZibiNote").first?.variables["object"] as? [String: Any])
+        let object = try XCTUnwrap(calls("UpsertPandaNote").first?.variables["object"] as? [String: Any])
         XCTAssertEqual(object["body_md"] as? String, "")
         let transcript = try XCTUnwrap(object["transcript"] as? [String: Any])
         XCTAssertEqual(transcript["turns"] as? [[String: String]], [["at": "00:00", "speaker": "Me", "text": "Quick check-in."]])
@@ -183,22 +183,22 @@ final class ZibiNotesSyncTests: XCTestCase {
         sync.noteSaved(note(ai: nil))
         sync.noteSaved(note(ai: "   "))
         await sync.waitForScheduledFlush()
-        XCTAssertTrue(calls("UpsertZibiNote").isEmpty)
+        XCTAssertTrue(calls("UpsertPandaNote").isEmpty)
     }
 
     func testAFailedUploadIsRetried() async {
-        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"errors":[{"message":"field 'insert_karlo_panda_notes_one' not found"}]}"#)
+        StubAuthServer.responses["UpsertPandaNote"] = (200, #"{"errors":[{"message":"field 'insert_karlo_panda_notes_one' not found"}]}"#)
         let sync = makeSync()
         sync.noteSaved(note())
         await sync.waitForScheduledFlush()
-        XCTAssertEqual(calls("UpsertZibiNote").count, 1)
+        XCTAssertEqual(calls("UpsertPandaNote").count, 1)
 
         // The table exists now: the queued note goes out on the next flush.
-        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}"#)
+        StubAuthServer.responses["UpsertPandaNote"] = (200, #"{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}"#)
         await sync.flush()
-        XCTAssertEqual(calls("UpsertZibiNote").count, 2)
+        XCTAssertEqual(calls("UpsertPandaNote").count, 2)
         await sync.flush()
-        XCTAssertEqual(calls("UpsertZibiNote").count, 2, "nothing left to send")
+        XCTAssertEqual(calls("UpsertPandaNote").count, 2, "nothing left to send")
     }
 
     func testDeletingASentNoteSoftDeletesIt() async throws {
@@ -213,7 +213,7 @@ final class ZibiNotesSyncTests: XCTestCase {
         sync.notesDeleted([sent.id, neverSent.id])
         await sync.waitForScheduledFlush()
 
-        let deletes = calls("SoftDeleteZibiNote")
+        let deletes = calls("SoftDeletePandaNote")
         XCTAssertEqual(deletes.count, 1)
         XCTAssertEqual(deletes.first?.variables["id"] as? String, sent.id.uuidString.lowercased())
     }
@@ -227,33 +227,33 @@ final class ZibiNotesSyncTests: XCTestCase {
         enabled = false
         sync.noteSaved(note())
         await sync.waitForScheduledFlush()
-        XCTAssertEqual(calls("UpsertZibiNote").count, 1)
+        XCTAssertEqual(calls("UpsertPandaNote").count, 1)
 
         sync.notesDeleted([sent.id])
         await sync.waitForScheduledFlush()
-        XCTAssertEqual(calls("SoftDeleteZibiNote").count, 1)
+        XCTAssertEqual(calls("SoftDeletePandaNote").count, 1)
     }
 
     func testSigningOutDropsTheQueue() async {
-        StubAuthServer.responses["UpsertZibiNote"] = (503, "{}")
+        StubAuthServer.responses["UpsertPandaNote"] = (503, "{}")
         let sync = makeSync()
         sync.noteSaved(note())
         await sync.waitForScheduledFlush()
-        XCTAssertEqual(calls("UpsertZibiNote").count, 1)
+        XCTAssertEqual(calls("UpsertPandaNote").count, 1)
 
         account.signOut()
         await Task.yield()
         // Someone else signs in on this Mac: the first account's queue must not go to them.
-        StubAuthServer.responses["UpsertZibiNote"] = (200, #"{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}"#)
+        StubAuthServer.responses["UpsertPandaNote"] = (200, #"{"data":{"insert_karlo_panda_notes_one":{"id":"x"}}}"#)
         account.completeSignIn(AuthSession(authToken: "tok-B", refreshToken: "rt", userId: "user-B",
                                            phone: "+919999999999", tokenExpiry: Date().addingTimeInterval(3600)))
         await Task.yield()
         await sync.flush()
-        XCTAssertEqual(calls("UpsertZibiNote").count, 1)
+        XCTAssertEqual(calls("UpsertPandaNote").count, 1)
     }
 
     func testPlainText() {
-        XCTAssertEqual(ZibiNotesSync.plainText(title: "T", markdown: "# Head\n\n1. First *step*\n- [x] Done `code`\n> quote [link](http://x)"),
+        XCTAssertEqual(PandaNotesSync.plainText(title: "T", markdown: "# Head\n\n1. First *step*\n- [x] Done `code`\n> quote [link](http://x)"),
                        "T\nHead\nFirst step\nDone code\nquote link")
     }
 }

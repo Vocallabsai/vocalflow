@@ -15,7 +15,7 @@ namespace VocalFlow.UI;
 /// checked against its hash) loads with the sign-in form, one challenge is solved in the background
 /// while the number is typed, and each token is used once with the next one solved right after.
 ///
-/// It runs in WebView2 (Edge). The page is served by the app at <c>https://app.zibi.invalid/</c> (the
+/// It runs in WebView2 (Edge). The page is served by the app at <c>https://app.agentpanda.invalid/</c> (the
 /// Mac's base URL) through WebResourceRequested, so it is a secure context with a real origin, not
 /// NavigateToString's opaque one. <see cref="View"/> must stay in the window, 1×1 and not Collapsed,
 /// or Edge throttles it. UI thread only.
@@ -26,7 +26,7 @@ public sealed class CapCaptcha
     /// <summary>A new widget version needs a new hash: <c>openssl dgst -sha384 -binary cap.min.js | openssl base64 -A</c></summary>
     public const string WidgetSrc = "https://cdn.jsdelivr.net/npm/@cap.js/widget@0.1.58/cap.min.js";
     public const string WidgetSri = "sha384-KhjwzP/vdfVipXU8YRs7tdYICX7Bcpl4biGuQZgNkwICZe/3Xm7KKezqHn/1SZWX";
-    private const string PageUrl = "https://app.zibi.invalid/";
+    private const string PageUrl = "https://app.agentpanda.invalid/";
 
     private static readonly TimeSpan SolveTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(20);
@@ -90,14 +90,14 @@ public sealed class CapCaptcha
         if (_pending is { } p && DateTimeOffset.UtcNow - p.StartedAt > MaxTokenAge)
         {
             _pending = null;
-            Evaluate("window.zibiReset()");
+            Evaluate("window.pandaReset()");
         }
         var task = _pending?.Task ?? StartSolve();
         try
         {
             var token = await task;
             _pending = null;
-            Evaluate("window.zibiReset()");
+            Evaluate("window.pandaReset()");
             // Solve the next one (a resend needs a new token), like JetMail does.
             After(TimeSpan.FromMilliseconds(100), Prepare);
             if (string.IsNullOrEmpty(token)) throw new Failure();
@@ -107,7 +107,7 @@ public sealed class CapCaptcha
         {
             Debug.WriteLine($"[auth] captcha failed: {e.Message}");
             throw new Failure(_runtimeMissing
-                ? "Zibi needs the Microsoft Edge WebView2 Runtime to sign in. Install it from microsoft.com/edge/webview2, then try again."
+                ? "AgentPanda needs the Microsoft Edge WebView2 Runtime to sign in. Install it from microsoft.com/edge/webview2, then try again."
                 : null);
         }
     }
@@ -132,7 +132,7 @@ public sealed class CapCaptcha
             _solveTcs?.TrySetException(new Failure());
             _solveTcs = tcs;
             var generation = ++_solveGeneration;
-            Evaluate("window.zibiSolve()");
+            Evaluate("window.pandaSolve()");
             After(SolveTimeout, () =>
             {
                 if (_solveGeneration == generation) FinishSolve(null);
@@ -290,27 +290,27 @@ public sealed class CapCaptcha
         <!doctype html>
         <html><head><meta charset="utf-8">
         <script>
-          function zibiPost(m) { try { window.chrome.webview.postMessage(m); } catch (e) {} }
-          let zibiCap = null;
-          window.zibiSolve = function () {
+          function pandaPost(m) { try { window.chrome.webview.postMessage(m); } catch (e) {} }
+          let pandaCap = null;
+          window.pandaSolve = function () {
             try {
-              if (!window.Cap) { zibiPost({ type: "error", message: "Cap widget did not load" }); return; }
-              if (!zibiCap) zibiCap = new window.Cap({ apiEndpoint: "{{ApiEndpoint}}" });
-              const w = zibiCap.widget;
+              if (!window.Cap) { pandaPost({ type: "error", message: "Cap widget did not load" }); return; }
+              if (!pandaCap) pandaCap = new window.Cap({ apiEndpoint: "{{ApiEndpoint}}" });
+              const w = pandaCap.widget;
               const done = () => { w.removeEventListener("solve", onSolve); w.removeEventListener("error", onError); };
-              const onSolve = (e) => { done(); zibiPost({ type: "token", token: (e.detail && e.detail.token) || zibiCap.token || "" }); };
-              const onError = () => { done(); zibiPost({ type: "error", message: "Cap solve error" }); };
+              const onSolve = (e) => { done(); pandaPost({ type: "token", token: (e.detail && e.detail.token) || pandaCap.token || "" }); };
+              const onError = () => { done(); pandaPost({ type: "error", message: "Cap solve error" }); };
               w.addEventListener("solve", onSolve);
               w.addEventListener("error", onError);
-              Promise.resolve(zibiCap.solve()).catch((e) => { done(); zibiPost({ type: "error", message: String((e && e.message) || e) }); });
+              Promise.resolve(pandaCap.solve()).catch((e) => { done(); pandaPost({ type: "error", message: String((e && e.message) || e) }); });
             } catch (e) {
-              zibiPost({ type: "error", message: String((e && e.message) || e) });
+              pandaPost({ type: "error", message: String((e && e.message) || e) });
             }
           };
-          window.zibiReset = function () { try { if (zibiCap) zibiCap.reset(); } catch (e) {} };
+          window.pandaReset = function () { try { if (pandaCap) pandaCap.reset(); } catch (e) {} };
         </script>
         <script src="{{WidgetSrc}}" integrity="{{WidgetSri}}" crossorigin="anonymous"
-                onload="zibiPost({ type: 'ready' })" onerror="zibiPost({ type: 'loadError' })"></script>
+                onload="pandaPost({ type: 'ready' })" onerror="pandaPost({ type: 'loadError' })"></script>
         </head><body></body></html>
         """;
 }

@@ -167,7 +167,7 @@ struct SignInView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .tracking(1.6)
                 .foregroundStyle(Color.vlTextSecondary)
-            Text(model.step == .phone ? "Sign in to Zibi." : "Check your phone.")
+            Text(model.step == .phone ? "Sign in to AgentPanda." : "Check your phone.")
                 .font(.system(size: 32, weight: .regular, design: .serif))
                 .foregroundStyle(Color.vlTextPrimary)
                 .padding(.top, 8)

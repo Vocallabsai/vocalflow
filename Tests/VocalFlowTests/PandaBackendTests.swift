@@ -1,19 +1,19 @@
 import XCTest
 @testable import VocalFlow
 
-final class ZibiBackendTests: XCTestCase {
+final class PandaBackendTests: XCTestCase {
     func testRoutes() {
-        let secure = ZibiBackend(baseURL: URL(string: "https://api.example.com")!)
-        XCTAssertEqual(secure.listenURL.absoluteString, "wss://api.example.com/zibi/listen")
-        XCTAssertEqual(secure.polishURL.absoluteString, "https://api.example.com/zibi/polish")
-        XCTAssertEqual(secure.modelsURL.absoluteString, "https://api.example.com/zibi/models")
+        let secure = PandaBackend(baseURL: URL(string: "https://api.example.com")!)
+        XCTAssertEqual(secure.listenURL.absoluteString, "wss://api.example.com/panda/listen")
+        XCTAssertEqual(secure.polishURL.absoluteString, "https://api.example.com/panda/polish")
+        XCTAssertEqual(secure.modelsURL.absoluteString, "https://api.example.com/panda/models")
 
-        let local = ZibiBackend(baseURL: URL(string: "http://localhost:3000")!)
-        XCTAssertEqual(local.listenURL.absoluteString, "ws://localhost:3000/zibi/listen")
+        let local = PandaBackend(baseURL: URL(string: "http://localhost:3000")!)
+        XCTAssertEqual(local.listenURL.absoluteString, "ws://localhost:3000/panda/listen")
     }
 
     func testTokenComesFromTheAccount() async {
-        let backend = ZibiBackend(baseURL: URL(string: "https://api.example.com")!)
+        let backend = PandaBackend(baseURL: URL(string: "https://api.example.com")!)
         let none = await backend.token()
         XCTAssertNil(none)
         backend.configure(token: { "tok-1" })
@@ -26,24 +26,24 @@ final class ZibiBackendTests: XCTestCase {
 }
 
 final class LLMServiceBackendTests: XCTestCase {
-    private var backend: ZibiBackend!
+    private var backend: PandaBackend!
     private var llm: LLMService!
 
     override func setUp() {
         StubAuthServer.reset()
-        backend = ZibiBackend(baseURL: URL(string: "https://api.test")!)
+        backend = PandaBackend(baseURL: URL(string: "https://api.test")!)
         backend.configure(token: { "user-token" })
         llm = LLMService(backend: backend, session: StubAuthServer.session())
         // Not a GraphQL call: the stub files it under the empty operation name.
         StubAuthServer.responses[""] = (200, #"{"choices":[{"message":{"content":"<think>hmm</think>Hello, world."}}]}"#)
     }
 
-    func testChatGoesToZibisServerWithTheLoginToken() async throws {
+    func testChatGoesToPandasServerWithTheLoginToken() async throws {
         let answer = try await llm.chat(messages: [["role": "user", "content": "hi"]], temperature: 0.3)
         XCTAssertEqual(answer, "Hello, world.")
 
         let call = try XCTUnwrap(StubAuthServer.calls.first)
-        XCTAssertEqual(call.url?.absoluteString, "https://api.test/zibi/polish")
+        XCTAssertEqual(call.url?.absoluteString, "https://api.test/panda/polish")
         XCTAssertEqual(call.headers["Authorization"], "Bearer user-token")
         XCTAssertEqual(call.body["temperature"] as? Double, 0.3)
         XCTAssertEqual((call.body["messages"] as? [[String: String]])?.first?["content"], "hi")
@@ -73,7 +73,7 @@ final class LLMServiceBackendTests: XCTestCase {
     }
 
     func testSignedOut() async {
-        let signedOut = LLMService(backend: ZibiBackend(baseURL: URL(string: "https://api.test")!),
+        let signedOut = LLMService(backend: PandaBackend(baseURL: URL(string: "https://api.test")!),
                                    session: StubAuthServer.session())
         do {
             _ = try await signedOut.chat(messages: [["role": "user", "content": "hi"]])
@@ -94,10 +94,10 @@ final class LLMServiceBackendTests: XCTestCase {
         func response(_ status: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {
             HTTPURLResponse(url: URL(string: "https://x.test")!, statusCode: status, httpVersion: nil, headerFields: headers)!
         }
-        XCTAssertTrue(ZibiBackend.isDailyLimit(response(429, ["Retry-After": "3600"])))
-        XCTAssertFalse(ZibiBackend.isDailyLimit(response(429)))
-        XCTAssertFalse(ZibiBackend.isDailyLimit(response(503, ["Retry-After": "60"])))
-        XCTAssertFalse(ZibiBackend.isDailyLimit(nil))
+        XCTAssertTrue(PandaBackend.isDailyLimit(response(429, ["Retry-After": "3600"])))
+        XCTAssertFalse(PandaBackend.isDailyLimit(response(429)))
+        XCTAssertFalse(PandaBackend.isDailyLimit(response(503, ["Retry-After": "60"])))
+        XCTAssertFalse(PandaBackend.isDailyLimit(nil))
         XCTAssertTrue(APIError.http(status: 429, body: #"{"error":"daily limit reached"}"#).userMessage.contains("used up"))
         XCTAssertTrue(APIError.http(status: 429, body: #"{"error":"too many requests"}"#).userMessage.contains("Try again in a moment"))
     }
