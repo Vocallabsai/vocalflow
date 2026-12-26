@@ -14,7 +14,7 @@
             <ui:BeeMark x:Name="Mascot" Width="44" Height="44" Animated="True" HorizontalAlignment="Left"
                         Margin="0,0,0,12" Visibility="Collapsed" />
             <TextBlock x:Name="StepLabel" Text="SIGN IN" Style="{StaticResource SmallCaps}" />
-            <TextBlock x:Name="TitleText" Text="Sign in to Zibi." FontFamily="{StaticResource TitleFont}"
+            <TextBlock x:Name="TitleText" Text="Sign in to AgentPanda." FontFamily="{StaticResource TitleFont}"
                        FontSize="30" Margin="0,10,0,0" />
             <TextBlock x:Name="SubtitleText" Text="Sign in with your phone number." FontSize="13"
                        Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />

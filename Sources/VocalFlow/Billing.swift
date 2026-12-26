@@ -3,16 +3,16 @@ import Foundation
 import UniformTypeIdentifiers
 
 // AgentPanda Business and Enterprise, paid through Veyro (VocalLabs' PhonePe payments service) by
-// way of Zibi's server: the app never sees a payment key. The server prices a month ($14 Business,
+// way of AgentPanda's server: the app never sees a payment key. The server prices a month ($14 Business,
 // $35 Enterprise, in rupees at the day's rate plus 18% GST), starts the payment, and grants the
-// month once Veyro says the money arrived (superduperfast `zibi/billing`, the user's request on
+// month once Veyro says the money arrived (superduperfast `panda/billing`, the user's request on
 // 2026-12-23; Enterprise became something to buy the same day).
 //
-//   GET  /zibi/billing                         plan, paid_until, prices, limits
-//   POST /zibi/billing/checkout                customer details -> payment_id, checkout_url
-//   GET  /zibi/billing/payments                past payments that went through, newest first
-//   GET  /zibi/billing/payments/{id}           the payment's state (the server checks with Veyro)
-//   GET  /zibi/billing/payments/{id}/invoice   its GST invoice as a PDF (from Veyro)
+//   GET  /panda/billing                         plan, paid_until, prices, limits
+//   POST /panda/billing/checkout                customer details -> payment_id, checkout_url
+//   GET  /panda/billing/payments                past payments that went through, newest first
+//   GET  /panda/billing/payments/{id}           the payment's state (the server checks with Veyro)
+//   GET  /panda/billing/payments/{id}/invoice   its GST invoice as a PDF (from Veyro)
 
 // MARK: - Models
 
@@ -302,17 +302,17 @@ struct BillingError: Error, Equatable {
     }
 }
 
-/// Talks to Zibi's server about billing, with the signed-in user's login token.
+/// Talks to AgentPanda's server about billing, with the signed-in user's login token.
 struct BillingService {
-    var backend: ZibiBackend = .shared
+    var backend: PandaBackend = .shared
     var session: URLSession = .shared
 
     func status() async throws -> BillingStatus {
-        try await send(BillingStatus.self, "zibi/billing")
+        try await send(BillingStatus.self, "panda/billing")
     }
 
     func checkout(_ customer: BillingCustomer, plan: PlanTier = .business) async throws -> BillingCheckout {
-        try await send(BillingCheckout.self, "zibi/billing/checkout", method: "POST",
+        try await send(BillingCheckout.self, "panda/billing/checkout", method: "POST",
                        body: Self.checkoutBody(customer, plan: plan))
     }
 
@@ -324,17 +324,17 @@ struct BillingService {
     }
 
     func payment(_ id: String) async throws -> BillingPayment {
-        try await send(BillingPayment.self, "zibi/billing/payments/\(id)")
+        try await send(BillingPayment.self, "panda/billing/payments/\(id)")
     }
 
     /// The account's payments that went through, newest first.
     func payments() async throws -> [BillingReceipt] {
-        try await send(BillingReceipts.self, "zibi/billing/payments").payments
+        try await send(BillingReceipts.self, "panda/billing/payments").payments
     }
 
     /// One payment's GST invoice, the PDF itself.
     func invoice(_ id: String) async throws -> Data {
-        let data = try await sendRaw("zibi/billing/payments/\(id)/invoice", accept: "application/pdf")
+        let data = try await sendRaw("panda/billing/payments/\(id)/invoice", accept: "application/pdf")
         guard data.starts(with: Data("%PDF".utf8)) else {
             throw BillingError(status: 502, code: "invoice_unavailable", message: "not a PDF")
         }

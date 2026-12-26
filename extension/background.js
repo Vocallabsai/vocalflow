@@ -7,8 +7,8 @@
 // reconnects. Messages wait in a short queue while Panda isn't running.
 
 /** Must match `MeetExtensionBridge.defaultPort` in the Panda app. */
-export const ZIBI_PORT = 47823;
-const ZIBI_URL = `ws://127.0.0.1:${ZIBI_PORT}`;
+export const PANDA_PORT = 47823;
+const PANDA_URL = `ws://127.0.0.1:${PANDA_PORT}`;
 const VERSION = chrome.runtime.getManifest().version;
 const MAX_QUEUE = 500;
 const RETRY_MS = [1000, 2000, 5000, 10000, 20000];
@@ -31,7 +31,7 @@ function connect() {
   link = 'connecting';
   let ws;
   try {
-    ws = new WebSocket(ZIBI_URL);
+    ws = new WebSocket(PANDA_URL);
   } catch {
     return scheduleRetry();
   }

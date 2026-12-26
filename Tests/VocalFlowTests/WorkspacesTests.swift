@@ -28,7 +28,7 @@ final class WorkspacesTests: XCTestCase {
     }
 
     private func makeStore() -> WorkspaceStore {
-        let backend = ZibiBackend(baseURL: URL(string: "https://api.test")!)
+        let backend = PandaBackend(baseURL: URL(string: "https://api.test")!)
         backend.configure(token: { "token" })
         let service = WorkspaceService(backend: backend, session: StubWorkspaceServer.session())
         return WorkspaceStore(service: service, defaults: defaults)
@@ -43,7 +43,7 @@ final class WorkspacesTests: XCTestCase {
     // MARK: - Store
 
     func testRefreshOrdersPersonalFirstAndOpensTheFirstPersonal() async {
-        StubWorkspaceServer.replies["/zibi/workspaces"] = (200, listJSON)
+        StubWorkspaceServer.replies["/panda/workspaces"] = (200, listJSON)
         let store = makeStore()
         await store.refresh(name: "Sneha Mishra")
         XCTAssertEqual(store.workspaces.map(\.name), ["Personal", "Side project", "Acme sales"])
@@ -52,12 +52,12 @@ final class WorkspacesTests: XCTestCase {
         XCTAssertTrue(WorkspaceDirectory.shared.isTeam(team))
         XCTAssertFalse(WorkspaceDirectory.shared.isTeam(personal))
         // (Earlier tests' background loads may land here too, so look for this request by path.)
-        let sent = StubWorkspaceServer.requests.last { $0.url?.path == "/zibi/workspaces" }
+        let sent = StubWorkspaceServer.requests.last { $0.url?.path == "/panda/workspaces" }
         XCTAssertEqual(URLComponents(url: sent!.url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, "Sneha Mishra")
     }
 
     func testNotesShowOnlyInTheirWorkspace() async {
-        StubWorkspaceServer.replies["/zibi/workspaces"] = (200, listJSON)
+        StubWorkspaceServer.replies["/panda/workspaces"] = (200, listJSON)
         let store = makeStore()
         // Before the list loads, everything shows, as before workspaces.
         XCTAssertTrue(store.contains(note(in: team)))
@@ -70,7 +70,7 @@ final class WorkspacesTests: XCTestCase {
         XCTAssertFalse(store.contains(note(in: team)))
         XCTAssertFalse(store.contains(note(in: side)))
 
-        StubWorkspaceServer.replies["/zibi/workspaces/\(team.uuidString.lowercased())/notes"] = (200, #"{"notes":[]}"#)
+        StubWorkspaceServer.replies["/panda/workspaces/\(team.uuidString.lowercased())/notes"] = (200, #"{"notes":[]}"#)
         store.select(team)
         XCTAssertTrue(store.contains(note(in: team)))
         XCTAssertFalse(store.contains(note(in: nil)))
@@ -80,7 +80,7 @@ final class WorkspacesTests: XCTestCase {
     }
 
     func testTheOpenWorkspaceIsRemembered() async {
-        StubWorkspaceServer.replies["/zibi/workspaces"] = (200, listJSON)
+        StubWorkspaceServer.replies["/panda/workspaces"] = (200, listJSON)
         let first = makeStore()
         await first.refresh(name: "")
         first.select(side)
@@ -90,8 +90,8 @@ final class WorkspacesTests: XCTestCase {
     }
 
     func testTeamNotesLoadForATeam() async {
-        StubWorkspaceServer.replies["/zibi/workspaces"] = (200, listJSON)
-        StubWorkspaceServer.replies["/zibi/workspaces/\(team.uuidString.lowercased())/notes"] = (200, """
+        StubWorkspaceServer.replies["/panda/workspaces"] = (200, listJSON)
+        StubWorkspaceServer.replies["/panda/workspaces/\(team.uuidString.lowercased())/notes"] = (200, """
         {"notes":[{"id":"66666666-6666-6666-6666-666666666666","title":"Pricing call","owner_id":"u2","owner_name":"Riya",
                    "started_at":"2026-12-23T09:00:00Z","ended_at":"2026-12-23T09:30:00Z","is_mine":false}]}
         """)
@@ -105,13 +105,13 @@ final class WorkspacesTests: XCTestCase {
 
     func testInviteAndLeaveSendTheRightRequests() async {
         let teamKey = team.uuidString.lowercased()
-        StubWorkspaceServer.replies["/zibi/workspaces"] = (200, listJSON)
-        StubWorkspaceServer.replies["/zibi/workspaces/\(teamKey)/notes"] = (200, #"{"notes":[]}"#)
-        StubWorkspaceServer.replies["/zibi/workspaces/\(teamKey)/invitations"] = (201, """
+        StubWorkspaceServer.replies["/panda/workspaces"] = (200, listJSON)
+        StubWorkspaceServer.replies["/panda/workspaces/\(teamKey)/notes"] = (200, #"{"notes":[]}"#)
+        StubWorkspaceServer.replies["/panda/workspaces/\(teamKey)/invitations"] = (201, """
         {"id":"77777777-7777-7777-7777-777777777777","phone":"+919876543210","name":"Arjun","role":"member","status":"pending",
          "created_at":"2026-12-23T10:00:00Z","expires_at":"2026-12-30T10:00:00Z"}
         """)
-        StubWorkspaceServer.replies["/zibi/workspaces/\(teamKey)/members/me-id"] = (204, "")
+        StubWorkspaceServer.replies["/panda/workspaces/\(teamKey)/members/me-id"] = (204, "")
         let store = makeStore()
         await store.refresh(name: "")
         store.select(team)
@@ -135,9 +135,9 @@ final class WorkspacesTests: XCTestCase {
 
     func testErrorsComeBackInPlainWords() async {
         let teamKey = team.uuidString.lowercased()
-        StubWorkspaceServer.replies["/zibi/workspaces"] = (200, listJSON)
-        StubWorkspaceServer.replies["/zibi/workspaces/\(teamKey)/notes"] = (200, #"{"notes":[]}"#)
-        StubWorkspaceServer.replies["/zibi/workspaces/\(teamKey)/invitations"] = (409, #"{"error_code":"already_invited","error":"x"}"#)
+        StubWorkspaceServer.replies["/panda/workspaces"] = (200, listJSON)
+        StubWorkspaceServer.replies["/panda/workspaces/\(teamKey)/notes"] = (200, #"{"notes":[]}"#)
+        StubWorkspaceServer.replies["/panda/workspaces/\(teamKey)/invitations"] = (409, #"{"error_code":"already_invited","error":"x"}"#)
         let store = makeStore()
         await store.refresh(name: "")
         store.select(team)
@@ -181,9 +181,9 @@ final class WorkspacesTests: XCTestCase {
 
     func testOnlyTeamNotesUploadTheirWorkspace() {
         let n = note(in: team)
-        let teamRow = ZibiNotesSync.row(for: n, now: Date(), teamWorkspace: team)
+        let teamRow = PandaNotesSync.row(for: n, now: Date(), teamWorkspace: team)
         XCTAssertEqual(teamRow["workspace_id"] as? String, team.uuidString.lowercased())
-        let personalRow = ZibiNotesSync.row(for: n, now: Date())
+        let personalRow = PandaNotesSync.row(for: n, now: Date())
         XCTAssertNil(personalRow["workspace_id"])
     }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the Zibi browser extension has reported from Google Meet: who's in the call and when Meet
+/// What the AgentPanda browser extension has reported from Google Meet: who's in the call and when Meet
 /// showed each of them speaking (timing only; no captions). `MeetExtensionBridge` feeds it the
 /// extension's messages; `MeetingRecorder` reads a recording's time window from it for
 /// `SpeakerNamer`. Pure (no clock, no I/O). Times are seconds since 1970; messages carry

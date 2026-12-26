@@ -64,13 +64,13 @@ final class CapCaptcha: NSObject {
         if let p = pending, Date().timeIntervalSince(p.startedAt) > Self.maxTokenAge {
             p.task.cancel()
             pending = nil
-            evaluate("window.zibiReset()")
+            evaluate("window.pandaReset()")
         }
         let task = pending?.task ?? startSolve()
         do {
             let token = try await task.value
             pending = nil
-            evaluate("window.zibiReset()")
+            evaluate("window.pandaReset()")
             // Solve the next one (a resend needs a new token), like JetMail does.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.prepare() }
             guard !token.isEmpty else { throw Failure() }
@@ -107,7 +107,7 @@ final class CapCaptcha: NSObject {
             solveContinuation = continuation
             solveGeneration += 1
             let generation = solveGeneration
-            evaluate("window.zibiSolve()")
+            evaluate("window.pandaSolve()")
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.solveTimeout) { [weak self] in
                 guard let self, self.solveGeneration == generation else { return }
                 self.finishSolve(.failure(Failure()))
@@ -130,7 +130,7 @@ final class CapCaptcha: NSObject {
         let generation = loadGeneration
         // An https base makes the page a secure context (WebCrypto, workers); the captcha
         // server accepts any origin. Nothing is ever requested from this address.
-        webView.loadHTMLString(Self.html, baseURL: URL(string: "https://app.zibi.invalid/"))
+        webView.loadHTMLString(Self.html, baseURL: URL(string: "https://app.agentpanda.invalid/"))
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.loadTimeout) { [weak self] in
             guard let self, self.loadGeneration == generation, self.pageState == .loading else { return }
             self.pageDidLoad(ok: false)
@@ -187,27 +187,27 @@ final class CapCaptcha: NSObject {
         <!doctype html>
         <html><head><meta charset="utf-8">
         <script>
-          function zibiPost(m) { try { window.webkit.messageHandlers.cap.postMessage(m); } catch (e) {} }
-          let zibiCap = null;
-          window.zibiSolve = function () {
+          function pandaPost(m) { try { window.webkit.messageHandlers.cap.postMessage(m); } catch (e) {} }
+          let pandaCap = null;
+          window.pandaSolve = function () {
             try {
-              if (!window.Cap) { zibiPost({ type: "error", message: "Cap widget did not load" }); return; }
-              if (!zibiCap) zibiCap = new window.Cap({ apiEndpoint: "\(apiEndpoint)" });
-              const w = zibiCap.widget;
+              if (!window.Cap) { pandaPost({ type: "error", message: "Cap widget did not load" }); return; }
+              if (!pandaCap) pandaCap = new window.Cap({ apiEndpoint: "\(apiEndpoint)" });
+              const w = pandaCap.widget;
               const done = () => { w.removeEventListener("solve", onSolve); w.removeEventListener("error", onError); };
-              const onSolve = (e) => { done(); zibiPost({ type: "token", token: (e.detail && e.detail.token) || zibiCap.token || "" }); };
-              const onError = () => { done(); zibiPost({ type: "error", message: "Cap solve error" }); };
+              const onSolve = (e) => { done(); pandaPost({ type: "token", token: (e.detail && e.detail.token) || pandaCap.token || "" }); };
+              const onError = () => { done(); pandaPost({ type: "error", message: "Cap solve error" }); };
               w.addEventListener("solve", onSolve);
               w.addEventListener("error", onError);
-              Promise.resolve(zibiCap.solve()).catch((e) => { done(); zibiPost({ type: "error", message: String((e && e.message) || e) }); });
+              Promise.resolve(pandaCap.solve()).catch((e) => { done(); pandaPost({ type: "error", message: String((e && e.message) || e) }); });
             } catch (e) {
-              zibiPost({ type: "error", message: String((e && e.message) || e) });
+              pandaPost({ type: "error", message: String((e && e.message) || e) });
             }
           };
-          window.zibiReset = function () { try { if (zibiCap) zibiCap.reset(); } catch (e) {} };
+          window.pandaReset = function () { try { if (pandaCap) pandaCap.reset(); } catch (e) {} };
         </script>
         <script src="\(widgetSrc)" integrity="\(widgetSRI)" crossorigin="anonymous"
-                onload="zibiPost({ type: 'ready' })" onerror="zibiPost({ type: 'loadError' })"></script>
+                onload="pandaPost({ type: 'ready' })" onerror="pandaPost({ type: 'loadError' })"></script>
         </head><body></body></html>
         """
 }

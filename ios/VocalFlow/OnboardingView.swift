@@ -2,7 +2,7 @@ import AVFoundation
 import Combine
 import SwiftUI
 
-/// First run, one step at a time: welcome → sign in → microphone → the Zibi keyboard (+ Full
+/// First run, one step at a time: welcome → sign in → microphone → the AgentPanda keyboard (+ Full
 /// Access) → ready → Home. Steps that are already done are skipped. Signing out later comes
 /// back to welcome → sign in only (setup isn't repeated).
 @MainActor
@@ -14,7 +14,7 @@ final class OnboardingModel: ObservableObject {
 
     @Published private(set) var step: Step = .welcome
     @Published private(set) var micPermission = AVAudioApplication.shared.recordPermission
-    /// When the Zibi keyboard last appeared with Full Access (it writes this to the App Group).
+    /// When the AgentPanda keyboard last appeared with Full Access (it writes this to the App Group).
     @Published private(set) var keyboardSeen: Date?
 
     private let account: AccountManager
@@ -165,14 +165,14 @@ private struct WelcomeStep: View {
         VStack(spacing: 22) {
             BeeMark(size: 150, animated: true)
                 .padding(.top, 30)
-            Text("Zibi")
+            Text("AgentPanda")
                 .font(.system(size: 46, weight: .regular, design: .serif))
                 .foregroundStyle(Color.vlTextPrimary)
             Text("Tap. Say it. Done.")
                 .font(.system(size: 18, design: .serif).italic())
                 .foregroundStyle(Color.vlTextSecondary)
             VStack(alignment: .leading, spacing: 14) {
-                feature("keyboard", "Speak in any app with the Zibi keyboard.")
+                feature("keyboard", "Speak in any app with the AgentPanda keyboard.")
                 feature("sparkles", "AI Polish fixes spelling and grammar, or translates.")
                 feature("book.closed", "Your Dictionary keeps names spelled right.")
                 feature("waveform", "Meeting notes, written for you.")
@@ -207,13 +207,13 @@ private struct MicrophoneStep: View {
                     .foregroundStyle(model.micGranted ? Color.vlAccent : Color.vlTextPrimary)
             }
             .padding(.top, 30)
-            StepTitle(title: model.micGranted ? "Zibi can hear you." : "Turn on your microphone.",
-                      subtitle: "Zibi listens only while you dictate or record a meeting. Audio is never stored.")
+            StepTitle(title: model.micGranted ? "AgentPanda can hear you." : "Turn on your microphone.",
+                      subtitle: "AgentPanda listens only while you dictate or record a meeting. Audio is never stored.")
             switch model.micPermission {
             case .granted:
                 Button("Continue", action: model.advance).buttonStyle(VLAccentButtonStyle())
             case .denied:
-                Text("The microphone is off for Zibi. Turn it on in Settings.").vlCaption()
+                Text("The microphone is off for AgentPanda. Turn it on in Settings.").vlCaption()
                     .multilineTextAlignment(.center)
                 Button("Open Settings") { openAppSettings() }.buttonStyle(VLAccentButtonStyle())
                 Button("Skip for now", action: model.advance)
@@ -243,17 +243,17 @@ private struct KeyboardStep: View {
                 Spacer()
             }
             .padding(.top, 10)
-            StepTitle(title: "Add the Zibi keyboard.",
-                      subtitle: "You dictate from the Zibi keyboard in any app. Zibi records here, in the background.")
+            StepTitle(title: "Add the AgentPanda keyboard.",
+                      subtitle: "You dictate from the AgentPanda keyboard in any app. AgentPanda records here, in the background.")
             VLCard {
                 stepRow(1, "Tap Open Settings, then Keyboards.")
-                stepRow(2, "Turn on Zibi and Allow Full Access.")
-                stepRow(3, "In any app, tap 🌐 to switch to Zibi, then tap the mic.")
+                stepRow(2, "Turn on AgentPanda and Allow Full Access.")
+                stepRow(3, "In any app, tap 🌐 to switch to AgentPanda, then tap the mic.")
             }
-            Text("Full Access lets the keyboard get your words from the Zibi app. The keyboard has no letter keys, so it never sees what you type.")
+            Text("Full Access lets the keyboard get your words from the AgentPanda app. The keyboard has no letter keys, so it never sees what you type.")
                 .vlCaption()
             if model.keyboardSeen != nil {
-                Label("The Zibi keyboard is on, with Full Access.", systemImage: "checkmark.circle.fill")
+                Label("The AgentPanda keyboard is on, with Full Access.", systemImage: "checkmark.circle.fill")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.vlSuccess)
             }
@@ -287,8 +287,8 @@ private struct ReadyStep: View {
             BeeMark(size: 140, animated: true)
                 .padding(.top, 30)
             StepTitle(title: "You're all set.",
-                      subtitle: "In any app, switch to the Zibi keyboard and tap the mic. Your Dictionary, AI Polish and meeting notes are in Zibi.")
-            Button("Open Zibi", action: finish)
+                      subtitle: "In any app, switch to the AgentPanda keyboard and tap the mic. Your Dictionary, AI Polish and meeting notes are in AgentPanda.")
+            Button("Open AgentPanda", action: finish)
                 .buttonStyle(VLAccentButtonStyle())
         }
         .frame(maxWidth: 460)
@@ -316,7 +316,7 @@ struct StepTitle: View {
     }
 }
 
-/// Zibi's page in the Settings app (microphone switch; Keyboards → Zibi, Allow Full Access).
+/// AgentPanda's page in the Settings app (microphone switch; Keyboards → AgentPanda, Allow Full Access).
 @MainActor
 func openAppSettings() {
     if let url = URL(string: UIApplication.openSettingsURLString) {

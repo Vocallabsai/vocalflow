@@ -14,9 +14,9 @@ private let recLogger = Logger(subsystem: "com.vocalflow.app", category: "meetin
 // pause and resume the mic, and AI notes get a background task so they finish if the user
 // leaves the app right after Stop.
 
-/// Records a meeting into a note: mic → Zibi's server (Deepgram). Final lines are appended to
+/// Records a meeting into a note: mic → AgentPanda's server (Deepgram). Final lines are appended to
 /// the note's transcript and saved every few seconds; on stop, the transcript is saved and AI
-/// notes are written (`NoteEnhancer` through `/zibi/polish`).
+/// notes are written (`NoteEnhancer` through `/panda/polish`).
 @MainActor
 final class MeetingRecorder: ObservableObject {
     enum State: Equatable {
@@ -39,7 +39,7 @@ final class MeetingRecorder: ObservableObject {
     var onWillStart: (() -> Void)?
 
     var isRecording: Bool { state == .recording }
-    /// AI runs on Zibi's server for any signed-in user.
+    /// AI runs on AgentPanda's server for any signed-in user.
     var isLLMConfigured: Bool { account.isSignedIn }
 
     private let account: AccountManager
@@ -70,7 +70,7 @@ final class MeetingRecorder: ObservableObject {
     func startNewMeeting() async -> UUID? {
         guard state == .idle else { return nil }
         guard account.isSignedIn else {
-            lastError = "Sign in to Zibi to record meetings."
+            lastError = "Sign in to AgentPanda to record meetings."
             return nil
         }
         let note = await store.createNote()
@@ -86,7 +86,7 @@ final class MeetingRecorder: ObservableObject {
     func start(noteID: UUID) async {
         guard state == .idle else { return }
         guard account.isSignedIn else {
-            lastError = "Sign in to Zibi to record meetings."
+            lastError = "Sign in to AgentPanda to record meetings."
             return
         }
         guard var note = store.note(id: noteID) else { return }
@@ -94,11 +94,11 @@ final class MeetingRecorder: ObservableObject {
         switch AVAudioApplication.shared.recordPermission {
         case .undetermined:
             guard await AVAudioApplication.requestRecordPermission() else {
-                lastError = "The microphone is off for Zibi. Turn it on in Settings → Zibi."
+                lastError = "The microphone is off for AgentPanda. Turn it on in Settings → AgentPanda."
                 return
             }
         case .denied:
-            lastError = "The microphone is off for Zibi. Turn it on in Settings → Zibi."
+            lastError = "The microphone is off for AgentPanda. Turn it on in Settings → AgentPanda."
             return
         default:
             break
@@ -193,7 +193,7 @@ final class MeetingRecorder: ObservableObject {
     /// still has the default title.
     func enhance(noteID: UUID) async {
         guard isLLMConfigured else {
-            lastError = "Sign in to Zibi to write notes."
+            lastError = "Sign in to AgentPanda to write notes."
             return
         }
         guard !enhancingNoteIDs.contains(noteID), let note = store.note(id: noteID) else { return }

@@ -6,7 +6,7 @@ import Combine
 /// Microphone + Accessibility status for the setup flow (`OnboardingFlow`): tracked live,
 /// requested *in context* (from a button the user taps, not a cold prompt), and `onReady`
 /// fires once Accessibility is granted so the app can start listening for the hotkey.
-/// No API keys: speech-to-text and AI run on Zibi's server.
+/// No API keys: speech-to-text and AI run on AgentPanda's server.
 final class OnboardingViewModel: ObservableObject {
     @Published var micGranted = false
     @Published var axGranted = false

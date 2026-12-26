@@ -12,19 +12,19 @@ namespace VocalFlow.Core;
 /// <summary>
 /// Sends each meeting's AI notes to the signed-in account's <c>karlo_panda_notes</c> table on the
 /// Subspace Hasura (the database Oplo/Karlo uses), so Oplo's MCP can read a day's meeting notes.
-/// Port of the macOS ZibiNotesSync.
+/// Port of the macOS PandaNotesSync.
 ///
 /// - Only the title, meeting time and AI notes (Markdown) leave the PC: never the transcript, the
 ///   user's own typed notes or audio.
 /// - Writes only to <c>karlo_panda_notes</c>, only with the user's own login token (Hasura sets
 ///   <c>user_id</c> from it). No admin secret, no other table.
-/// - One row per Zibi note (<c>id</c> = the note's id): (re)generating or editing the AI notes updates
+/// - One row per AgentPanda note (<c>id</c> = the note's id): (re)generating or editing the AI notes updates
 ///   that row; deleting the note soft-deletes it (<c>deleted_at</c>).
 /// - Work that fails (offline, or the table missing) stays queued and is retried at launch, on
 ///   resume, on sign-in and after the next change. Signing out or switching accounts drops the
 ///   queue so one person's notes never go to another's account.
 /// </summary>
-public sealed class ZibiNotesSync
+public sealed class PandaNotesSync
 {
     public static readonly Uri DefaultEndpoint = new("https://db.subspace.money/v1/graphql");
     public const string Table = "karlo_panda_notes";
@@ -54,7 +54,7 @@ public sealed class ZibiNotesSync
     private CancellationTokenSource? _scheduledCts;
     private Task _scheduled = Task.CompletedTask;
 
-    public ZibiNotesSync(AccountManager account, IKeyValueStore settings, Func<bool> isEnabled, Func<Guid, Note?> loadNote,
+    public PandaNotesSync(AccountManager account, IKeyValueStore settings, Func<bool> isEnabled, Func<Guid, Note?> loadNote,
                          Uri? endpoint = null, HttpMessageHandler? handler = null, TimeSpan? debounce = null)
     {
         _account = account;
@@ -185,7 +185,7 @@ public sealed class ZibiNotesSync
     private async Task UpsertAsync(Note note)
     {
         var data = await GqlAsync("""
-            mutation UpsertZibiNote($object: karlo_panda_notes_insert_input!) {
+            mutation UpsertPandaNote($object: karlo_panda_notes_insert_input!) {
               insert_karlo_panda_notes_one(
                 object: $object,
                 on_conflict: {
@@ -204,7 +204,7 @@ public sealed class ZibiNotesSync
     {
         var now = Timestamp(DateTimeOffset.UtcNow);
         await GqlAsync("""
-            mutation SoftDeleteZibiNote($id: uuid!, $now: timestamptz!) {
+            mutation SoftDeletePandaNote($id: uuid!, $now: timestamptz!) {
               update_karlo_panda_notes(where: {id: {_eq: $id}}, _set: {deleted_at: $now, updated_at: $now}) { affected_rows }
             }
             """, new JsonObject { ["id"] = IdString(id), ["now"] = now }).ConfigureAwait(false);
@@ -235,7 +235,7 @@ public sealed class ZibiNotesSync
 
     // MARK: - The row (public for tests)
 
-    /// <summary>The columns Zibi writes. <c>user_id</c>, <c>created_at</c> and <c>source</c> come from Hasura / defaults.</summary>
+    /// <summary>The columns AgentPanda writes. <c>user_id</c>, <c>created_at</c> and <c>source</c> come from Hasura / defaults.</summary>
     public static JsonObject Row(Note note, DateTimeOffset now)
     {
         var markdown = (note.EnhancedNotes ?? "").Trim();

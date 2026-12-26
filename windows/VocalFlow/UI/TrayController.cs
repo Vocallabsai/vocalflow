@@ -46,7 +46,7 @@ public sealed class TrayController : IDisposable
         _historyItem = new WinForms.ToolStripMenuItem("Recent Transcripts") { Visible = false };
         _historySeparator = new WinForms.ToolStripSeparator { Visible = false };
 
-        var openItem = new WinForms.ToolStripMenuItem("Open Zibi", null, (_, _) => OpenMain());
+        var openItem = new WinForms.ToolStripMenuItem("Open AgentPanda", null, (_, _) => OpenMain());
         _meetingItem = new WinForms.ToolStripMenuItem("Start Meeting Notes", null, (_, _) => _shell.ToggleMeeting());
         _signInItem = new WinForms.ToolStripMenuItem("Sign in...", null, (_, _) => _shell.ShowSignIn());
         var settingsItem = new WinForms.ToolStripMenuItem("Settings...", null, (_, _) => ShowSettings());
@@ -54,7 +54,7 @@ public sealed class TrayController : IDisposable
             (_, _) => _ = _updater.CheckForUpdatesAsync(userInitiated: true));
         var micPrivacyItem = new WinForms.ToolStripMenuItem("Microphone Privacy...", null,
             (_, _) => OpenUrl("ms-settings:privacy-microphone"));
-        var quitItem = new WinForms.ToolStripMenuItem("Quit Zibi", null, (_, _) => Quit());
+        var quitItem = new WinForms.ToolStripMenuItem("Quit AgentPanda", null, (_, _) => Quit());
 
         _menu.Items.Add(_errorItem);
         _menu.Items.Add(_errorSeparator);
@@ -73,7 +73,7 @@ public sealed class TrayController : IDisposable
         _notifyIcon = new WinForms.NotifyIcon
         {
             Icon = IconFactory.ForState(RecordingStateKind.Idle, hasError: false),
-            Text = "Zibi",
+            Text = "AgentPanda",
             Visible = true,
             ContextMenuStrip = _menu,
         };
@@ -82,7 +82,7 @@ public sealed class TrayController : IDisposable
         _menu.Opening += (_, _) => RefreshMenu();
 
         _appState.PropertyChanged += OnAppStateChanged;
-        _appState.NotificationRequested += message => Notify("Zibi", message);
+        _appState.NotificationRequested += message => Notify("AgentPanda", message);
         _shell.Recorder.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(Services.MeetingRecorder.State)) AppState.OnUi(UpdateIcon);
@@ -105,7 +105,7 @@ public sealed class TrayController : IDisposable
         _signInItem.Visible = !_account.IsSignedIn;
     }
 
-    /// <summary>A tray notification (balloon / toast). Clicking it opens Zibi.</summary>
+    /// <summary>A tray notification (balloon / toast). Clicking it opens AgentPanda.</summary>
     public void Notify(string title, string message)
     {
         try { _notifyIcon.ShowBalloonTip(5000, title, message, WinForms.ToolTipIcon.Info); }
@@ -135,7 +135,7 @@ public sealed class TrayController : IDisposable
         {
             _notifyIcon.ShowBalloonTip(
                 5000,
-                "Zibi is running",
+                "AgentPanda is running",
                 "It lives in the system tray. Click here (or the bee) to open it.",
                 WinForms.ToolTipIcon.Info);
         }
@@ -165,7 +165,7 @@ public sealed class TrayController : IDisposable
     {
         bool hasError = _appState.TransientError != null;
         _notifyIcon.Icon = IconFactory.ForState(_appState.RecordingState.Kind, hasError, _shell.Recorder.IsRecording);
-        var tip = _appState.TransientError ?? (_shell.Recorder.IsRecording ? "Zibi: recording meeting notes" : "Zibi");
+        var tip = _appState.TransientError ?? (_shell.Recorder.IsRecording ? "AgentPanda: recording meeting notes" : "AgentPanda");
         _notifyIcon.Text = tip.Length > 60 ? tip[..60] : tip;
     }
 

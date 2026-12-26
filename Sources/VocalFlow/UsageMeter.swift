@@ -2,10 +2,10 @@ import Combine
 import Foundation
 
 /// How much speech-to-text this Mac has used today, for the sidebar's meter (Kivi-style card).
-/// Counted the way Panda's server caps it (superduperfast `zibi/listen.rs` `DAILY_STREAM_SECS`):
+/// Counted the way Panda's server caps it (superduperfast `panda/listen.rs` `DAILY_STREAM_SECS`):
 /// per stream, so a meeting's mic and system-audio streams both count, per day in India time
 /// (resetting at midnight IST). An estimate from this Mac's dictations and recordings; the server
-/// is the judge, and when it says the day is used up (`ZibiBackend.dailyLimitReached`) the meter
+/// is the judge, and when it says the day is used up (`PandaBackend.dailyLimitReached`) the meter
 /// shows full.
 @MainActor
 final class UsageMeter: ObservableObject {
@@ -33,7 +33,7 @@ final class UsageMeter: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         observer = NotificationCenter.default.addObserver(
-            forName: ZibiBackend.dailyLimitReached, object: nil, queue: .main
+            forName: PandaBackend.dailyLimitReached, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.markUsedUp() }
         }

@@ -9,7 +9,7 @@ private let recLogger = Logger(subsystem: "com.vocalflow.app", category: "meetin
 /// transcript and flushed to the store every few seconds; on stop, the transcript
 /// is flushed and (if an LLM is configured) enhanced notes are generated.
 ///
-/// "Them" lines start as "Speaker N" (Deepgram's voices). While the Zibi browser extension
+/// "Them" lines start as "Speaker N" (Deepgram's voices). While the AgentPanda browser extension
 /// reports a Google Meet call (`MeetExtensionBridge`), `SpeakerNamer` swaps those for real names,
 /// during the meeting and once more when it stops; lines already saved are renamed in the store.
 @MainActor
@@ -79,7 +79,7 @@ final class MeetingRecorder: ObservableObject {
 
     func start(noteID: UUID) async {
         guard state == .idle else { return }
-        guard ZibiBackend.shared.isSignedIn else {
+        guard PandaBackend.shared.isSignedIn else {
             lastError = "Sign in to AgentPanda to record meetings."
             return
         }

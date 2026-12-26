@@ -10,7 +10,7 @@ namespace VocalFlow.Services;
 /// Global push-to-talk via a low-level keyboard hook (WH_KEYBOARD_LL). Hold the configured
 /// trigger key to record, release to transcribe; Esc anywhere aborts an in-progress recording.
 /// Drives the full pipeline (connect → capture → close → AI Polish → inject), mirroring the macOS
-/// HotkeyManager: each press is its own <see cref="DictationStream"/> through Zibi's server, and
+/// HotkeyManager: each press is its own <see cref="DictationStream"/> through AgentPanda's server, and
 /// dictation needs sign-in. The hook callback runs on the WPF UI thread; heavy work is dispatched async
 /// so the callback returns immediately and never stalls system input.
 /// </summary>
@@ -87,17 +87,17 @@ public sealed class HotkeyManager : IDisposable
 
     private void StartRecording()
     {
-        // Speech-to-text runs on Zibi's server, which needs the account.
-        if (!ZibiBackend.Shared.IsSignedIn)
+        // Speech-to-text runs on AgentPanda's server, which needs the account.
+        if (!PandaBackend.Shared.IsSignedIn)
         {
             _triggerKeyIsDown = false;
-            _appState.ReportError("Sign in to Zibi to dictate.");
-            ZibiBackend.Shared.RaiseSignInNeeded();
+            _appState.ReportError("Sign in to AgentPanda to dictate.");
+            PandaBackend.Shared.RaiseSignInNeeded();
             return;
         }
         _appState.RecordingState = RecordingState.Recording;
 
-        // Buffer from the first word; the socket (through Zibi's server) opens as soon as the login
+        // Buffer from the first word; the socket (through AgentPanda's server) opens as soon as the login
         // token is in hand. A press made while the last one is still finishing gets its own stream.
         var deepgram = _appState.DeepgramService;
         var stream = deepgram.BeginSession();
@@ -123,11 +123,11 @@ public sealed class HotkeyManager : IDisposable
 
     private async Task ConnectAsync(DictationStream stream, string model, string language, IReadOnlyList<string> keyterms)
     {
-        var token = await ZibiBackend.Shared.TokenAsync();
+        var token = await PandaBackend.Shared.TokenAsync();
         if (token == null)
         {
             _appState.DeepgramService.Cancel(stream);
-            _appState.ReportError("Sign in to Zibi to dictate.");
+            _appState.ReportError("Sign in to AgentPanda to dictate.");
             return;
         }
         _appState.DeepgramService.Connect(stream, token, model, language, keyterms);

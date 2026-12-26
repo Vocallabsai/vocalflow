@@ -38,7 +38,7 @@ public sealed record ChatMessage(
     [property: JsonPropertyName("content")] string Content);
 
 /// <summary>
-/// AI Polish and meeting notes. Every call goes to Zibi's server (<c>/zibi/polish</c>), which answers
+/// AI Polish and meeting notes. Every call goes to AgentPanda's server (<c>/panda/polish</c>), which answers
 /// with DeepSeek on OpenRouter; the app sends the user's login token, never an API key or a model.
 /// Port of the macOS LLMService.
 /// </summary>
@@ -52,12 +52,12 @@ public sealed class LlmService
     /// <summary>Delay before the single retry on 429/5xx / network blips.</summary>
     public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMilliseconds(250);
 
-    private readonly ZibiBackend _backend;
+    private readonly PandaBackend _backend;
     private readonly HttpClient _http;
 
-    public LlmService(ZibiBackend? backend = null, HttpMessageHandler? handler = null)
+    public LlmService(PandaBackend? backend = null, HttpMessageHandler? handler = null)
     {
-        _backend = backend ?? ZibiBackend.Shared;
+        _backend = backend ?? PandaBackend.Shared;
         _http = handler == null ? SharedHttp : new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
@@ -78,7 +78,7 @@ public sealed class LlmService
     public Task<string> ChatAsync(IReadOnlyList<ChatMessage> messages, double temperature = 0.2, TimeSpan? timeout = null)
         => CompleteAsync(messages, temperature, timeout ?? TimeSpan.FromSeconds(180));
 
-    /// <summary><paramref name="reasoning"/> false asks Zibi's server to turn the model's thinking off; null keeps its default.</summary>
+    /// <summary><paramref name="reasoning"/> false asks AgentPanda's server to turn the model's thinking off; null keeps its default.</summary>
     private async Task<string> CompleteAsync(IReadOnlyList<ChatMessage> messages, double temperature, TimeSpan timeout,
                                              bool? reasoning = null)
     {
@@ -148,7 +148,7 @@ public sealed class LlmService
         }
         catch (Exception e) when (allowRetry)
         {
-            Debug.WriteLine($"[llm] retrying /zibi/polish after network error: {e.Message}");
+            Debug.WriteLine($"[llm] retrying /panda/polish after network error: {e.Message}");
             await Task.Delay(RetryDelay).ConfigureAwait(false);
             return await SendAsync(token, json, timeout, allowRetry: false).ConfigureAwait(false);
         }
@@ -159,7 +159,7 @@ public sealed class LlmService
 
         if (status < 200 || status >= 300)
         {
-            Debug.WriteLine($"[llm] /zibi/polish HTTP {status}: {data}");
+            Debug.WriteLine($"[llm] /panda/polish HTTP {status}: {data}");
             if (allowRetry && (status == 429 || (status >= 500 && status < 600)))
             {
                 await Task.Delay(RetryDelay).ConfigureAwait(false);

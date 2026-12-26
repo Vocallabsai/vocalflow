@@ -1,7 +1,7 @@
 namespace VocalFlow.Core;
 
 /// <summary>
-/// Turns captured audio into what Zibi's server wants: 16 kHz mono 16-bit little-endian PCM. Pure,
+/// Turns captured audio into what AgentPanda's server wants: 16 kHz mono 16-bit little-endian PCM. Pure,
 /// shared by the mic (<c>AudioEngine</c>) and system audio (<c>SystemAudioCapture</c>).
 /// </summary>
 public static class PcmConverter

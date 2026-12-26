@@ -3,7 +3,7 @@ import CryptoKit
 import Network
 @testable import VocalFlow
 
-/// A stand-in for Zibi's `/zibi/listen` that refuses the first `refusals` handshakes with a real
+/// A stand-in for AgentPanda's `/panda/listen` that refuses the first `refusals` handshakes with a real
 /// HTTP 401 (as the server does when its sign-in check can't reach the auth backend), then accepts
 /// the WebSocket upgrade and sends one final transcript line.
 private final class FlakyAuthServer {
@@ -94,7 +94,7 @@ private final class FlakyAuthServer {
 
 final class MeetingTranscriberAuthTests: XCTestCase {
     private func transcriber(port: UInt16) -> MeetingTranscriber {
-        let backend = ZibiBackend(baseURL: URL(string: "http://127.0.0.1:\(port)")!)
+        let backend = PandaBackend(baseURL: URL(string: "http://127.0.0.1:\(port)")!)
         backend.configure(token: { "token" })
         backend.setSignedIn(true)
         return MeetingTranscriber(label: "them",

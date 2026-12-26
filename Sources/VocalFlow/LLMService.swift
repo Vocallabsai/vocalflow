@@ -21,7 +21,7 @@ struct LLMProcessingOptions {
     }
 }
 
-/// AI Polish, meeting notes and chat. Every call goes to Zibi's server (`ZibiBackend.polishURL`), which
+/// AI Polish, meeting notes and chat. Every call goes to AgentPanda's server (`PandaBackend.polishURL`), which
 /// answers with DeepSeek on OpenRouter; the app sends the user's login token, never an API key.
 class LLMService {
     /// Per-request timeout for chat completions.
@@ -30,10 +30,10 @@ class LLMService {
     /// Delay before the single retry on 429/5xx / network blips.
     var retryDelay: TimeInterval = 0.25
 
-    private let backend: ZibiBackend
+    private let backend: PandaBackend
     private let session: URLSession
 
-    init(backend: ZibiBackend = .shared, session: URLSession = .shared) {
+    init(backend: PandaBackend = .shared, session: URLSession = .shared) {
         self.backend = backend
         self.session = session
     }
@@ -54,7 +54,7 @@ class LLMService {
         try await complete(messages: messages, temperature: temperature, timeout: timeout)
     }
 
-    /// `reasoning: false` asks Zibi's server to turn the model's thinking off; nil keeps its default.
+    /// `reasoning: false` asks AgentPanda's server to turn the model's thinking off; nil keeps its default.
     private func complete(messages: [[String: String]], temperature: Double, timeout: TimeInterval,
                           reasoning: Bool? = nil) async throws -> String {
         guard let token = await backend.token() else { throw APIError.signedOut }
@@ -119,7 +119,7 @@ class LLMService {
             (data, response) = try await performRequest(request)
         } catch let error as APIError {
             if allowRetry, case .network = error {
-                llmLogger.info("Retrying /zibi/polish after network error")
+                llmLogger.info("Retrying /panda/polish after network error")
                 try? await Task.sleep(nanoseconds: UInt64(retryDelay * 1_000_000_000))
                 return try await sendChatCompletion(request: request, allowRetry: false)
             }
@@ -129,9 +129,9 @@ class LLMService {
         let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? 0
         if !(200..<300).contains(httpStatus) {
             let bodyStr = String(data: data, encoding: .utf8)
-            llmLogger.error("/zibi/polish HTTP \(httpStatus): \(bodyStr ?? "<binary>")")
-            if allowRetry && !ZibiBackend.isDailyLimit(response) && (httpStatus == 429 || (500..<600).contains(httpStatus)) {
-                llmLogger.info("Retrying /zibi/polish after HTTP \(httpStatus)")
+            llmLogger.error("/panda/polish HTTP \(httpStatus): \(bodyStr ?? "<binary>")")
+            if allowRetry && !PandaBackend.isDailyLimit(response) && (httpStatus == 429 || (500..<600).contains(httpStatus)) {
+                llmLogger.info("Retrying /panda/polish after HTTP \(httpStatus)")
                 try? await Task.sleep(nanoseconds: UInt64(retryDelay * 1_000_000_000))
                 return try await sendChatCompletion(request: request, allowRetry: false)
             }
@@ -142,7 +142,7 @@ class LLMService {
               let result = root.choices?.first?.message?.content,
               !result.isEmpty else {
             let bodyStr = String(data: data, encoding: .utf8)
-            llmLogger.error("/zibi/polish decode failed: \(bodyStr ?? "<binary>")")
+            llmLogger.error("/panda/polish decode failed: \(bodyStr ?? "<binary>")")
             throw APIError.decoding
         }
         return Self.stripReasoning(result)

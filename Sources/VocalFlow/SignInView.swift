@@ -3,7 +3,7 @@ import SwiftUI
 // Phone sign-in, step for step the JetMail / EazyReach sign-in (JetMail: components/login-form.tsx):
 // phone with a calling-code picker → the 6-digit code (resend after 30 seconds) → signed in.
 // JetMail's third step (name, company, work email) saves into JetMail's own profile, so it isn't
-// here; Zibi keeps those details on its Profile page.
+// here; AgentPanda keeps those details on its Profile page.
 
 @MainActor
 final class SignInModel: ObservableObject {

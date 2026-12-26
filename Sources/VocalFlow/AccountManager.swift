@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// The signed-in Zibi account (Subspace phone sign-in, the same accounts as JetMail and EazyReach).
+/// The signed-in AgentPanda account (Subspace phone sign-in, the same accounts as JetMail and EazyReach).
 ///
 /// Signing in is optional: dictation and notes work without it. The session is stored the way
 /// the app stores the account session with `KeychainService`. The login token lives ~15 minutes; it is renewed

@@ -14,7 +14,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var meetingNotifier: MeetingNotifier?
     private var mainWindowController: MainWindowController?
     private var accountManager: AccountManager?
-    private var notesSync: ZibiNotesSync?
+    private var notesSync: PandaNotesSync?
     private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -34,7 +34,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let store = NotesStore()
         // Load at launch, not when the window first renders.
         Task { await store.refresh() }
-        // The Zibi browser extension's link (Google Meet speaker names), on this Mac only.
+        // The AgentPanda browser extension's link (Google Meet speaker names), on this Mac only.
         let meetBridge = MeetExtensionBridge.shared
         meetBridge.start()
         let recorder = MeetingRecorder(appState: state, store: store, meet: meetBridge)
@@ -52,14 +52,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             state.profileName = name
         }
         self.accountManager = account
-        // Speech-to-text and AI go through Zibi's server, signed with the account's login token.
-        ZibiBackend.shared.configure(token: { [weak account] in await account?.freshToken() })
-        ZibiBackend.shared.setSignedIn(account.isSignedIn)
+        // Speech-to-text and AI go through AgentPanda's server, signed with the account's login token.
+        PandaBackend.shared.configure(token: { [weak account] in await account?.freshToken() })
+        PandaBackend.shared.setSignedIn(account.isSignedIn)
         account.$session
-            .sink { ZibiBackend.shared.setSignedIn($0 != nil) }
+            .sink { PandaBackend.shared.setSignedIn($0 != nil) }
             .store(in: &cancellables)
         // Dictating while signed out: show the window, which is on the landing / sign-in page.
-        NotificationCenter.default.publisher(for: ZibiBackend.signInNeeded)
+        NotificationCenter.default.publisher(for: PandaBackend.signInNeeded)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.mainWindowController?.show() }
             .store(in: &cancellables)
@@ -82,7 +82,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         state.deepgramService.onStreamEnded = { seconds in
             Task { @MainActor in UsageMeter.shared.add(seconds) }
         }
-        let notesSync = ZibiNotesSync(account: account,
+        let notesSync = PandaNotesSync(account: account,
                                       isEnabled: { [weak state] in state?.syncNotesToAccount ?? false },
                                       loadNote: { [weak store] id in store?.note(id: id) },
                                       loadTranscript: { [weak store] id in await store?.fetchSegments(noteID: id) ?? [] },

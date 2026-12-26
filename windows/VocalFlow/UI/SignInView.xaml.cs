@@ -73,7 +73,7 @@ public partial class SignInView : UserControl
         set => Mascot.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>A short note above the form ("Sign in to Zibi to dictate."), or null.</summary>
+    /// <summary>A short note above the form ("Sign in to AgentPanda to dictate."), or null.</summary>
     public string? Notice { get; set; }
 
     /// <summary>Back to an empty phone step (e.g. after signing out).</summary>
@@ -258,7 +258,7 @@ public partial class SignInView : UserControl
     private void Render()
     {
         StepLabel.Text = _onCodeStep ? "VERIFY" : "SIGN IN";
-        TitleText.Text = _onCodeStep ? "Check your phone." : "Sign in to Zibi.";
+        TitleText.Text = _onCodeStep ? "Check your phone." : "Sign in to AgentPanda.";
         SubtitleText.Text = _onCodeStep ? "Enter the 6-digit code we just sent you." : "Sign in with your phone number.";
 
         var notice = !_onCodeStep ? (_account?.SignedOutReason ?? Notice) : null;

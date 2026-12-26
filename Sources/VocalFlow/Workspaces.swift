@@ -2,20 +2,20 @@ import Foundation
 
 // Workspaces, ColdPing-style (the user's request, 2026-12-23): every account has personal
 // workspaces (just them) and may make or join team workspaces, whose members see the team's
-// meeting notes. Zibi's server keeps them (superduperfast `zibi/workspaces`, tables shaped like
+// meeting notes. AgentPanda's server keeps them (superduperfast `panda/workspaces`, tables shaped like
 // ColdPing's eh_workspaces: members and pending invitations in one jsonb list).
 //
-//   GET    /zibi/workspaces[?name=]                       mine (a first "Personal" is made), my invitations
-//   POST   /zibi/workspaces                               {name, kind}
-//   PATCH  /zibi/workspaces/{id}                          {name}            admin
-//   DELETE /zibi/workspaces/{id}                                            admin
-//   GET    /zibi/workspaces/{id}/members                  members (+ invitations for admins)
-//   POST   /zibi/workspaces/{id}/invitations              {phone, name?, role}   admin, team only
-//   DELETE /zibi/workspaces/{id}/invitations/{inv}                          admin
-//   POST   /zibi/invitations/{inv}/accept | decline       the invited phone only
-//   PATCH  /zibi/workspaces/{id}/members/{user}           {role}            admin
-//   DELETE /zibi/workspaces/{id}/members/{user}           admin, or yourself to leave
-//   GET    /zibi/workspaces/{id}/notes[/{note}]           the team's meeting notes
+//   GET    /panda/workspaces[?name=]                       mine (a first "Personal" is made), my invitations
+//   POST   /panda/workspaces                               {name, kind}
+//   PATCH  /panda/workspaces/{id}                          {name}            admin
+//   DELETE /panda/workspaces/{id}                                            admin
+//   GET    /panda/workspaces/{id}/members                  members (+ invitations for admins)
+//   POST   /panda/workspaces/{id}/invitations              {phone, name?, role}   admin, team only
+//   DELETE /panda/workspaces/{id}/invitations/{inv}                          admin
+//   POST   /panda/invitations/{inv}/accept | decline       the invited phone only
+//   PATCH  /panda/workspaces/{id}/members/{user}           {role}            admin
+//   DELETE /panda/workspaces/{id}/members/{user}           admin, or yourself to leave
+//   GET    /panda/workspaces/{id}/notes[/{note}]           the team's meeting notes
 
 // MARK: - Models
 
@@ -148,68 +148,68 @@ struct WorkspaceError: Error, Equatable {
 // MARK: - Service
 
 struct WorkspaceService {
-    var backend: ZibiBackend = .shared
+    var backend: PandaBackend = .shared
     var session: URLSession = .shared
 
     func list(name: String) async throws -> (workspaces: [Workspace], invitations: [WorkspaceInvite]) {
         var query: [URLQueryItem] = []
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { query.append(URLQueryItem(name: "name", value: String(trimmed.prefix(120)))) }
-        let reply: WorkspaceList = try await decode(send("zibi/workspaces", query: query))
+        let reply: WorkspaceList = try await decode(send("panda/workspaces", query: query))
         return (reply.workspaces, reply.invitations)
     }
 
     func create(name: String, kind: String) async throws -> Workspace {
-        try await decode(send("zibi/workspaces", method: "POST", body: ["name": name, "kind": kind]))
+        try await decode(send("panda/workspaces", method: "POST", body: ["name": name, "kind": kind]))
     }
 
     func rename(_ id: UUID, to name: String) async throws -> Workspace {
-        try await decode(send("zibi/workspaces/\(key(id))", method: "PATCH", body: ["name": name]))
+        try await decode(send("panda/workspaces/\(key(id))", method: "PATCH", body: ["name": name]))
     }
 
     func archive(_ id: UUID) async throws {
-        _ = try await send("zibi/workspaces/\(key(id))", method: "DELETE")
+        _ = try await send("panda/workspaces/\(key(id))", method: "DELETE")
     }
 
     func members(_ id: UUID) async throws -> (members: [WorkspaceMember], invitations: [WorkspacePendingInvite]) {
-        let reply: MemberList = try await decode(send("zibi/workspaces/\(key(id))/members"))
+        let reply: MemberList = try await decode(send("panda/workspaces/\(key(id))/members"))
         return (reply.members, reply.invitations)
     }
 
     func invite(_ id: UUID, phone: String, name: String?, role: String) async throws -> WorkspacePendingInvite {
         var body: [String: Any] = ["phone": phone, "role": role]
         if let name, !name.isEmpty { body["name"] = name }
-        return try await decode(send("zibi/workspaces/\(key(id))/invitations", method: "POST", body: body))
+        return try await decode(send("panda/workspaces/\(key(id))/invitations", method: "POST", body: body))
     }
 
     func revoke(_ id: UUID, invitation: UUID) async throws {
-        _ = try await send("zibi/workspaces/\(key(id))/invitations/\(key(invitation))", method: "DELETE")
+        _ = try await send("panda/workspaces/\(key(id))/invitations/\(key(invitation))", method: "DELETE")
     }
 
     func setRole(_ id: UUID, user: String, role: String) async throws {
-        _ = try await send("zibi/workspaces/\(key(id))/members/\(user)", method: "PATCH", body: ["role": role])
+        _ = try await send("panda/workspaces/\(key(id))/members/\(user)", method: "PATCH", body: ["role": role])
     }
 
     func remove(_ id: UUID, user: String) async throws {
-        _ = try await send("zibi/workspaces/\(key(id))/members/\(user)", method: "DELETE")
+        _ = try await send("panda/workspaces/\(key(id))/members/\(user)", method: "DELETE")
     }
 
     func accept(_ invitation: UUID) async throws -> Workspace {
-        let reply: AcceptReply = try await decode(send("zibi/invitations/\(key(invitation))/accept", method: "POST", body: [:]))
+        let reply: AcceptReply = try await decode(send("panda/invitations/\(key(invitation))/accept", method: "POST", body: [:]))
         return reply.workspace
     }
 
     func decline(_ invitation: UUID) async throws {
-        _ = try await send("zibi/invitations/\(key(invitation))/decline", method: "POST", body: [:])
+        _ = try await send("panda/invitations/\(key(invitation))/decline", method: "POST", body: [:])
     }
 
     func notes(_ id: UUID) async throws -> [TeamNoteSummary] {
-        let reply: NoteList = try await decode(send("zibi/workspaces/\(key(id))/notes"))
+        let reply: NoteList = try await decode(send("panda/workspaces/\(key(id))/notes"))
         return reply.notes
     }
 
     func note(_ id: UUID, note: UUID) async throws -> TeamNoteDetail {
-        try await decode(send("zibi/workspaces/\(key(id))/notes/\(key(note))"))
+        try await decode(send("panda/workspaces/\(key(id))/notes/\(key(note))"))
     }
 
     private func key(_ id: UUID) -> String { id.uuidString.lowercased() }

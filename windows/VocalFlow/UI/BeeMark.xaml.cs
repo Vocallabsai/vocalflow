@@ -6,7 +6,7 @@ using System.Windows.Media.Animation;
 namespace VocalFlow.UI;
 
 /// <summary>
-/// Zibi's mascot, an original bee drawn as vectors so it stays sharp at any size. Port of the macOS
+/// AgentPanda's mascot, an original bee drawn as vectors so it stays sharp at any size. Port of the macOS
 /// BeeMark: with <see cref="Animated"/> the wings flutter (7 Hz) and the bee gently hovers, unless
 /// Windows animations are turned off.
 /// </summary>

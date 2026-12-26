@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace VocalFlow.Core;
 
 /// <summary>
-/// The signed-in Zibi account (Subspace phone sign-in, the same accounts as JetMail and EazyReach).
+/// The signed-in AgentPanda account (Subspace phone sign-in, the same accounts as JetMail and EazyReach).
 /// Port of the macOS AccountManager. The session is stored with the DPAPI credential store. The login
 /// token lives ~15 minutes; it is renewed when something asks for it (<see cref="FreshTokenAsync"/>),
 /// at launch (<see cref="StartAsync"/>) and when the PC resumes from sleep (the app calls

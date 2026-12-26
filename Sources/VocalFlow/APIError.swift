@@ -5,7 +5,7 @@ import Foundation
 enum APIError: Error, Equatable {
     case missingKey
     case missingModel
-    /// No Zibi account signed in: the server needs the login token.
+    /// No AgentPanda account signed in: the server needs the login token.
     case signedOut
     case network(String)
     case http(status: Int, body: String?)

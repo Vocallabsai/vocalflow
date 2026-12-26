@@ -6,7 +6,7 @@ namespace VocalFlow.Core;
 
 /// <summary>
 /// The single source of truth for notes in the UI. Notes are stored only on this PC
-/// (<see cref="LocalNotesDatabase"/>); <see cref="ZibiNotesSync"/> sends just the AI notes to the
+/// (<see cref="LocalNotesDatabase"/>); <see cref="PandaNotesSync"/> sends just the AI notes to the
 /// account. Port of the macOS NotesStore. Events may fire on any thread.
 /// </summary>
 public sealed class NotesStore
@@ -29,7 +29,7 @@ public sealed class NotesStore
     {
         _database = database;
         if (database == null)
-            LastError = "Couldn't open the notes database on this PC. Notes will only last until Zibi quits.";
+            LastError = "Couldn't open the notes database on this PC. Notes will only last until AgentPanda quits.";
     }
 
     /// <summary>Opens the default database, or keeps notes in memory if it can't.</summary>

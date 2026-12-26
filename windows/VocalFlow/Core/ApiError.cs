@@ -20,8 +20,8 @@ public sealed class ApiException : Exception
         Body = body;
     }
 
-    /// <summary>No Zibi account signed in: the server needs the login token.</summary>
-    public static ApiException SignedOut() => new(Kind.SignedOut, "Sign in to Zibi first.");
+    /// <summary>No AgentPanda account signed in: the server needs the login token.</summary>
+    public static ApiException SignedOut() => new(Kind.SignedOut, "Sign in to AgentPanda first.");
     public static ApiException Network(string detail) => new(Kind.Network, detail);
     public static ApiException Http(int status, string? body) => new(Kind.Http, $"HTTP {status}", status, body);
     public static ApiException Decoding() => new(Kind.Decoding, "Could not parse the response.");
@@ -34,7 +34,7 @@ public sealed class ApiException : Exception
         {
             switch (ErrorKind)
             {
-                case Kind.SignedOut: return "Sign in to Zibi first.";
+                case Kind.SignedOut: return "Sign in to AgentPanda first.";
                 case Kind.Network: return $"Network error: {Message}";
                 case Kind.Decoding: return "Could not parse the response.";
                 case Kind.Encoding: return "Could not build the request.";
@@ -43,7 +43,7 @@ public sealed class ApiException : Exception
                     {
                         case 401:
                         case 403:
-                            return $"Your Zibi session ended ({HttpStatus}). Please sign in again.";
+                            return $"Your AgentPanda session ended ({HttpStatus}). Please sign in again.";
                         case 404:
                             return "Not found (404). The endpoint or model may be wrong.";
                         case 429:

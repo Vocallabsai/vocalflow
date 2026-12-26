@@ -8,7 +8,7 @@ using Timer = System.Threading.Timer;
 namespace VocalFlow.Core;
 
 /// <summary>
-/// One long-lived live-transcription stream for a meeting, through Zibi's server: one per audio source
+/// One long-lived live-transcription stream for a meeting, through AgentPanda's server: one per audio source
 /// (mic = "Me", system audio = "Them"). Port of the macOS MeetingTranscriber. Unlike push-to-talk
 /// dictation it runs for an hour+, reports timestamped final segments, sends KeepAlives, and
 /// reconnects (with a fresh login token) if the socket drops mid-meeting. Callbacks fire on
@@ -37,7 +37,7 @@ public sealed class MeetingTranscriber
     private static readonly TimeSpan FinishTimeout = TimeSpan.FromSeconds(5);
 
     private readonly Options _options;
-    private readonly ZibiBackend _backend;
+    private readonly PandaBackend _backend;
     private readonly object _lock = new();
 
     private DateTimeOffset _sessionStart;
@@ -64,11 +64,11 @@ public sealed class MeetingTranscriber
     private int _authFailures;
     public const int MaxAuthRetries = 3;
 
-    public MeetingTranscriber(string label, Options options, ZibiBackend? backend = null)
+    public MeetingTranscriber(string label, Options options, PandaBackend? backend = null)
     {
         Label = label;
         _options = options;
-        _backend = backend ?? ZibiBackend.Shared;
+        _backend = backend ?? PandaBackend.Shared;
     }
 
     // MARK: - Lifecycle
@@ -175,7 +175,7 @@ public sealed class MeetingTranscriber
     // MARK: - Connection
 
     /// <summary>
-    /// (Re)connects through Zibi's server with a fresh login token: a meeting outlives one token, so
+    /// (Re)connects through AgentPanda's server with a fresh login token: a meeting outlives one token, so
     /// every reconnect asks for it again. Audio keeps buffering meanwhile.
     /// </summary>
     private void Connect()
@@ -186,7 +186,7 @@ public sealed class MeetingTranscriber
             if (token == null)
             {
                 Debug.WriteLine($"[meeting:{Label}] no login token; not connecting");
-                OnError?.Invoke("Sign in to Zibi to transcribe meetings.");
+                OnError?.Invoke("Sign in to AgentPanda to transcribe meetings.");
                 return;
             }
             // The meeting may have ended while the token was fetched.
@@ -299,7 +299,7 @@ public sealed class MeetingTranscriber
             }
             _isActive = false;
             StopKeepAlive();
-            OnError?.Invoke("Zibi's transcription server rejected the session. Please sign in again.");
+            OnError?.Invoke("AgentPanda's transcription server rejected the session. Please sign in again.");
             return;
         }
         ScheduleReconnect(status is { } code ? $"HTTP {code}" : DeepgramSocket.Describe(error));

@@ -138,7 +138,7 @@ final class SubspaceAuthServiceTests: XCTestCase {
         XCTAssertEqual(call.operation, "AuthSendOtp")
         XCTAssertEqual(call.variables["phone"] as? String, "+919876543210")
         XCTAssertEqual(call.variables["recaptcha_token"] as? String, "cap-token")
-        XCTAssertEqual(call.headers["X-Source-App"], "Zibi")
+        XCTAssertEqual(call.headers["X-Source-App"], "AgentPanda")
         XCTAssertNil(call.headers["Authorization"])
     }
 
@@ -187,7 +187,7 @@ final class SubspaceAuthServiceTests: XCTestCase {
         XCTAssertEqual(session.phone, "+919876543210")
         XCTAssertEqual(session.tokenExpiry.timeIntervalSince1970, exp, accuracy: 1)
         XCTAssertEqual(StubAuthServer.calls.first?.variables["otp"] as? String, "123456")
-        XCTAssertEqual(StubAuthServer.calls.first?.headers["X-Source-App"], "Zibi")
+        XCTAssertEqual(StubAuthServer.calls.first?.headers["X-Source-App"], "AgentPanda")
     }
 
     func testWrongCode() async {

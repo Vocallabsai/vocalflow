@@ -34,7 +34,7 @@ final class NamedTurnsTests: XCTestCase {
     }
 
     func testNamesAreStoredWithTheTranscript() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("zibi-\(UUID().uuidString).sqlite")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("panda-\(UUID().uuidString).sqlite")
         defer { try? FileManager.default.removeItem(at: url) }
         let db = try LocalNotesDatabase(url: url)
         try db.insertSegments([line("Hello.", 0, "Priya"), line("Hey.", 1_000, nil)])

@@ -18,14 +18,14 @@ mkdir -p "${RESOURCES_DIR}"
 
 cp "${BUILD_DIR}/${APP_NAME}" "${MACOS_DIR}/${APP_NAME}"
 cp "Resources/Info.plist" "${CONTENTS}/Info.plist"
-# Zibi's server (superduperfast). Info.plist ships the production URL; for a local server run
-#   ZIBI_BACKEND_URL=http://localhost:3000 ./build.sh
-if [[ -n "${ZIBI_BACKEND_URL:-}" ]]; then
-    /usr/libexec/PlistBuddy -c "Set :ZibiBackendURL ${ZIBI_BACKEND_URL}" "${CONTENTS}/Info.plist"
-    echo "Zibi server: ${ZIBI_BACKEND_URL}"
+# AgentPanda's server (superduperfast). Info.plist ships the production URL; for a local server run
+#   PANDA_BACKEND_URL=http://localhost:3000 ./build.sh
+if [[ -n "${PANDA_BACKEND_URL:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :PandaBackendURL ${PANDA_BACKEND_URL}" "${CONTENTS}/Info.plist"
+    echo "AgentPanda server: ${PANDA_BACKEND_URL}"
 fi
 cp "Resources/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
-# Localized display name ("Zibi") for Finder / Dock / Launchpad.
+# Localized display name ("AgentPanda") for Finder / Dock / Launchpad.
 cp -R "Resources/en.lproj" "${RESOURCES_DIR}/en.lproj"
 # Bundled typefaces (notype's Courier Prime, Special Elite and EB Garamond, which the app uses, and the
 # unused Space Grotesk and IBM Plex Mono; licences alongside), loaded via ATSApplicationFontsPath.

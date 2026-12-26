@@ -5,7 +5,7 @@ import os.log
 private let storeLogger = Logger(subsystem: "com.vocalflow.app", category: "notes")
 
 /// The single source of truth for notes + folders in the UI. Notes are stored only
-/// on this iPhone (`LocalNotesDatabase`, SQLite in Application Support); `ZibiNotesSync`
+/// on this iPhone (`LocalNotesDatabase`, SQLite in Application Support); `PandaNotesSync`
 /// sends just the AI notes to the account. (iOS copy of Sources/VocalFlow/NotesStore.swift:
 /// only the user-facing "this Mac" wording differs, plus `import Combine` for the app target's
 /// MemberImportVisibility setting.)
@@ -32,7 +32,7 @@ final class NotesStore: ObservableObject {
         } catch {
             storeLogger.error("Couldn't open local notes database: \(error.localizedDescription, privacy: .public)")
             database = nil
-            lastError = "Couldn't open the notes database on this iPhone — notes will only last until Zibi closes."
+            lastError = "Couldn't open the notes database on this iPhone — notes will only last until AgentPanda closes."
         }
     }
 

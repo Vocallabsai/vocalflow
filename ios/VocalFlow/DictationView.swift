@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Shown while a dictation runs with the app in front (cold start from the keyboard, or after
-/// switching back to Zibi). Usually the app bounces straight back and the keyboard is the UI.
+/// switching back to AgentPanda). Usually the app bounces straight back and the keyboard is the UI.
 struct DictationView: View {
     @ObservedObject var controller: DictationController
 
@@ -46,7 +46,7 @@ struct DictationView: View {
                     .foregroundStyle(Color.vlTextPrimary)
                     .multilineTextAlignment(.center)
                 VLCard {
-                    Label("Tap ‹ in the top left to go back. The Zibi keyboard types this for you.",
+                    Label("Tap ‹ in the top left to go back. The AgentPanda keyboard types this for you.",
                           systemImage: "arrow.uturn.backward.circle")
                         .font(.callout)
                         .foregroundStyle(Color.vlTextPrimary)

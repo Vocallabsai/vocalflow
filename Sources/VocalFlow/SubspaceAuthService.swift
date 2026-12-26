@@ -44,7 +44,7 @@ final class SubspaceAuthService {
     /// The Subspace Hasura that JetMail and EazyReach sign in through.
     static let defaultEndpoint = URL(string: "https://db.subspace.money/v1/graphql")!
     /// Which app is signing in (JetMail sends "Jetmail", EazyReach "Eazyreach").
-    static let sourceApp = "Zibi"
+    static let sourceApp = "AgentPanda"
     /// Assumed when the token's expiry can't be read (EazyReach and JetMail do the same).
     static let defaultTokenLifetime: TimeInterval = 15 * 60
 
@@ -189,7 +189,7 @@ final class SubspaceAuthService {
     /// Names an account gets before anyone types one.
     static func isPlaceholderName(_ name: String?) -> Bool {
         let n = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return n.isEmpty || ["user", "new user", "jetmail user", "eazyreach user", "zibi user"].contains(n)
+        return n.isEmpty || ["user", "new user", "jetmail user", "eazyreach user", "zibi user", "agentpanda user"].contains(n)
     }
 
     /// The server's message when it gave one, else `fallback` (no raw networking errors on screen).

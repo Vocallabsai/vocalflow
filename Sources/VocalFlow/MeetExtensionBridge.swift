@@ -6,16 +6,16 @@ import os.log
 
 private let bridgeLogger = Logger(subsystem: "com.vocalflow.app", category: "meet-extension")
 
-/// The local link to the Zibi browser extension (`extension/` in this repo): a WebSocket server
+/// The local link to the AgentPanda browser extension (`extension/` in this repo): a WebSocket server
 /// on this Mac only (127.0.0.1 / ::1, never the network). The extension's service worker connects
 /// and reports what it sees in Google Meet: who's in the call and when Meet shows each of them
 /// speaking (timing only, never captions or audio). That goes into `timeline` for `SpeakerNamer`.
-/// Zibi answers with whether it's recording, which the extension's popup shows.
+/// AgentPanda answers with whether it's recording, which the extension's popup shows.
 ///
 /// Only the extension may connect: the handshake's `Origin` must be its `chrome-extension://` id.
-/// Browsers always send a page's real origin with a WebSocket, so no website can talk to Zibi
+/// Browsers always send a page's real origin with a WebSocket, so no website can talk to AgentPanda
 /// through here. (Another program on this Mac could fake the header, but such a program can
-/// already read everything Zibi can.) Network.framework doesn't close a refused handshake (the
+/// already read everything AgentPanda can.) Network.framework doesn't close a refused handshake (the
 /// socket just hangs, and even reports ready), so a connection only counts once it has said
 /// hello, and one that hasn't within `helloSeconds` is closed.
 @MainActor
@@ -31,7 +31,7 @@ final class MeetExtensionBridge: ObservableObject {
         "chrome-extension://jegnofpmgnfllifpdpkhcokaopeocpbb",
         "chrome-extension://bmggdmojkdnlndlfmjafmjhbbplmlnlo",
     ]
-    /// Must match `ZIBI_PORT` in extension/background.js.
+    /// Must match `PANDA_PORT` in extension/background.js.
     nonisolated static let defaultPort: UInt16 = 47823
     /// The extension's Chrome Web Store page. The listing is unlisted, so only this link finds it.
     /// By id alone: the store redirects to the page whatever the name in its URL (it went from
@@ -149,7 +149,7 @@ final class MeetExtensionBridge: ObservableObject {
         port = nil
     }
 
-    /// Tells the extension whether Zibi is recording a meeting (its popup shows it).
+    /// Tells the extension whether AgentPanda is recording a meeting (its popup shows it).
     func setRecording(_ isRecording: Bool) {
         recording = isRecording
         for (id, connection) in connections where greeted.contains(id) {

@@ -6,7 +6,7 @@ import SwiftUI
 /// welcome → sign in → microphone → accessibility → a practice run → the Chrome extension for
 /// Google Meet names → ready.
 /// Steps that are already done (granted permissions) are skipped. No API keys: speech-to-text
-/// and AI run on Zibi's server for any signed-in user. Finishing sets
+/// and AI run on AgentPanda's server for any signed-in user. Finishing sets
 /// `appState.onboardingCompleted` and `MainView` switches to the dashboard. Signing out later
 /// comes back to the welcome step (setup isn't repeated).
 @MainActor

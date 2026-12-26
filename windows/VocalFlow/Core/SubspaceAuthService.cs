@@ -52,7 +52,7 @@ public sealed class SubspaceAuthService
     /// <summary>The Subspace Hasura that JetMail and EazyReach sign in through.</summary>
     public static readonly Uri DefaultEndpoint = new("https://db.subspace.money/v1/graphql");
     /// <summary>Which app is signing in (JetMail sends "Jetmail", EazyReach "Eazyreach").</summary>
-    public const string SourceApp = "Zibi";
+    public const string SourceApp = "AgentPanda";
     /// <summary>Assumed when the token's expiry can't be read (EazyReach and JetMail do the same).</summary>
     public static readonly TimeSpan DefaultTokenLifetime = TimeSpan.FromMinutes(15);
 
@@ -255,7 +255,7 @@ public sealed class SubspaceAuthService
     public static bool IsPlaceholderName(string? name)
     {
         var n = (name ?? "").Trim().ToLowerInvariant();
-        return n.Length == 0 || n is "user" or "new user" or "jetmail user" or "eazyreach user" or "zibi user";
+        return n.Length == 0 || n is "user" or "new user" or "jetmail user" or "eazyreach user" or "zibi user" or "agentpanda user";
     }
 
     /// <summary>The server's message when it gave one, else <paramref name="fallback"/> (no raw networking errors on screen).</summary>

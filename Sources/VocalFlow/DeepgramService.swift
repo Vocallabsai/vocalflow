@@ -47,15 +47,15 @@ final class DictationStream {
 // MARK: - Service
 
 class DeepgramService: NSObject, URLSessionWebSocketDelegate {
-    /// Zibi's server: it holds the Deepgram key and passes the socket through to Deepgram.
-    private let backend: ZibiBackend
+    /// AgentPanda's server: it holds the Deepgram key and passes the socket through to Deepgram.
+    private let backend: PandaBackend
 
     /// Fired whenever the live transcript changes (interim or final). Always called on the main queue.
     /// The string is the running transcript from the start of the current session, including the
     /// latest interim guess, so it's safe to bind directly to UI state.
     var onPartialTranscript: ((String) -> Void)?
 
-    /// A dictation couldn't reach Zibi's server (even after a retry), or lost it mid-recording.
+    /// A dictation couldn't reach AgentPanda's server (even after a retry), or lost it mid-recording.
     /// Called on the main queue with a message for the user.
     var onConnectionError: ((String) -> Void)?
 
@@ -87,7 +87,7 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
     private static let finalizeMessage = #"{"type":"Finalize"}"#
     private static let closeMessage = #"{"type":"CloseStream"}"#
 
-    init(backend: ZibiBackend = .shared) {
+    init(backend: PandaBackend = .shared) {
         self.backend = backend
         super.init()
         session = URLSession(
@@ -126,7 +126,7 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         return hints.filter { seen.insert($0).inserted }.map { URLQueryItem(name: "language_hint", value: $0) }
     }
 
-    /// Opens the stream's socket through Zibi's server (`/zibi/listen`), signed with the user's
+    /// Opens the stream's socket through AgentPanda's server (`/panda/listen`), signed with the user's
     /// login token. Audio sent since `beginSession()` is flushed once it opens.
     func connect(_ stream: DictationStream, token: String, model: String, language: String, keyterms: [String] = [],
                  languageHints: [String] = []) {
@@ -288,8 +288,8 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         let attempts = stream.attempts
         stream.task = nil
         stream.isOpen = false
-        let dailyLimit = ZibiBackend.isDailyLimit(task.response)
-        if dailyLimit { NotificationCenter.default.post(name: ZibiBackend.dailyLimitReached, object: nil) }
+        let dailyLimit = PandaBackend.isDailyLimit(task.response)
+        if dailyLimit { NotificationCenter.default.post(name: PandaBackend.dailyLimitReached, object: nil) }
         let retry = !wasOpen && attempts < Self.maxAttempts && !dailyLimit
         if !retry { stream.gaveUp = true }
         let closeRequested = stream.closeRequested
@@ -424,7 +424,7 @@ class DeepgramService: NSObject, URLSessionWebSocketDelegate {
         DispatchQueue.main.async { callback?(message) }
     }
 
-    /// Deepgram's streaming models, through Zibi's server (`/zibi/models`).
+    /// Deepgram's streaming models, through AgentPanda's server (`/panda/models`).
     func fetchModels() async throws -> [DeepgramModel] {
         guard let token = await backend.token() else { throw APIError.signedOut }
 

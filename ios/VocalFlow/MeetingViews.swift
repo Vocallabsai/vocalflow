@@ -236,7 +236,7 @@ struct NoteDetailView: View {
             VStack(spacing: 12) {
                 Image(systemName: "sparkles").font(.system(size: 26)).foregroundStyle(Color.vlAccentHover)
                 Text(isRecordingThis ? "Your notes are written when the meeting stops."
-                     : segments.isEmpty ? "Record a meeting and Zibi writes the notes."
+                     : segments.isEmpty ? "Record a meeting and AgentPanda writes the notes."
                      : "No notes yet.")
                     .foregroundStyle(Color.vlTextSecondary)
                     .multilineTextAlignment(.center)

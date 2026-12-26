@@ -16,7 +16,7 @@ namespace VocalFlow.UI;
 /// The settings window: a sidebar of section pills on the left, one page of cards on the right.
 /// Port of the macOS SettingsView (SwiftUI sidebar + paged sections -> WPF). Simple toggles, the
 /// profile and the custom-prompt field are data-bound to AppState; combos, the account, the model
-/// list (from Zibi's server) and the Dictionary entry list are driven imperatively from here.
+/// list (from AgentPanda's server) and the Dictionary entry list are driven imperatively from here.
 /// </summary>
 public partial class SettingsWindow : Window
 {
@@ -34,14 +34,14 @@ public partial class SettingsWindow : Window
 
     private static readonly Dictionary<Section, SectionInfo> Sections = new()
     {
-        [Section.Account] = new("Account", "Your Zibi account, and a little about you", "", "ChipVioletBrush"),
+        [Section.Account] = new("Account", "Your AgentPanda account, and a little about you", "", "ChipVioletBrush"),
         [Section.Dictation] = new("Dictation", "Hotkey, feedback sound & microphone", "", "ChipHoneyBrush"),
-        [Section.Transcription] = new("Transcription", "Speech to text on Zibi's servers", "", "ChipBlueBrush"),
+        [Section.Transcription] = new("Transcription", "Speech to text on AgentPanda's servers", "", "ChipBlueBrush"),
         [Section.AiPolish] = new("AI Polish", "AI cleanup applied after transcription", "", "ChipMagentaBrush"),
         [Section.Corrections] = new("Corrections", "Spelling, grammar, code-mix & translation", "", "ChipEmeraldBrush"),
         [Section.Dictionary] = new("Dictionary", "Exact spellings & spoken text expansions", "", "ChipAmberBrush"),
         [Section.Meetings] = new("Meetings", "Meeting notes, system audio & sync", "", "ChipTealBrush"),
-        [Section.Permissions] = new("Permissions", "System access Zibi needs to work", "", "ChipRedBrush"),
+        [Section.Permissions] = new("Permissions", "System access AgentPanda needs to work", "", "ChipRedBrush"),
         [Section.About] = new("About", "Version & software updates", "", "ChipSlateBrush"),
     };
 
@@ -126,7 +126,7 @@ public partial class SettingsWindow : Window
         _appState.RefreshAudioDevices();
         RenderAccount();
 
-        // The model list comes from Zibi's server once signed in.
+        // The model list comes from AgentPanda's server once signed in.
         if (_appState.AvailableModels.Count == 0 && _account.IsSignedIn)
             _ = FetchModelsAsync();
         // Shows the truth when the window opens: a session that ended elsewhere signs out here.
@@ -246,7 +246,7 @@ public partial class SettingsWindow : Window
     {
         var choice = MessageBox.Show(this,
             "You'll need your phone number and a code to sign in again. Your notes stay on this PC.",
-            "Sign out of Zibi?", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            "Sign out of AgentPanda?", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
         if (choice != MessageBoxResult.OK) return;
         _account.SignOut();
         Close();
@@ -256,7 +256,7 @@ public partial class SettingsWindow : Window
 
     private void OnOpenNotes(object sender, RoutedEventArgs e) => _openNotes();
 
-    // MARK: - Speech-to-text models (from Zibi's server)
+    // MARK: - Speech-to-text models (from AgentPanda's server)
 
     private async void OnRefreshModels(object sender, RoutedEventArgs e) => await FetchModelsAsync();
 
@@ -269,7 +269,7 @@ public partial class SettingsWindow : Window
             var models = await _appState.DeepgramService.FetchModelsAsync();
             if (models.Count == 0)
             {
-                ShowError(ModelsError, "Zibi's server returned no streaming models.");
+                ShowError(ModelsError, "AgentPanda's server returned no streaming models.");
                 return false;
             }
             _appState.AvailableModels = models;
@@ -360,7 +360,7 @@ public partial class SettingsWindow : Window
 
     private void UpdateLlmDependentState()
     {
-        // AI runs on Zibi's server for any signed-in user.
+        // AI runs on AgentPanda's server for any signed-in user.
         bool configured = _account.IsSignedIn;
         AiPolishSignedOut.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
         SpellingToggle.IsEnabled = configured;

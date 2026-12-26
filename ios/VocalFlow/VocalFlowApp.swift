@@ -1,7 +1,7 @@
 import Combine
 import SwiftUI
 
-/// Zibi for iOS: the container app for the Zibi keyboard, and the actual recorder (iOS forbids
+/// AgentPanda for iOS: the container app for the AgentPanda keyboard, and the actual recorder (iOS forbids
 /// mic capture inside keyboard extensions — see `DictationController`). Also the meeting-notes
 /// recorder and the home for sign-in, AI Polish and the Dictionary.
 @main
@@ -33,7 +33,7 @@ final class AppModel: ObservableObject {
     let dictation: DictationController
     let store: NotesStore
     let recorder: MeetingRecorder
-    let notesSync: ZibiNotesSync
+    let notesSync: PandaNotesSync
     private var cancellables: Set<AnyCancellable> = []
 
     init() {
@@ -42,11 +42,11 @@ final class AppModel: ObservableObject {
         self.settings = settings
         self.account = account
 
-        // Speech-to-text and AI go through Zibi's server, signed with the account's login token.
-        ZibiBackend.shared.configure(token: { [weak account] in await account?.freshToken() })
-        ZibiBackend.shared.setSignedIn(account.isSignedIn)
+        // Speech-to-text and AI go through AgentPanda's server, signed with the account's login token.
+        PandaBackend.shared.configure(token: { [weak account] in await account?.freshToken() })
+        PandaBackend.shared.setSignedIn(account.isSignedIn)
         account.$session
-            .sink { ZibiBackend.shared.setSignedIn($0 != nil) }
+            .sink { PandaBackend.shared.setSignedIn($0 != nil) }
             .store(in: &cancellables)
 
         let dictation = DictationController(settings: settings, account: account)
@@ -58,7 +58,7 @@ final class AppModel: ObservableObject {
         Task { await store.refresh() }
         let recorder = MeetingRecorder(account: account, settings: settings, store: store)
         // A meeting takes the microphone: dictation lets go of its hot mic, and while the meeting
-        // records the keyboard is told "Zibi is recording a meeting".
+        // records the keyboard is told "AgentPanda is recording a meeting".
         recorder.onWillStart = { [weak dictation] in dictation?.releaseMicForMeeting() }
         dictation.isMeetingRecording = { [weak recorder] in (recorder?.state ?? .idle) != .idle }
         self.recorder = recorder
@@ -71,7 +71,7 @@ final class AppModel: ObservableObject {
             .store(in: &cancellables)
 
         // Meetings' AI notes → the account's karlo_panda_notes (Oplo reads them; its team owns the table).
-        let notesSync = ZibiNotesSync(account: account,
+        let notesSync = PandaNotesSync(account: account,
                                       isEnabled: { [weak settings] in settings?.syncNotesToAccount ?? false },
                                       loadNote: { [weak store] id in store?.note(id: id) })
         store.onNoteSaved = { [weak notesSync] note in notesSync?.noteSaved(note) }

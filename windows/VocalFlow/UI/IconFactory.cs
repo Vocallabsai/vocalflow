@@ -7,13 +7,13 @@ using VocalFlow.Core;
 namespace VocalFlow.UI;
 
 /// <summary>
-/// The bee icon (Assets/zibi.ico, packed from the Mac app's icon by scripts/make-ico.py) for windows
+/// The bee icon (Assets/agentpanda.ico, packed from the Mac app's icon by scripts/make-ico.py) for windows
 /// and the tray. Tray states draw a small badge on the bee: red dot = recording, honey dots =
 /// transcribing, warning triangle = error.
 /// </summary>
 public static class IconFactory
 {
-    private static readonly Uri IconUri = new("pack://application:,,,/Assets/zibi.ico", UriKind.Absolute);
+    private static readonly Uri IconUri = new("pack://application:,,,/Assets/agentpanda.ico", UriKind.Absolute);
     private static readonly Dictionary<string, Icon> Cache = new();
     private static System.Windows.Media.ImageSource? _appImage;
 
@@ -54,7 +54,7 @@ public static class IconFactory
     private static Bitmap LoadBitmap(int size)
     {
         var resource = System.Windows.Application.GetResourceStream(IconUri)
-                       ?? throw new FileNotFoundException("Assets/zibi.ico is missing from the build.");
+                       ?? throw new FileNotFoundException("Assets/agentpanda.ico is missing from the build.");
         using var stream = resource.Stream;
         using var icon = new Icon(stream, size, size);
         return icon.ToBitmap();

@@ -47,7 +47,7 @@ struct HomeView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { keyboardSeen = SharedTranscript.keyboardLastSeen() }
         }
-        .alert("Sign out of Zibi?", isPresented: $confirmSignOut) {
+        .alert("Sign out of AgentPanda?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) { account.signOut() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -66,7 +66,7 @@ struct HomeView: View {
                     .foregroundStyle(Color.vlTextPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Text("Zibi").font(.system(size: 13, weight: .semibold)).tracking(1.4)
+                Text("AgentPanda").font(.system(size: 13, weight: .semibold)).tracking(1.4)
                     .foregroundStyle(Color.vlAccent)
             }
         }
@@ -94,10 +94,10 @@ struct HomeView: View {
             }
             VLInlineDivider()
             if keyboardSeen != nil {
-                statusRow(icon: "keyboard", tint: .vlSuccess, text: "Zibi keyboard is on, with Full Access.")
+                statusRow(icon: "keyboard", tint: .vlSuccess, text: "AgentPanda keyboard is on, with Full Access.")
             } else {
-                statusRow(icon: "keyboard", tint: .vlTextSecondary, text: "Zibi keyboard not used yet.")
-                Text("Settings → Zibi → Keyboards: turn on Zibi and Allow Full Access. Then tap 🌐 in any app to switch to it.")
+                statusRow(icon: "keyboard", tint: .vlTextSecondary, text: "AgentPanda keyboard not used yet.")
+                Text("Settings → AgentPanda → Keyboards: turn on AgentPanda and Allow Full Access. Then tap 🌐 in any app to switch to it.")
                     .vlCaption()
                 Button("Open Settings") { openAppSettings() }
                     .buttonStyle(VLSecondaryButtonStyle())
@@ -112,7 +112,7 @@ struct HomeView: View {
         if let last = dictation.lastDictationAt {
             return "Last dictation \(last.formatted(.relative(presentation: .named)))."
         }
-        return "Tap the mic on the Zibi keyboard in any app."
+        return "Tap the mic on the AgentPanda keyboard in any app."
     }
 
     private var dictationIcon: String {
