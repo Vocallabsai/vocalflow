@@ -258,12 +258,6 @@ struct AgentPandaMark: View {
         func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
             CGRect(x: x * s, y: y * s, width: w * s, height: h * s)
         }
-        func turned(_ path: Path, _ degrees: CGFloat, around x: CGFloat, _ y: CGFloat) -> Path {
-            let c = CGPoint(x: x * s, y: y * s)
-            return path.applying(CGAffineTransform(translationX: c.x, y: c.y)
-                .rotated(by: degrees * .pi / 180)
-                .translatedBy(x: -c.x, y: -c.y))
-        }
         let tile = Path(roundedRect: rect(4, 4, 120, 120), cornerRadius: 30 * s, style: .continuous)
         context.fill(tile, with: .color(ink))
         context.drawLayer { layer in
@@ -279,6 +273,22 @@ struct AgentPandaMark: View {
         }
         context.stroke(Path(roundedRect: rect(4.5, 4.5, 119, 119), cornerRadius: 29.5 * s, style: .continuous),
                        with: .color(.white.opacity(0.16)), lineWidth: max(0.5, s))
+        drawFeatures(in: &context, scale: s, eyesOpen: eyesOpen)
+    }
+
+    /// The eye patches, eyes, nose and mouth, on the logo's 128-point grid. `look` moves the eyes.
+    fileprivate static func drawFeatures(in context: inout GraphicsContext, scale s: CGFloat, eyesOpen: CGFloat,
+                                         look: CGSize = .zero) {
+        let ink = PandaColors.rgb(0x141412)
+        func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            CGRect(x: x * s, y: y * s, width: w * s, height: h * s)
+        }
+        func turned(_ path: Path, _ degrees: CGFloat, around x: CGFloat, _ y: CGFloat) -> Path {
+            let c = CGPoint(x: x * s, y: y * s)
+            return path.applying(CGAffineTransform(translationX: c.x, y: c.y)
+                .rotated(by: degrees * .pi / 180)
+                .translatedBy(x: -c.x, y: -c.y))
+        }
         context.fill(turned(Path(roundedRect: rect(35, 58, 21, 34), cornerRadius: 10.5 * s), 28, around: 45.5, 75),
                      with: .color(ink))
         context.fill(turned(Path(roundedRect: rect(72, 58, 21, 34), cornerRadius: 10.5 * s), -28, around: 82.5, 75),
@@ -286,9 +296,11 @@ struct AgentPandaMark: View {
         // The eyes squeeze shut about their middles when they blink.
         let eyeHeight = 13 * eyesOpen
         let eye = PandaColors.rgb(0x5DB57C)
-        context.fill(turned(Path(roundedRect: rect(44.5, 70.5 - eyeHeight / 2, 6, eyeHeight), cornerRadius: min(3, eyeHeight / 2) * s),
+        var eyes = context
+        eyes.translateBy(x: look.width * s, y: look.height * s)
+        eyes.fill(turned(Path(roundedRect: rect(44.5, 70.5 - eyeHeight / 2, 6, eyeHeight), cornerRadius: min(3, eyeHeight / 2) * s),
                             28, around: 47.5, 70.5), with: .color(eye))
-        context.fill(turned(Path(roundedRect: rect(77.5, 70.5 - eyeHeight / 2, 6, eyeHeight), cornerRadius: min(3, eyeHeight / 2) * s),
+        eyes.fill(turned(Path(roundedRect: rect(77.5, 70.5 - eyeHeight / 2, 6, eyeHeight), cornerRadius: min(3, eyeHeight / 2) * s),
                             -28, around: 80.5, 70.5), with: .color(eye))
         // The nose and a small "w" of a mouth.
         context.fill(Path(ellipseIn: rect(57.5, 85.5, 13, 9)), with: .color(ink))
@@ -298,5 +310,54 @@ struct AgentPandaMark: View {
         mouth.addQuadCurve(to: CGPoint(x: 70.5 * s, y: 97 * s), control: CGPoint(x: 67.25 * s, y: 100.5 * s))
         context.stroke(mouth, with: .color(ink),
                        style: StrokeStyle(lineWidth: 2.4 * s, lineCap: .round, lineJoin: .round))
+    }
+}
+
+/// The logo's panda, big and without its tile, rising from the bottom edge of sign-in's green card.
+/// It blinks like the logo, points its eyes at `look` (-1…1 on each axis), and can shut them.
+struct PandaPeek: View {
+    let look: CGSize
+    let eyesShut: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: AgentPandaMark.blinkPeriod)
+            PandaPeekFace(look: reduceMotion ? .zero : look, lids: eyesShut ? 1 : 0,
+                          blink: reduceMotion ? 1 : AgentPandaMark.openness(t))
+                .animation(.easeOut(duration: 0.25), value: look)
+                .animation(.easeInOut(duration: 0.18), value: eyesShut)
+        }
+        .aspectRatio(128.0 / 84, contentMode: .fit)
+    }
+}
+
+/// `PandaPeek` at one moment: the logo's grid from 24 to 108 points down.
+private struct PandaPeekFace: View, Animatable {
+    var look: CGSize
+    /// 0 with the eyes open, 1 with them shut.
+    var lids: CGFloat
+    let blink: CGFloat
+
+    var animatableData: AnimatablePair<CGSize.AnimatableData, CGFloat> {
+        get { AnimatablePair(look.animatableData, lids) }
+        set { look.animatableData = newValue.first; lids = newValue.second }
+    }
+
+    var body: some View {
+        Canvas { context, canvas in
+            let s = canvas.width / 128
+            let ink = PandaColors.rgb(0x141412), fur = PandaColors.rgb(0xF3EFE4)
+            context.translateBy(x: 0, y: -24 * s)
+            context.fill(Path(ellipseIn: CGRect(x: 0, y: 36 * s, width: 128 * s, height: 124 * s)), with: .color(fur))
+            for x in [CGFloat(30), 98] {
+                let ear = Path(ellipseIn: CGRect(x: (x - 15) * s, y: 27 * s, width: 30 * s, height: 30 * s))
+                context.fill(ear, with: .color(ink))
+                context.stroke(ear, with: .color(fur), lineWidth: 3.5 * s)
+            }
+            context.translateBy(x: look.width * 1.6 * s, y: look.height * 1.2 * s)
+            AgentPandaMark.drawFeatures(in: &context, scale: s, eyesOpen: min(blink, 1 - 0.86 * lids),
+                                        look: CGSize(width: look.width * 2.6, height: look.height * 2.6))
+        }
     }
 }
