@@ -94,7 +94,7 @@ final class SignInModel: ObservableObject {
             return error.localizedDescription
         }
         startCountdown()
-        status = "Verification code sent to \(PhoneCountries.masked(digits, country))."
+        status = "Sent to \(PhoneCountries.masked(digits, country))."
         return nil
     }
 
@@ -106,7 +106,7 @@ final class SignInModel: ObservableObject {
             let session = try await account.auth.verifyOtp(phone: phone, otp: code)
             verifying = false
             verified = true
-            status = "Verified. Signing you in…"
+            status = "Signing you in…"
             // The short pause only shows "Verified".
             try? await Task.sleep(nanoseconds: 400_000_000)
             account.completeSignIn(session)
@@ -149,48 +149,44 @@ final class SignInModel: ObservableObject {
 
 struct SignInView: View {
     @ObservedObject var account: AccountManager
-    /// The panda above the title (off where the page shows its own mascot).
-    var showsMascot = true
+    /// What the page's panda should watch.
+    @Binding var mood: PandaMood
     @StateObject private var model: SignInModel
     @FocusState private var focus: Field?
 
     private enum Field { case phone, code }
 
-    init(account: AccountManager, showsMascot: Bool = true) {
+    init(account: AccountManager, mood: Binding<PandaMood>) {
         self.account = account
-        self.showsMascot = showsMascot
+        _mood = mood
         _model = StateObject(wrappedValue: SignInModel(account: account))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showsMascot {
-                PandaMark(size: 44, animated: true)
-                    .padding(.bottom, 12)
-            }
-            Text(model.step == .phone ? "Sign in" : "Verify")
-                .vlLabel(13)
-                .foregroundStyle(Color.vlTextSecondary)
             // notype's headline: the second half green and slanted.
-            notypeHeadline(36, model.step == .phone ? [("Sign in to ", false), ("AgentPanda.", true)]
-                                                    : [("Check your ", false), ("phone.", true)],
-                           letters: -0.02, words: 0)
+            // The longer line is set smaller: shrinking it to fit would lose the slant.
+            notypeHeadline(model.step == .otp && !model.verified ? 37 : 48, headline, letters: -0.025, words: 0)
                 .foregroundStyle(Color.vlTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 12)
-            Text(model.step == .phone ? "Sign in with your phone number." : "Enter the 6-digit code we just sent you.")
-                .font(.vl(15))
-                .foregroundStyle(Color.vlTextSecondary)
-                .lineSpacing(NotypeFont.lineGap(15))
-                .padding(.top, 10)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(height: 56, alignment: .bottomLeading)
+            HStack(spacing: 8) {
+                Text(model.step == .phone ? "Sign in with your phone number." : model.status)
+                    .foregroundStyle(Color.vlTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.step == .otp && !model.verified {
+                    Button("Change") { model.back() }
+                        .buttonStyle(.plain)
+                        .underline()
+                        .foregroundStyle(NotypePaper.accentInk)
+                        .disabled(model.verifying)
+                }
+            }
+            .font(.vl(14.5))
+            .padding(.top, 12)
             if let reason = account.signedOutReason, model.step == .phone {
                 Text(reason).font(.vl(12, .medium)).foregroundStyle(Color.vlError).padding(.top, 10)
-            }
-            if !model.status.isEmpty {
-                Text(model.status)
-                    .font(.vl(12, .medium))
-                    .foregroundStyle(model.verified ? Color.vlSuccess : Color.vlTextSecondary)
-                    .padding(.top, 10)
             }
 
             Group {
@@ -199,9 +195,9 @@ struct SignInView: View {
                 case .otp:   codeStep
                 }
             }
-            .padding(.top, 26)
+            .padding(.top, 30)
         }
-        .frame(maxWidth: 380, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .topLeading) {
             CapCaptchaHost(captcha: model.captcha)
                 .frame(width: 1, height: 1)
@@ -211,140 +207,155 @@ struct SignInView: View {
         }
         .onAppear {
             model.onAppear()
-            focus = .phone
+            focus = model.step == .phone ? .phone : .code
+            mood = model.step == .phone ? .pointer : .code
         }
         .onChange(of: model.step) { step in
             focus = step == .phone ? .phone : .code
+            mood = step == .phone ? .pointer : .code
         }
+        .onChange(of: model.digits) { _ in mood = .number }
+        .onChange(of: model.verified) { if $0 { mood = .pointer } }
         .onChange(of: model.codeError) { error in
             if error != nil { focus = .code }
         }
     }
 
+    private var headline: [(String, Bool)] {
+        if model.verified { return [("You’re ", false), ("in.", true)] }
+        return model.step == .phone ? [("Let’s ", false), ("talk.", true)] : [("Check your ", false), ("phone.", true)]
+    }
+
     // MARK: - Phone
 
     private var phoneStep: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            fieldLabel("Phone number")
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            // One box: the calling code, a line, the number.
+            HStack(spacing: 0) {
                 Menu {
                     ForEach(PhoneCountries.all) { c in
                         Button("\(c.name)  +\(c.dial)") { model.setCountry(c.iso) }
                     }
                 } label: {
-                    Text("+\(model.country.dial)")
-                        .font(.vl(14).monospacedDigit())
-                        .foregroundStyle(Color.vlTextPrimary)
+                    HStack(spacing: 6) {
+                        Text("+\(model.country.dial)").font(.vl(15.5).monospacedDigit())
+                        Image(systemName: "chevron.down").font(.vl(9, .bold))
+                    }
+                    .foregroundStyle(Color.vlTextSecondary)
+                    .padding(.leading, 18)
+                    .padding(.trailing, 14)
+                    .frame(height: 54)
+                    .contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
                 .fixedSize()
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-                .vlControlSurface()
                 .disabled(model.sending)
                 .accessibilityLabel("Country calling code, \(model.country.name) +\(model.country.dial)")
-
-                TextField(model.country.example, text: Binding(get: { model.digits }, set: { model.setDigits($0) }))
+                Rectangle().fill(Color.vlControlBorder).frame(width: 1, height: 54)
+                TextField("", text: Binding(get: { model.digits }, set: { model.setDigits($0) }))
                     .textFieldStyle(.plain)
-                    .font(.vl(15).monospacedDigit())
+                    .font(.vl(17).monospacedDigit())
                     .foregroundStyle(Color.vlTextPrimary)
                     .focused($focus, equals: .phone)
-                    .padding(.horizontal, 12)
-                    .frame(height: 44)
-                    .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(model.phoneError != nil ? Color.vlError
-                                    : focus == .phone ? Color.vlAccent : Color.vlControlBorder,
-                                lineWidth: focus == .phone ? 1.5 : 1))
+                    .background(alignment: .leading) {
+                        // The field's own prompt comes out as dark as a typed number.
+                        if model.digits.isEmpty {
+                            Text(model.country.example).font(.vl(17)).foregroundStyle(Color.vlTextSecondary.opacity(0.5))
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 54)
                     .disabled(model.sending)
                     .onSubmit { Task { await model.submitPhone() } }
+                    .accessibilityLabel("Phone number")
             }
+            .signInBox(focused: focus == .phone, wrong: model.phoneError != nil)
             fieldError(model.phoneError ?? model.sendError)
             PrimaryWideButton(title: "Continue", loadingTitle: "Sending code…", loading: model.sending) {
                 Task { await model.submitPhone() }
             }
             .disabled(!model.phoneValid)
-            .padding(.top, 8)
+            .padding(.top, 6)
+            Text("By continuing you agree to the [Terms](https://www.vocallabs.ai/terms-and-conditions) and [Privacy policy](https://www.vocallabs.ai/privacy-policy).")
+                .font(NotypeFont.sans(12.5))
+                .foregroundStyle(NotypePaper.muted)
+                .tint(NotypePaper.accentInk)
+                .lineSpacing(NotypeFont.lineGap(12.5))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
         }
     }
 
     // MARK: - Code
 
     private var codeStep: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                fieldLabel("Verification code")
-                Spacer()
-                Button("Change number") { model.back() }
-                    .buttonStyle(.plain)
-                    .font(.vl(12))
-                    .underline()
-                    .foregroundStyle(Color.vlTextSecondary)
-                    .disabled(model.verifying)
-            }
-            TextField("••••••", text: Binding(get: { model.code }, set: { model.setCode($0) }))
-                .textFieldStyle(.plain)
-                .font(.vlMono(24, .semibold))
-                .tracking(12)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Color.vlTextPrimary)
-                .textContentType(.oneTimeCode)
-                .focused($focus, equals: .code)
-                .frame(height: 54)
-                .background(Color.vlControlBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(model.codeError != nil ? Color.vlError
-                                : focus == .code ? Color.vlAccent : Color.vlControlBorder,
-                            lineWidth: focus == .code ? 1.5 : 1))
-                .disabled(model.verifying || model.verified)
-                .onSubmit { Task { await model.verify() } }
-                .accessibilityLabel("Verification code, 6 digits")
+        VStack(alignment: .leading, spacing: 10) {
+            codeBoxes
             fieldError(model.codeError)
-            PrimaryWideButton(title: model.verified ? "Verified" : "Verify and continue",
+            PrimaryWideButton(title: model.verified ? "You’re in" : "Verify",
                               loadingTitle: "Verifying…", loading: model.verifying,
                               systemImage: model.verified ? "checkmark" : "arrow.right") {
                 Task { await model.verify() }
             }
             .disabled(!model.codeComplete || model.verified)
-            .padding(.top, 8)
-
-            HStack {
-                Button {
-                    model.back()
-                } label: {
-                    Label("Back", systemImage: "arrow.left").font(.vl(12, .medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.vlTextSecondary)
-                .disabled(model.verifying || model.verified)
-                Spacer()
+            .padding(.top, 6)
+            Group {
                 if model.secondsLeft > 0 {
                     Text(String(format: "Resend in %d:%02d", model.secondsLeft / 60, model.secondsLeft % 60))
-                        .font(.vl(12).monospacedDigit())
+                        .monospacedDigit()
                         .foregroundStyle(Color.vlTextSecondary)
                 } else {
-                    Button {
-                        Task { await model.resend() }
-                    } label: {
-                        Label(model.resending ? "Sending…" : "Resend code", systemImage: "arrow.clockwise")
-                            .font(.vl(12, .medium))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.vlTextPrimary)
-                    .disabled(model.resending || model.verifying || model.verified)
+                    Button(model.resending ? "Sending…" : "Resend code") { Task { await model.resend() } }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.vlTextPrimary)
+                        .disabled(model.resending || model.verifying || model.verified)
                 }
             }
-            .padding(.top, 10)
+            .font(.vl(13))
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
         }
     }
 
-    // MARK: - Bits
-
-    private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .vlLabel(11.5)
-            .foregroundStyle(Color.vlTextSecondary)
+    /// Six boxes, one per digit, the next one marked. One text field lies over them, unseen, so
+    /// typing, pasting and the code macOS offers from Messages all work.
+    private var codeBoxes: some View {
+        let typed = Array(model.code)
+        return HStack(spacing: 8) {
+            ForEach(0..<SignInModel.codeLength, id: \.self) { i in
+                let isNext = focus == .code && i == typed.count
+                ZStack {
+                    if i < typed.count {
+                        Text(String(typed[i])).font(.vlMono(23, .semibold)).foregroundStyle(Color.vlTextPrimary)
+                    } else if isNext {
+                        Rectangle().fill(Color.vlAccent).frame(width: 2, height: 26)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 58)
+                .signInBox(focused: isNext, wrong: model.codeError != nil)
+            }
+        }
+        .accessibilityHidden(true)
+        .overlay {
+            TextField("", text: Binding(get: { model.code }, set: { model.setCode($0) }))
+                .textFieldStyle(.plain)
+                .textContentType(.oneTimeCode)
+                .focused($focus, equals: .code)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .opacity(0.02)
+                .disabled(model.verifying || model.verified)
+                .onSubmit { Task { await model.verify() } }
+                .accessibilityLabel("Verification code, 6 digits")
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { focus = .code }
     }
+
+    // MARK: - Bits
 
     @ViewBuilder
     private func fieldError(_ message: String?) -> some View {
@@ -354,6 +365,17 @@ struct SignInView: View {
                 .foregroundStyle(Color.vlError)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+private extension View {
+    /// Sign-in's input box: rounded, with a green edge and glow while it has the focus.
+    func signInBox(focused: Bool, wrong: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        return background(shape.fill(Color.vlControlBg))
+            .overlay(shape.strokeBorder(wrong ? Color.vlError : focused ? Color.vlAccent : Color.vlControlBorder,
+                                        lineWidth: focused ? 1.5 : 1))
+            .background(shape.stroke(Color.vlAccent.opacity(focused ? 0.18 : 0), lineWidth: 8))
     }
 }
 
@@ -379,10 +401,10 @@ private struct PrimaryWideButton: View {
                     Image(systemName: systemImage).font(.vl(12, .semibold))
                 }
             }
-            .font(.vl(14.5, .bold))
+            .font(.vl(15, .bold))
             .foregroundStyle(active ? Color.vlOnAccent : Color.vlTextSecondary)
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
+            .frame(height: 52)
             // Off (nothing typed yet): an outlined pill whose words still read, not a faded fill.
             .background {
                 if active {

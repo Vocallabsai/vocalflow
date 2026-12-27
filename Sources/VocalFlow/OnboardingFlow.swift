@@ -102,7 +102,7 @@ struct OnboardingFlow: View {
             Group {
                 switch model.step {
                 case .welcome:       LandingView(appState: appState, onStart: model.advance)
-                case .signIn:        SignInStep(account: account, hotkey: appState.selectedHotkey)
+                case .signIn:        SignInPage(account: account)
                 case .microphone:    MicrophoneStep(setup: model.setup, hotkey: hotkey, next: model.advance)
                 case .accessibility: AccessibilityStep(setup: model.setup, next: model.advance)
                 case .practice:      PracticeStep(appState: appState, axGranted: model.setup.axGranted, hotkey: hotkey,
@@ -173,115 +173,6 @@ struct OnboardingFlow: View {
 }
 
 // MARK: - Steps
-
-/// Sign-in in the landing page's notype style (the user's request, 2026-12-22): a card with a
-/// typewriter headline in its blueprint box and the hotkey stage (the keycap with app tiles flying
-/// out of it), and the phone form beside it, both centred in the window. No photos since then.
-private struct SignInStep: View {
-    @ObservedObject var account: AccountManager
-    let hotkey: HotkeyOption
-
-    var body: some View {
-        GeometryReader { geo in
-            // Grows up to 30% on a big screen (a 27" monitor), so it doesn't sit small in the middle.
-            let big = min(1.3, max(1, min(geo.size.width / 1710, geo.size.height / 980)))
-            let cardWidth = min(560 * big, geo.size.width * 0.42)
-            let cardHeight = min(600 * big, geo.size.height - 150)
-            let gap = min(80 * big, max(40, geo.size.width * 0.05))
-            HStack(alignment: .center, spacing: gap) {
-                SignInPoster(hotkey: hotkey, width: cardWidth, height: cardHeight)
-                form
-                    .frame(width: min(380 * big, geo.size.width - cardWidth - gap - 80), alignment: .leading)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
-    }
-
-    private var form: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 9) {
-                AgentPandaMark(size: 28)
-                Text("AgentPanda")
-                    .font(NotypeFont.serif(25))
-                    .tracking(-0.5)
-                    .foregroundStyle(NotypePaper.ink)
-            }
-            .padding(.bottom, 40)
-            SignInView(account: account, showsMascot: false)
-            Text("By continuing you agree to AgentPanda's [Terms](https://www.vocallabs.ai/terms-and-conditions) and [Privacy policy](https://www.vocallabs.ai/privacy-policy).")
-                .font(NotypeFont.sans(12.5))
-                .foregroundStyle(NotypePaper.muted)
-                .tint(NotypePaper.accentInk)
-                .lineSpacing(NotypeFont.lineGap(12.5))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 28)
-        }
-    }
-}
-
-/// The sign-in page's card: a kicker, "Sign in once. / Then just talk." drawn in with blueprint
-/// lines, a line about what comes next, and the landing page's hotkey stage, whose tiles fly out of
-/// the key a moment after the page opens.
-private struct SignInPoster: View {
-    let hotkey: HotkeyOption
-    let width: CGFloat
-    let height: CGFloat
-    @State private var shown = false
-    @State private var tilesOut = false
-
-    /// The landing page's stage, drawn at its full size and scaled to the card's width.
-    private static let stage = CGSize(width: 1100, height: 431)
-
-    var body: some View {
-        let scale = width / Self.stage.width
-        VStack(spacing: 0) {
-            Spacer(minLength: 24)
-            Text("Almost there")
-                .font(NotypeFont.sans(13))
-                .textCase(.uppercase)
-                .tracking(13 * 0.14)
-                .foregroundStyle(NotypePaper.muted)
-                .opacity(shown ? 1 : 0)
-                .animation(.landing(1).delay(0.05), value: shown)
-            notypeHeadline(min(42, width * 0.075), [("Sign in once.\n", false), ("Then just talk.", true)],
-                           letters: -0.02, words: 0)
-                .foregroundStyle(NotypePaper.ink)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .background(ConstructionLines(shown: shown, kind: .tagline))
-                .padding(.top, 16)
-                .opacity(shown ? 1 : 0)
-                .offset(y: shown ? 0 : 14)
-                .animation(.landing(1).delay(0.2), value: shown)
-            Text("Hold \(hotkey.displayName) and talk, in any app.")
-                .font(NotypeFont.sans(15))
-                .foregroundStyle(NotypePaper.muted)
-                .multilineTextAlignment(.center)
-                .lineSpacing(NotypeFont.lineGap(15))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: width - 80)
-                .padding(.top, 18)
-                .opacity(shown ? 1 : 0)
-                .animation(.landing(1).delay(0.35), value: shown)
-            Spacer(minLength: 24)
-            KeyStage(width: Self.stage.width, height: Self.stage.height, hotkey: hotkey, live: tilesOut)
-                .scaleEffect(scale, anchor: .topLeading)
-                .frame(width: width, height: Self.stage.height * scale, alignment: .topLeading)
-                // The hill carries on below; the keycap and its ledge stay clear of the card's edge.
-                .padding(.bottom, 30)
-        }
-        .frame(width: width, height: height)
-        .background(NotypePaper.raised)
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(NotypePaper.line, lineWidth: 1))
-        .onAppear {
-            shown = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { tilesOut = true }
-        }
-    }
-}
 
 private struct MicrophoneStep: View {
     @ObservedObject var setup: OnboardingViewModel
