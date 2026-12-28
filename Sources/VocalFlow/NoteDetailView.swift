@@ -186,6 +186,7 @@ struct NoteDetailView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("Add to folder")
+                AttendanceButton(note: note, recorder: recorder, isRecording: isRecordingThis)
             }
             Spacer(minLength: 8)
             sessionControls

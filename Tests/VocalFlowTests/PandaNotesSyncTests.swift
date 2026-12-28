@@ -133,6 +133,46 @@ final class PandaNotesSyncTests: XCTestCase {
         XCTAssertEqual(turns.map { $0["speaker"] }, ["Sneha Mishra", "Riya"])
     }
 
+    func testAttendanceGoesUpInTheSameUpload() async throws {
+        let sync = makeSync()
+        var n = note()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        n.attendance = [
+            Attendee(name: "Sneha", isMe: true, stays: [.init(start: start, end: start + 1440, ending: .stayed)]),
+            Attendee(name: "Riya", isMe: false, stays: [.init(start: start, end: start + 300, ending: .left),
+                                                        .init(start: start + 600, end: start + 900, ending: .lastSeen)]),
+        ]
+        notes[n.id] = n
+        sync.noteSaved(n)
+        await sync.waitForScheduledFlush()
+
+        XCTAssertEqual(calls("UpsertPandaNote").count, 1)
+        let call = try XCTUnwrap(calls("UpsertPandaNote").first)
+        let object = try XCTUnwrap(call.variables["object"] as? [String: Any])
+        let attendance = try XCTUnwrap(object["attendance"] as? [String: Any])
+        XCTAssertEqual(attendance["count"] as? Int, 2)
+        let people = try XCTUnwrap(attendance["people"] as? [[String: Any]])
+        XCTAssertEqual(people[0]["me"] as? Bool, true)
+        XCTAssertEqual(people[1]["name"] as? String, "Riya")
+        XCTAssertEqual(people[1]["status"] as? String, "last_seen")
+        XCTAssertEqual(people[1]["minutes"] as? Int, 10, "only the time in the call")
+        XCTAssertEqual((people[1]["stays"] as? [[String: Any]])?.count, 2)
+    }
+
+    /// The column is named only when there's something for it.
+    func testNoAttendanceLeavesTheColumnOut() {
+        XCTAssertNil(PandaNotesSync.row(for: note(), now: Date())["attendance"])
+        XCTAssertNil(PandaNotesSync.attendanceJSON([]))
+    }
+
+    func testAHugeCallStillFits() throws {
+        let stay = Attendee.Stay(start: Date(timeIntervalSince1970: 0), end: Date(timeIntervalSince1970: 60), ending: .left)
+        let crowd = (0..<1500).map { Attendee(name: "Person \($0)", isMe: false, stays: Array(repeating: stay, count: 20)) }
+        let json = try XCTUnwrap(PandaNotesSync.attendanceJSON(crowd))
+        XCTAssertLessThan(try JSONSerialization.data(withJSONObject: json).count, 700_000)
+        XCTAssertEqual(json["count"] as? Int, 1500)
+    }
+
     /// Without Meet, the name from Settings → Profile says who "Me" was.
     func testTheProfileNameStandsInForMeOutsideMeet() throws {
         let n = note()

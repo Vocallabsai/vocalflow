@@ -33,6 +33,23 @@ struct MeetTimeline {
     /// When each other participant was first and last listed.
     private var listed: [String: (first: TimeInterval, last: TimeInterval)] = [:]
 
+    /// A stretch someone was in the call, for the attendance list.
+    private struct Visit {
+        var name: String
+        let start: TimeInterval
+        /// Since when they haven't been listed; nil while they are.
+        var goneAt: TimeInterval?
+        var ending = Attendee.Ending.stayed
+        /// Which call, so the same person in the next call gets a new visit.
+        let call: Int
+    }
+
+    private var visits: [String: [Visit]] = [:]
+    private var call = 0
+    private var callEndedAt: TimeInterval?
+    /// Out of the list this briefly is a reconnect, not leaving and coming back.
+    private static let briefly: TimeInterval = 60
+
     /// Applies one message from the extension. Returns false for one it doesn't know.
     @discardableResult
     mutating func apply(_ message: [String: Any]) -> Bool {
@@ -42,10 +59,17 @@ struct MeetTimeline {
         case "meeting":
             let joined = (message["state"] as? String) == "joined"
             if joined {
+                let code = (message["code"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                // Back in the same call soon after (a reload, a dropped connection) goes on.
+                let same = meetingCode == code && (callEndedAt.map { at - $0 < 600 } ?? true)
+                if !same { endVisits(at: at); call += 1 }
+                callEndedAt = nil
                 if let code = message["code"] as? String, !code.isEmpty { meetingCode = code }
                 if let title = message["title"] as? String, !title.isEmpty { meetingTitle = title }
             } else {
                 closeAll(at: at)
+                endVisits(at: at)
+                callEndedAt = at
                 // Everyone still listed was there until now.
                 for name in people.values {
                     if let seen = listed[name] { listed[name] = (seen.first, max(seen.last, at)) }
@@ -68,6 +92,8 @@ struct MeetTimeline {
             }
             people = current
             inMeeting = true
+            // `counted`: Meet's own count matched the list (extensions up to 0.1.8 don't send it).
+            attend(Array(current.values) + [me?.name].compactMap { $0 }, counted: message["counted"] as? Bool == true, at: at)
         case "speaking":
             guard let id = message["id"] as? String, !id.isEmpty else { return false }
             let name = SpeakerNamer.clean(message["name"] as? String ?? people[id] ?? "")
@@ -111,13 +137,65 @@ struct MeetTimeline {
             .map(\.key).sorted()
     }
 
+    /// Who was in the call between `from` and `to`, with each stretch they were there. `user` is the
+    /// user's own name in the call, when known.
+    func attendance(from: TimeInterval, to: TimeInterval, user: String?) -> [Attendee] {
+        let people = visits.values.compactMap { list -> Attendee? in
+            let stays = list.compactMap { visit -> Attendee.Stay? in
+                let end = min(visit.goneAt ?? to, to)
+                guard visit.start <= to, end >= from else { return nil }
+                return Attendee.Stay(start: Date(timeIntervalSince1970: visit.start), end: Date(timeIntervalSince1970: end),
+                                     ending: end < (visit.goneAt ?? to) ? .stayed : visit.ending)
+            }
+            guard let name = list.last?.name, !stays.isEmpty else { return nil }
+            return Attendee(name: name, isMe: user.map { $0.caseInsensitiveCompare(name) == .orderedSame } ?? false, stays: stays)
+        }
+        return Attendee.sorted(people)
+    }
+
     /// Forgets what's older than `cutoff`, so a long-running app doesn't grow without bound.
     mutating func prune(before cutoff: TimeInterval) {
         spans.removeAll { $0.end < cutoff }
         listed = listed.filter { $0.value.last >= cutoff }
+        visits = visits.mapValues { $0.filter { ($0.goneAt ?? .infinity) >= cutoff } }.filter { !$0.value.isEmpty }
     }
 
     // MARK: - Helpers
+
+    /// Takes one list of names. Calls draw only the tiles that fit, so someone missing has left for
+    /// sure only when the call's own count says the list is everyone (`counted`).
+    private mutating func attend(_ names: [String], counted: Bool, at: TimeInterval) {
+        var here: Set<String> = []
+        for name in names {
+            let key = name.lowercased()
+            here.insert(key)
+            var list = visits[key] ?? []
+            if var last = list.last, last.call == call,
+               last.goneAt == nil || last.ending != .left || at - (last.goneAt ?? at) <= Self.briefly {
+                last.name = name
+                last.goneAt = nil
+                last.ending = .stayed
+                list[list.count - 1] = last
+            } else {
+                list.append(Visit(name: name, start: at, call: call))
+            }
+            visits[key] = list
+        }
+        for (key, list) in visits where !here.contains(key) {
+            guard var last = list.last, last.call == call, last.goneAt == nil || last.ending == .lastSeen else { continue }
+            last.goneAt = last.goneAt ?? at
+            last.ending = counted ? .left : .lastSeen
+            visits[key]?[list.count - 1] = last
+        }
+    }
+
+    /// The user's call is over: whoever was still there stayed to the end.
+    private mutating func endVisits(at: TimeInterval) {
+        for (key, list) in visits {
+            guard let last = list.last, last.goneAt == nil else { continue }
+            visits[key]?[list.count - 1].goneAt = at
+        }
+    }
 
     private func isMe(id: String?, name: String) -> Bool {
         guard let me else { return false }

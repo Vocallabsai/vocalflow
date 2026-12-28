@@ -379,7 +379,7 @@ private struct PreferencesPage: View {
                 MeetExtensionRow(bridge: .shared)
                 DashedDivider()
                 SettingsRow(icon: "icloud.and.arrow.up", title: "Send meetings to your account",
-                            subtitle: "Notes and transcripts, never audio") {
+                            subtitle: "Notes, transcripts and attendance, never audio") {
                     Toggle("", isOn: $appState.syncNotesToAccount).labelsHidden()
                 }
             }

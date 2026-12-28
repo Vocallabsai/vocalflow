@@ -421,10 +421,22 @@ final class MeetingRecorder: ObservableObject {
         }
         guard timeline.inMeeting || !names.isEmpty || user != nil else { return }
         if let user { note.selfName = user }
+        note.attendance = attendance(for: note)
         guard !names.isEmpty else { return }
         var all = note.participants ?? []
         for name in names where !all.contains(name) { all.append(name) }
         note.participants = all
+    }
+
+    /// Who has been in the call so far: saved from the note's earlier recordings, plus the one
+    /// running now. Worked out here from the lists the call already showed.
+    func attendance(for note: Note) -> [Attendee]? {
+        guard activeNoteID == note.id, let meet, let started = recordingStartedAt else { return note.attendance }
+        let now = Date().timeIntervalSince1970
+        let from = started.timeIntervalSince1970 - 5
+        let people = meet.timeline.attendance(from: from, to: now, user: meetUserName(from: from, now: now))
+        let all = Attendee.merge(note.attendance ?? [], people)
+        return all.isEmpty ? nil : all
     }
 
     /// The user's own name in this session's Meet call: what the extension said, else what
