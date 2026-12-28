@@ -21,7 +21,9 @@ let retryTimer = null;
 let pingTimer = null;
 let queue = [];
 const meetPorts = new Set();
-// The page the current call is in. A closed tab may have no time to say "left".
+// Every page in a call, with its latest meeting and roster, and the one whose call is reported: the
+// first. Another tab in a call (a second meeting, or a guest in the same one) waits for it to end.
+const calls = new Map();
 let callPort = null;
 const GONE_MS = 5000;
 // The latest meeting and roster, re-sent whenever the socket (re)opens.
@@ -96,11 +98,21 @@ function forward(message) {
 
 function fromMeet(message, port) {
   if (!message || typeof message.type !== 'string') return;
+  const joined = message.type === 'meeting' && message.state === 'joined';
+  if (joined) {
+    calls.set(port, { meeting: message, roster: null });
+    callPort ??= port;
+  } else if (message.type === 'roster' && calls.has(port)) {
+    calls.get(port).roster = message;
+  }
+  const waiting = port !== callPort && (callPort !== null || calls.has(port));
+  const left = message.type === 'meeting' && !joined;
+  if (left) calls.delete(port);
+  if (waiting) return;
   switch (message.type) {
     case 'meeting':
       meeting = message;
-      callPort = message.state === 'joined' ? port : null;
-      if (message.state === 'left') roster = null;
+      if (left) roster = null;
       break;
     case 'roster':
       roster = message;
@@ -116,6 +128,16 @@ function fromMeet(message, port) {
       return;
   }
   forward(message);
+  if (left) nextCall();
+}
+
+/** The reported call is over: goes on with another tab's, if one is in a call. */
+function nextCall() {
+  callPort = calls.keys().next().value ?? null;
+  if (!callPort) return;
+  ({ meeting, roster } = calls.get(callPort));
+  forward(meeting);
+  if (roster) forward(roster);
 }
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -125,10 +147,12 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((message) => fromMeet(message, port));
   port.onDisconnect.addListener(() => {
     meetPorts.delete(port);
+    calls.delete(port);
     if (port !== callPort) return;
     callPort = null;
+    // A closed tab may have had no time to say "left"; a reloaded one is back within seconds and
+    // says so again.
     const at = Date.now();
-    // A reloaded page is back in the call within seconds and says so again.
     setTimeout(() => {
       if (!callPort && meeting?.state === 'joined') fromMeet({ type: 'meeting', state: 'left', at }, null);
     }, GONE_MS);

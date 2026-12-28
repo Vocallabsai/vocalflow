@@ -154,11 +154,15 @@ const PandaCore = (() => {
     return teamsPerson(rest.join(''));
   }
 
-  /** "(2) Weekly sync | Microsoft Teams" → "Weekly sync"; Teams' own page names → null. */
-  function teamsTitle(documentTitle) {
-    const title = String(documentTitle || '').replace(/^\(\d+\)\s*/, '').split(' | ').map((t) => t.trim())
-      .filter((t) => t && normal(t) !== 'microsoft teams' && !words().teams.pages.has(normal(t)))[0];
-    return title ? title.slice(0, 200) : null;
+  /**
+   * "Community | Weekly sync | Microsoft Teams" → "Weekly sync": in the app (`inApp`) the first part
+   * is the section that's open. A guest's page has the meeting alone. Teams' own names → null.
+   */
+  function teamsTitle(documentTitle, inApp = false) {
+    const parts = String(documentTitle || '').replace(/^\(\d+\)\s*/, '').split(' | ').map((t) => t.trim())
+      .filter((t) => t && !normal(t).includes('microsoft teams'));
+    const title = parts[inApp || parts.length > 1 ? 1 : 0];
+    return title && !words().teams.pages.has(normal(title)) ? title.slice(0, 200) : null;
   }
 
   /**
