@@ -430,7 +430,7 @@ final class MeetingRecorder: ObservableObject {
     }
 
     /// Who has been in the call so far: saved from the note's earlier recordings, plus the one
-    /// running now. Worked out here from the lists the call already showed; nothing goes to the server.
+    /// running now. Worked out here from the lists the call already showed.
     func attendance(for note: Note) -> [Attendee]? {
         guard activeNoteID == note.id, let meet, let started = recordingStartedAt else { return note.attendance }
         let now = Date().timeIntervalSince1970

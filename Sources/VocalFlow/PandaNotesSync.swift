@@ -8,8 +8,8 @@ import Foundation
 /// meetings. The table and its Hasura permissions are set up on the Oplo side.
 ///
 /// - The title, meeting time, AI notes (Markdown) and the transcript (JSON of who said what and
-///   when, `transcript` jsonb column; see `transcriptJSON`; the user asked for it on 2026-12-16)
-///   leave the Mac — never the user's own typed notes or audio.
+///   when, `transcript` jsonb column; see `transcriptJSON`; the user asked for it on 2026-12-16),
+///   plus who came to a call and when (`attendanceJSON`, 2026-12-28), leave the Mac — never the user's own typed notes or audio.
 /// - Writes only to `karlo_panda_notes`, only with the user's own login token (Hasura sets
 ///   `user_id` from it). No admin secret, no other Oplo table.
 /// - One row per AgentPanda note (`id` = the note's id): (re)generating or editing the AI notes
@@ -165,13 +165,14 @@ final class PandaNotesSync {
         // still syncs).
         let team = note.workspaceID.flatMap { WorkspaceDirectory.shared.isTeam($0) ? $0 : nil }
         let workspaceColumn = team == nil ? "" : ", workspace_id"
+        let attendanceColumn = (note.attendance ?? []).isEmpty ? "" : ", attendance" // as in `row`
         let data = try await gql("""
             mutation UpsertPandaNote($object: karlo_panda_notes_insert_input!) {
               insert_karlo_panda_notes_one(
                 object: $object,
                 on_conflict: {
                   constraint: karlo_panda_notes_pkey,
-                  update_columns: [title, body_md, body_text, transcript, meeting_started_at, meeting_ended_at, duration_seconds, deleted_at, updated_at\(workspaceColumn)]
+                  update_columns: [title, body_md, body_text, transcript, meeting_started_at, meeting_ended_at, duration_seconds, deleted_at, updated_at\(workspaceColumn)\(attendanceColumn)]
                 }
               ) { id }
             }
@@ -233,8 +234,37 @@ final class PandaNotesSync {
         if let ended = note.endedAt, ended >= started {
             row["duration_seconds"] = Int(ended.timeIntervalSince(started).rounded())
         }
+        if let attendance = attendanceJSON(note.attendance ?? []) { row["attendance"] = attendance }
         if let teamWorkspace { row["workspace_id"] = teamWorkspace.uuidString.lowercased() }
         return row
+    }
+
+    /// Who came to the call, as the `attendance` column's JSON, or nil when the call gave no names
+    /// (the shape is in scripts/sql/karlo_panda_notes_attendance.sql). It goes up in the note's own
+    /// upload, so it costs the server no request of its own.
+    static func attendanceJSON(_ people: [Attendee]) -> [String: Any]? {
+        guard !people.isEmpty else { return nil }
+        func json(stays: Bool) -> [String: Any] {
+            ["version": 1, "count": people.count, "people": people.prefix(1000).compactMap { person -> [String: Any]? in
+                guard let first = person.stays.first, let last = person.stays.last else { return nil }
+                let seconds = person.stays.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
+                var entry: [String: Any] = [
+                    "name": String(person.name.prefix(200)), "me": person.isMe,
+                    "joined_at": timestamp(first.start), "ended_at": timestamp(last.end),
+                    "status": last.ending.rawValue, "minutes": Int((seconds / 60).rounded()),
+                ]
+                if stays {
+                    entry["stays"] = person.stays.map {
+                        ["from": timestamp($0.start), "to": timestamp($0.end), "status": $0.ending.rawValue]
+                    }
+                }
+                return entry
+            }]
+        }
+        // The column refuses more than 1 MB, and a refused note would hold up the ones behind it.
+        let full = json(stays: true)
+        let size = (try? JSONSerialization.data(withJSONObject: full))?.count ?? .max
+        return size <= 700_000 ? full : json(stays: false)
     }
 
     /// Title and notes without Markdown syntax, for search (like `karlo_notes.body_text`).

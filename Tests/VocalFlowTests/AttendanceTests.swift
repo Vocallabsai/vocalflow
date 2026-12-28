@@ -75,6 +75,30 @@ final class AttendanceTests: XCTestCase {
         XCTAssertEqual(both[1].stays[0].end, Date(timeIntervalSince1970: 1400))
     }
 
+    /// The Mac apps, through the same messages `DesktopCallReader` sends.
+    func testZoomAndTeamsApps() {
+        for (app, complete, ending) in [(CallSource.zoom, true, "left"), (.teams, false, "last_seen")] {
+            timeline = MeetTimeline()
+            var messages = CallMessages()
+            func look(_ people: [String], _ at: Double) {
+                let snapshot = CallSnapshot(me: "Sneha", people: ["Sneha"] + people, complete: complete)
+                for message in messages.next((app, snapshot), at: at) { XCTAssertTrue(timeline.apply(message)) }
+            }
+            look(["Riya"], 1000); look(["Riya", "Aman"], 1200); look(["Aman"], 1300)
+            XCTAssertEqual(list(995, 1500), ["Sneha 1000-1500 stayed", "Riya 1000-1300 \(ending)", "Aman 1200-1500 stayed"], app.name)
+        }
+    }
+
+    /// Without a meeting code, a call some minutes later is another call.
+    func testTheNextCallWithoutACodeStartsAfresh() {
+        for start in [1000.0, 1400] {
+            timeline.apply(["type": "meeting", "state": "joined", "app": "teams", "at": start * 1000])
+            roster(["Riya"], start, app: "teams", complete: false)
+            left(start + 200)
+        }
+        XCTAssertEqual(list(1395, 1600), ["Sneha 1400-1600 stayed", "Riya 1400-1600 stayed"])
+    }
+
     func testSavedWithTheNoteAndCopied() throws {
         joined(1000); roster(["Riya"], 1000); roster([], 1100, complete: false)
         var note = Note.newLocal()
