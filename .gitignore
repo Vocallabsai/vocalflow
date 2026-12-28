@@ -40,3 +40,4 @@ __MACOSX/
 *.md
 !/README.md
 scripts/sql/
+scripts/dev/local-billing/
