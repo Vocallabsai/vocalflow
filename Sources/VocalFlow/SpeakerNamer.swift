@@ -41,11 +41,14 @@ enum SpeakerNamer {
 
     /// Names for the lines it can name, by line id. Lines left out keep their "Speaker N" label.
     /// `remoteNames`: everyone Meet listed on the other side during the recording (not the user).
-    static func names(for lines: [Line], spans: [Span], remoteNames: [String]) -> [UUID: String] {
+    /// `listsEveryone`: false when the call has people that aren't listed, so a single name there
+    /// doesn't make it a one-to-one call.
+    static func names(for lines: [Line], spans: [Span], remoteNames: [String],
+                      listsEveryone: Bool = true) -> [UUID: String] {
         guard !lines.isEmpty else { return [:] }
         // A one-to-one call: whoever is on the other side said every line from there.
         let others = Set(remoteNames.map(clean).filter { !$0.isEmpty })
-        if others.count == 1, let only = others.first {
+        if listsEveryone, others.count == 1, let only = others.first {
             return Dictionary(uniqueKeysWithValues: lines.map { ($0.id, only) })
         }
 

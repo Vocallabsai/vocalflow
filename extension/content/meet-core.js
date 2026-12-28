@@ -47,6 +47,68 @@ const PandaCore = (() => {
     return title.length <= 200 ? title : title.slice(0, 200);
   }
 
+  // MARK: - Zoom
+
+  /** "/wc/93112345678/join" or "/wc/join/93112345678" → the meeting number; anything else → null. */
+  function zoomCode(pathname) {
+    const match = /\/wc\/(?:join\/)?(\d{9,12})(?:\/|$)/.exec(String(pathname || ''));
+    return match ? match[1] : null;
+  }
+
+  /**
+   * A participants-list row's label, "Sneha Mishra (Host, me),computer audio muted,video off", or
+   * just the name. "Anna (EU)" keeps its brackets: only Zoom's own tags are taken off.
+   */
+  function zoomRow(label) {
+    let text = String(label || '').replace(/\s+/g, ' ').trim();
+    text = text.replace(/\s*,\s*(?:(?:computer|phone) audio|no audio|video) .*$/i, '');
+    const tagged = /^(.*\S)\s*\(([^()]+)\)$/.exec(text);
+    const tags = tagged ? tagged[2].split(',').map((t) => t.trim().toLowerCase()) : [];
+    const ours = tags.length > 0 && tags.every((t) => ['host', 'co-host', 'guest', 'me'].includes(t));
+    return { name: cleanName(ours ? tagged[1] : text), self: ours && tags.includes('me') };
+  }
+
+  /** "open the participants list pane,[3] particpants" (Zoom's spelling) or "Participants (3)" → 3, else null. */
+  function zoomCount(label) {
+    const match = /(\d+)\]?\s*partic|^participants \((\d+)\)/i.exec(String(label || ''));
+    return match ? Number(match[1] || match[2]) : null;
+  }
+
+  /** Meet's People button, "People - 3 joined" → 3, or null. */
+  function meetCount(label) {
+    const match = /^people\b.*?(\d+)\s+joined/i.exec(String(label || ''));
+    return match ? Number(match[1]) : null;
+  }
+
+  // MARK: - Teams
+
+  function without(text, endings) {
+    let name = String(text || '').trim();
+    for (let ending; (ending = endings.find((e) => name.endsWith(e)));) name = name.slice(0, -ending.length);
+    return cleanName(name.replace(/ \(Guest\)$/, ''));
+  }
+
+  /** "Sharma, Riya, muted, video is on, Context menu is available" → "Sharma, Riya"; else ''. */
+  function teamsName(label) {
+    const end = ', Context menu is available';
+    if (!String(label || '').endsWith(end)) return '';
+    return without(label.slice(0, -end.length), [', video is on', ', muted']);
+  }
+
+  /** "Myself video, Sneha Mishra, Unmuted, Has context menu" → "Sneha Mishra"; else ''. */
+  function teamsOwnName(label) {
+    const start = 'Myself video, ';
+    if (!String(label || '').startsWith(start)) return '';
+    return without(label.slice(start.length), [', Has context menu', ', Unmuted', ', Muted']);
+  }
+
+  /** "(2) Weekly sync | Microsoft Teams" → "Weekly sync"; Teams' own page names → null. */
+  function teamsTitle(documentTitle) {
+    const title = String(documentTitle || '').replace(/^\(\d+\)\s*/, '').split(' | ').map((t) => t.trim())
+      .filter((t) => t && !/^(microsoft teams|calendar|chat|calls|meeting|teams|activity)$/i.test(t))[0];
+    return title ? title.slice(0, 200) : null;
+  }
+
   /**
    * Turns bursts of activity on a participant's tile (Meet animates a speaking tile: its audio
    * bars and outline change many times a second) into speaking on/off events.
@@ -158,7 +220,8 @@ const PandaCore = (() => {
     }
   }
 
-  return { cleanName, isSelfLabel, meetingCode, meetingTitle, SpeakingTracker, CallPresence };
+  return { cleanName, isSelfLabel, meetingCode, meetingTitle, zoomCode, zoomRow, zoomCount, meetCount,
+    teamsName, teamsOwnName, teamsTitle, SpeakingTracker, CallPresence };
 })();
 
 if (typeof module !== 'undefined') module.exports = PandaCore;

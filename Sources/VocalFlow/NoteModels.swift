@@ -81,6 +81,8 @@ struct Note: Identifiable, Codable, Equatable {
     var selfName: String? = nil
     /// Google Meet calls only: everyone else Meet listed while this note was recording.
     var participants: [String]? = nil
+    /// Who came to the call and when, worked out on this Mac from what the call showed. Never uploaded.
+    var attendance: [Attendee]? = nil
     /// The workspace the note was made in (Mac: Workspaces.swift). nil for notes from before
     /// workspaces, which belong to the first personal workspace.
     var workspaceID: UUID? = nil
@@ -98,6 +100,7 @@ struct Note: Identifiable, Codable, Equatable {
         case updatedAt       = "updated_at"
         case selfName        = "self_name"
         case participants
+        case attendance
         case workspaceID     = "workspace_id"
     }
 
@@ -118,6 +121,59 @@ struct Note: Identifiable, Codable, Equatable {
         return Note(id: UUID(), folderID: folderID, title: title, userNotes: "",
                     enhancedNotes: nil, calendarEventID: nil, startedAt: nil, endedAt: nil,
                     createdAt: now, updatedAt: now)
+    }
+}
+
+/// One person in a recorded call, and each stretch they were in it.
+struct Attendee: Codable, Equatable {
+    enum Ending: String, Codable {
+        /// Still there when the recording (or the user's own call) ended.
+        case stayed
+        case left
+        /// Dropped out of view while the call wasn't showing everyone: may have left, or not.
+        case lastSeen = "last_seen"
+    }
+
+    struct Stay: Codable, Equatable {
+        var start: Date
+        var end: Date
+        var ending: Ending
+    }
+
+    var name: String
+    var isMe: Bool
+    /// In time order, never empty.
+    var stays: [Stay]
+
+    /// `earlier` (saved from the note's last recording) with this recording's people added. A stay
+    /// that goes on where the last one stopped is one stay.
+    static func merge(_ earlier: [Attendee], _ later: [Attendee]) -> [Attendee] {
+        var all = earlier
+        for person in later {
+            guard let i = all.firstIndex(where: { $0.name.caseInsensitiveCompare(person.name) == .orderedSame }) else {
+                all.append(person)
+                continue
+            }
+            all[i].isMe = all[i].isMe || person.isMe
+            for stay in person.stays {
+                if let last = all[i].stays.last, stay.start <= last.end.addingTimeInterval(60) {
+                    guard stay.end >= last.end else { continue }
+                    all[i].stays[all[i].stays.count - 1] = Stay(start: min(last.start, stay.start), end: stay.end, ending: stay.ending)
+                } else {
+                    all[i].stays.append(stay)
+                }
+            }
+        }
+        return sorted(all)
+    }
+
+    /// The user first, then by when each person came.
+    static func sorted(_ people: [Attendee]) -> [Attendee] {
+        people.sorted { a, b in
+            if a.isMe != b.isMe { return a.isMe }
+            let (x, y) = (a.stays.first?.start ?? .distantFuture, b.stays.first?.start ?? .distantFuture)
+            return x == y ? a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending : x < y
+        }
     }
 }
 

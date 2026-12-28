@@ -37,11 +37,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // The AgentPanda browser extension's link (Google Meet speaker names), on this Mac only.
         let meetBridge = MeetExtensionBridge.shared
         meetBridge.start()
+        // Names from the Zoom and Teams apps' own windows, while a meeting is recorded.
+        let callReader = DesktopCallReader { meetBridge.handleDesktop($0) }
         let recorder = MeetingRecorder(appState: state, store: store, meet: meetBridge)
         recorder.$state
             .map { $0 == .recording }
             .removeDuplicates()
-            .sink { meetBridge.setRecording($0) }
+            .sink { recording in
+                meetBridge.setRecording(recording)
+                callReader.setRecording(recording)
+            }
             .store(in: &cancellables)
         let calendar = CalendarService(appState: state)
         // Optional phone sign-in (Subspace accounts, like JetMail). A blank Profile name is
@@ -99,8 +104,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Google Meet in the browser: offer notes when a call starts, and let the extension's
         // popup start or stop them.
-        meetBridge.onMeetingJoined = { [weak notifier] code, title in
-            notifier?.meetCallJoined(code: code, title: title)
+        meetBridge.onMeetingJoined = { [weak notifier] code, title, source in
+            notifier?.meetCallJoined(code: code, title: title, source: source)
         }
         meetBridge.onCommand = { [weak mainWindow, weak recorder, weak meetBridge] action in
             switch action {

@@ -249,7 +249,7 @@ private struct MeetExtensionRow: View {
     @ObservedObject var bridge: MeetExtensionBridge
 
     var body: some View {
-        SettingsRow(icon: "person.2.wave.2", title: "Google Meet speaker names", subtitle: subtitle) {
+        SettingsRow(icon: "person.2.wave.2", title: "Speaker names in Chrome calls", subtitle: subtitle) {
             if bridge.isConnected {
                 HStack(spacing: 6) {
                     Circle().fill(Color.vlSuccess).frame(width: 7, height: 7)
@@ -962,7 +962,7 @@ private struct PlanTable: View {
     private static let features: [(name: String, cells: [PlanCell])] = [
         ("Dictation in any app", [.yes, .yes, .yes]),
         ("Meeting notes", [.yes, .yes, .yes]),
-        ("Google Meet names", [.yes, .yes, .yes]),
+        ("Names in Meet, Zoom and Teams", [.yes, .yes, .yes]),
         ("Ask your notes", [.yes, .yes, .yes]),
         ("Transcription a day", [.text("12 hours"), .text("16 hours"), .text("No limit")]),
         ("AI requests a day", [.text("1,000"), .text("No limit"), .text("No limit")]),

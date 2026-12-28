@@ -162,7 +162,7 @@ final class MeetExtensionBridgeTests: XCTestCase {
     func testAMeetCallStartingIsAnnouncedOnce() {
         let bridge = MeetExtensionBridge(port: 0)
         var joins: [String?] = []
-        bridge.onMeetingJoined = { code, _ in joins.append(code) }
+        bridge.onMeetingJoined = { code, _, _ in joins.append(code) }
         bridge.handle(["type": "meeting", "state": "joined", "code": "abc-defg-hij", "title": "Weekly sync", "at": 1_000_000.0])
         bridge.handle(["type": "roster", "at": 1_000_500.0, "people": [["id": "p2", "name": "Riya"]]])
         bridge.handle(["type": "roster", "at": 1_002_500.0, "people": [["id": "p2", "name": "Riya"]]])
