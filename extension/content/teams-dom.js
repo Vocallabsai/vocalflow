@@ -1,14 +1,19 @@
 'use strict';
 // AgentPanda's Chrome extension: everything that reads Teams' web page. Same shape as zoom-dom.js. It uses Teams'
-// own test ids and spoken labels, not its generated class names, and reads names and the speaking
-// outline only, never chat or captions. When Teams changes, this is the file to fix.
+// own test ids, then its spoken labels in any language (call-words.js), not its generated class names,
+// and reads names and the speaking outline only, never chat or captions. When Teams changes, this is
+// the file to fix.
 
 const PandaDom = (() => {
   // Drawn around each other person's tile; lit while their microphone carries sound.
   const OUTLINE = '[data-tid="voice-level-stream-outline"]';
   const LIT_CLASS = 'vdi-frame-occlusion';
   const NAME_TAG = '[data-tid="participant-info-nametag"]';
-  const OWN_TILE = '[aria-label^="Myself video, "]';
+  const OWN_TILE = '[data-tid="myself-video"], [data-tid="myself-persistent-avatar"], [aria-label^="Myself video, "]';
+  // The screen before joining shows the user's own video too.
+  const BEFORE_JOINING = '[data-tid^="prejoin-"], [data-tid="calling-prejoin-render-content-container"]';
+  // Whole audiences drawn as one picture carry these where a person's tile has their name.
+  const CROWDS = ['large-gallery', 'audience'];
 
   const idOf = (name) => `teams:${name.toLowerCase()}`;
 
@@ -16,7 +21,8 @@ const PandaDom = (() => {
     const tag = outline.parentElement?.querySelector(NAME_TAG) || outline.closest('[role="menuitem"]')?.querySelector(NAME_TAG);
     const label = outline.closest('[aria-label]')?.getAttribute('aria-label') || '';
     const wrapper = outline.closest('[data-stream-type][data-tid]')?.getAttribute('data-tid') || '';
-    return PandaCore.cleanName(tag?.textContent || '') || PandaCore.teamsName(label) || PandaCore.cleanName(wrapper);
+    return PandaCore.teamsPerson(tag?.textContent) || PandaCore.teamsName(label)
+      || (CROWDS.includes(wrapper) ? '' : PandaCore.teamsPerson(wrapper));
   }
 
   // Teams' newer tiles say it outright (seen in its code, 2026-12-28); older ones only draw it.
@@ -31,7 +37,12 @@ const PandaDom = (() => {
   }
 
   function selfName() {
-    return PandaCore.teamsOwnName(document.querySelector(OWN_TILE)?.getAttribute('aria-label') || '');
+    for (const tile of document.querySelectorAll(OWN_TILE)) {
+      const label = tile.getAttribute('aria-label') || tile.querySelector('[aria-label]')?.getAttribute('aria-label') || '';
+      const name = PandaCore.teamsOwnName(label) || PandaCore.teamsPerson(tile.querySelector(NAME_TAG)?.textContent);
+      if (name) return name;
+    }
+    return '';
   }
 
   function participants(me) {
@@ -58,7 +69,7 @@ const PandaDom = (() => {
   function code() { return null; }
 
   function inCall() {
-    return Boolean(document.querySelector(`${OUTLINE}, ${OWN_TILE}`));
+    return Boolean(document.querySelector(`${OUTLINE}, ${OWN_TILE}`)) && !document.querySelector(BEFORE_JOINING);
   }
 
   function meetingTitle() {

@@ -58,7 +58,7 @@ struct CallSnapshot: Equatable {
 /// Zoom's Mac app. Each video tile is an AXTabGroup described
 /// "Riya Sharma, Computer audio unmuted, Video on, active speaker"; an open participants list has
 /// "Sneha Mishra (Host, me)" rows, and the small sharing window says "Talking: Riya Sharma".
-/// The wording is Zoom's English one.
+/// Zoom words them in its own language (`CallWords`).
 enum ZoomCallParser {
     /// `marksSeen`: Zoom marked a speaker earlier in this call, so an unmarked window means silence.
     static func parse(_ windows: [CallNode], marksSeen: Bool = false) -> CallSnapshot? {
@@ -73,16 +73,17 @@ enum ZoomCallParser {
                 case "AXTabGroup":
                     if let tile = tile(node.label) { tiles.append(tile) }
                 case "AXOutline":
-                    guard node.label.caseInsensitiveCompare("Participants list") == .orderedSame else { return }
+                    guard CallWords.zoomList.contains(CallWords.normal(node.label)) else { return }
                     node.visit { if $0.role == "AXStaticText", let row = row($0.text) { rows.append(row) } }
                 case "AXStaticText":
-                    if let name = capture(#"^Talking: (.+)$"#, node.text) { talking = name }
+                    if let name = talker(node.text) { talking = name }
                     if let count = capture(#"^Participants \((\d+)\)$"#, node.text).flatMap({ Int($0) }) { counts.insert(count) }
                 case "AXButton":
-                    if let count = capture(#"^Open participants panel, closed, (\d+) participants?$"#, node.text).flatMap({ Int($0) }) {
+                    // English in every language, and it goes on when people wait to be let in.
+                    if let count = capture(#"^(?:Open|Close) participants panel, (?:closed|opened), (\d+) participants?(?:, .*)?$"#, node.text).flatMap({ Int($0) }) {
                         counts.insert(count)
                     }
-                    if let name = capture(#"^Zoom, (.+), In a Zoom Meeting(?:,|$)"#, node.text) { account = name }
+                    if let name = accountName(node.text) { account = name }
                 default: break
                 }
             }
@@ -115,21 +116,44 @@ enum ZoomCallParser {
         let isSpeaking: Bool
     }
 
-    /// The states come last, so a name with a comma in it stays whole.
+    /// The states come after the name, so a name with a comma in it stays whole.
     static func tile(_ label: String) -> Tile? {
-        let pattern = #"^(.+?), (?:(?:Computer|Phone) audio (unmuted|muted)|No audio connected)(?:, Video (?:on|off))?(, active speaker)?$"#
-        guard let groups = match(pattern, label), let name = groups[1] else { return nil }
-        return Tile(name: name, micOn: groups[2]?.lowercased() == "unmuted", isSpeaking: groups[3] != nil)
+        guard label.count <= 200 else { return nil }
+        let parts = CallWords.parts(label)
+        for (index, part) in parts.enumerated().dropFirst() {
+            let word = CallWords.normal(part)
+            let micOn = CallWords.zoomMicOn.contains(word)
+            guard micOn || CallWords.zoomMicOff.contains(word) else { continue }
+            let speaking = parts[(index + 1)...].contains { CallWords.zoomActive.contains(CallWords.normal($0)) }
+            let name = CallWords.head(label, before: part)
+            return name.isEmpty ? nil : Tile(name: name, micOn: micOn, isSpeaking: speaking)
+        }
+        return nil
     }
 
     /// "Sneha Mishra (Host, me)" → the name, and that it's the user. "Anna (EU)" is a name.
     static func row(_ text: String) -> (name: String, isMe: Bool)? {
         let text = text.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, text.count <= 120 else { return nil }
-        guard let groups = match(#"^(.+?) \(([^()]+)\)$"#, text), let name = groups[1], let inside = groups[2] else { return (text, false) }
-        let tags = inside.components(separatedBy: ", ").map { $0.lowercased() }
-        guard tags.allSatisfy({ ["host", "co-host", "guest", "me"].contains($0) }) else { return (text, false) }
-        return (name, tags.contains("me"))
+        guard let (name, tags) = CallWords.bracketed(text),
+              tags.allSatisfy({ CallWords.zoomMe.contains($0) || CallWords.zoomRoles.contains($0) }) else { return (text, false) }
+        return (name, tags.contains(where: CallWords.zoomMe.contains))
+    }
+
+    /// "Talking: Riya Sharma" → "Riya Sharma".
+    static func talker(_ text: String) -> String? {
+        guard text.count <= 200, let colon = text.firstIndex(where: { ":：".contains($0) }),
+              CallWords.zoomTalking.contains(CallWords.normal(text[...colon])) else { return nil }
+        let name = CallWords.clean(String(text[text.index(after: colon)...]))
+        return name.isEmpty ? nil : name
+    }
+
+    /// "Zoom, Sneha Mishra, In a Zoom Meeting, Pro account" → "Sneha Mishra".
+    static func accountName(_ text: String) -> String? {
+        guard text.hasPrefix("Zoom, "), text.count <= 200 else { return nil }
+        let rest = String(text.dropFirst("Zoom, ".count))
+        guard let part = CallWords.parts(rest).dropFirst().first(where: { CallWords.zoomInMeeting.contains(CallWords.normal($0)) }) else { return nil }
+        return CallWords.head(rest, before: part)
     }
 
     private static func capture(_ pattern: String, _ text: String) -> String? { match(pattern, text)?[1] }
@@ -152,8 +176,6 @@ enum ZoomCallParser {
 /// `vdi-frame-occlusion` (the coloured outline). The wording is Teams' English one.
 enum TeamsCallParser {
     static let speakingClass = "vdi-frame-occlusion"
-    private static let mine = "Myself video, "
-    private static let remoteEnd = ", Context menu is available"
 
     static func parse(_ windows: [CallNode]) -> CallSnapshot? {
         var snapshot = CallSnapshot()
@@ -176,20 +198,24 @@ enum TeamsCallParser {
         return snapshot
     }
 
+    /// "Sharma, Riya, muted, video is on, has context menu" → "Sharma, Riya", in any of Teams' languages.
     static func remoteName(_ title: String) -> String? {
-        guard title.hasSuffix(remoteEnd) else { return nil }
-        return clean(String(title.dropLast(remoteEnd.count)), states: [", video is on", ", muted"])
+        CallWords.cut(title, CallWords.teamsMenu).flatMap(clean)
     }
 
+    /// "Myself video, Sneha Mishra, Unmuted, Has context menu" → "Sneha Mishra".
     static func ownName(_ title: String) -> String? {
-        guard title.hasPrefix(mine) else { return nil }
-        return clean(String(title.dropFirst(mine.count)), states: [", Has context menu", ", Unmuted", ", Muted"])
+        let parts = CallWords.parts(title)
+        guard parts.count > 1, CallWords.teamsMine.contains(CallWords.normal(parts[0])) else { return nil }
+        // "Bad network connection indicator" comes before the name.
+        guard let first = parts.dropFirst().first(where: { !CallWords.teamsStates.contains(CallWords.normal($0)) }) else { return nil }
+        return clean(CallWords.clean(String(title[first.startIndex...])))
     }
 
-    private static func clean(_ text: String, states: [String]) -> String? {
+    private static func clean(_ text: String) -> String? {
         var name = text
-        while let state = states.first(where: { name.hasSuffix($0) }) { name = String(name.dropLast(state.count)) }
-        if name.hasSuffix(" (Guest)") { name = String(name.dropLast(" (Guest)".count)) }
+        while let shorter = CallWords.cut(name, CallWords.teamsStates) ?? CallWords.cut(name, CallWords.teamsMenu) { name = shorter }
+        while let (bare, tags) = CallWords.bracketed(name), CallWords.teamsTags.contains(tags.joined(separator: ", ")) { name = bare }
         return name.isEmpty || name.count > 80 ? nil : name
     }
 }
