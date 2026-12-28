@@ -6,8 +6,11 @@
 // and only the one with the tiles is in the call. When Zoom changes, this is the file to fix.
 
 const PandaDom = (() => {
-  const ROW = '#participants-ul [role="listitem"], .participants-li';
+  // The same list holds the waiting room and people invited who never came; they aren't in the call.
+  const ROW = ['#participants-ul [role="listitem"]', '.participants-li']
+    .map((row) => `${row}:not([id^="waitingRoom-li"]):not(.not-joined-item)`).join(', ');
   const ROW_NAME = '.participants-item__display-name';
+  const ROW_TAGS = '.participants-item__name-label';
   // Zoom swaps a row's microphone icon for this while that person talks (participants list open).
   const ROW_SPEAKING = '.participants-icon__voip-speaking-icon, .participants-icon__phone-speaking-icon';
   const TILE_NAME = '.video-avatar__avatar-footer';
@@ -37,7 +40,8 @@ const PandaDom = (() => {
   function rows() {
     return [...document.querySelectorAll(ROW)].map((el) => {
       const shown = el.querySelector(ROW_NAME)?.textContent || '';
-      const row = PandaCore.zoomRow(el.getAttribute('aria-label') || shown);
+      const tags = el.querySelector(ROW_TAGS)?.textContent || ''; // "(Host, me)"
+      const row = PandaCore.zoomRow(el.getAttribute('aria-label') || `${shown} ${tags}`);
       return { name: PandaCore.zoomRow(shown).name || row.name, self: row.self, speaking: Boolean(el.querySelector(ROW_SPEAKING)) };
     }).filter((row) => row.name);
   }
@@ -53,10 +57,11 @@ const PandaDom = (() => {
 
   function participants(me) {
     const people = new Map();
-    const names = [...rows().map((row) => row.name),
+    // Only the list tells two people of one name apart: a person can have more than one tile.
+    const names = [...PandaCore.numbered(rows().map((row) => row.name)),
       ...[...document.querySelectorAll(TILE_NAME)].map((el) => tileName(el.parentElement))];
     for (const name of names) {
-      if (name) people.set(idOf(name), { name, self: Boolean(me) && name.toLowerCase() === me.toLowerCase(), elements: [] });
+      if (name && !people.has(idOf(name))) people.set(idOf(name), { name, self: Boolean(me) && name.toLowerCase() === me.toLowerCase(), elements: [] });
     }
     return people;
   }

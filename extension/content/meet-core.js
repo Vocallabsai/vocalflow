@@ -74,6 +74,19 @@ const PandaCore = (() => {
     return match ? Number(match[1] || match[2]) : null;
   }
 
+  /**
+   * The list's names with people of the same name told apart: "riya", "Riya" → "Riya", "riya (2)".
+   * Sorted within a name, so Zoom moving its rows around doesn't swap them.
+   */
+  function numbered(names) {
+    const groups = new Map();
+    for (const name of names) {
+      const key = name.toLowerCase();
+      groups.set(key, [...(groups.get(key) || []), name]);
+    }
+    return [...groups.values()].flatMap((same) => same.sort().map((name, i) => (i ? `${name} (${i + 1})` : name)));
+  }
+
   /** Meet's People button, "People - 3 joined" → 3, or null. */
   function meetCount(label) {
     const match = /^people\b.*?(\d+)\s+joined/i.exec(String(label || ''));
@@ -220,7 +233,7 @@ const PandaCore = (() => {
     }
   }
 
-  return { cleanName, isSelfLabel, meetingCode, meetingTitle, zoomCode, zoomRow, zoomCount, meetCount,
+  return { cleanName, isSelfLabel, meetingCode, meetingTitle, zoomCode, zoomRow, zoomCount, numbered, meetCount,
     teamsName, teamsOwnName, teamsTitle, SpeakingTracker, CallPresence };
 })();
 
