@@ -32,6 +32,10 @@ test('Teams: names from tile labels', () => {
   assert.equal(core.teamsOwnName('Myself video, Sneha Mishra, Unmuted, Has context menu'), 'Sneha Mishra');
   assert.equal(core.teamsTitle('(2) Weekly sync | Microsoft Teams'), 'Weekly sync');
   assert.equal(core.teamsTitle('Calendar | Microsoft Teams'), null);
+  assert.equal(core.teamsTitle('Community | Meeting with Sneha Mishra | Microsoft Teams', true), 'Meeting with Sneha Mishra');
+  assert.equal(core.teamsTitle('Chat | Weekly sync | Contoso | sneha@contoso.com | Microsoft Teams', true), 'Weekly sync');
+  assert.equal(core.teamsTitle('Community | Microsoft Teams', true), null);
+  assert.equal(core.teamsTitle('Microsoft Teams meeting | Microsoft Teams'), null);
 });
 
 test('asked once a second in a hidden tab, talking is one stretch', () => {

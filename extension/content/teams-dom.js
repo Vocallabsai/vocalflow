@@ -73,7 +73,7 @@ const PandaDom = (() => {
   }
 
   function meetingTitle() {
-    return PandaCore.teamsTitle(document.title);
+    return PandaCore.teamsTitle(document.title, location.pathname.startsWith('/v2'));
   }
 
   /** What the page offers, for the popup's "Copy report" (names and counts). */

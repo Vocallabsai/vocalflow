@@ -44,4 +44,23 @@ test('a call whose tab was closed is reported as left; a reloaded one goes on', 
   third.close();
   t.mock.timers.tick(10_000);
   assert.deepEqual(states().slice(3), ['joined', 'left'], 'said once');
+
+  // Two tabs in calls: the first is reported, then the other.
+  sent.length = 0;
+  const mine = page();
+  const guest = page();
+  const roster = (name) => ({ type: 'roster', app: 'teams', self: { id: '', name }, people: [], at: 1 });
+  mine.say({ ...joined, code: 'mine' });
+  guest.say({ ...joined, code: 'guest' });
+  mine.say(roster('Sneha'));
+  guest.say(roster('riya'));
+  guest.say({ type: 'speaking', id: 'x', name: 'Sneha', on: true, at: 2 });
+  assert.deepEqual(sent.map((m) => m.code || m.self?.name), ['mine', 'Sneha']);
+  mine.close();
+  guest.say(roster('riya'));
+  assert.equal(sent.length, 2, 'not before the first call is over');
+  t.mock.timers.tick(5000);
+  assert.deepEqual(sent.slice(2).map((m) => m.state === 'left' ? 'left' : m.code || m.self?.name), ['left', 'guest', 'riya']);
+  guest.say({ ...joined, state: 'left' });
+  assert.equal(sent.at(-1).state, 'left');
 });
