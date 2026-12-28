@@ -81,7 +81,7 @@ struct Note: Identifiable, Codable, Equatable {
     var selfName: String? = nil
     /// Google Meet calls only: everyone else Meet listed while this note was recording.
     var participants: [String]? = nil
-    /// Who came to the call and when, worked out on this Mac from what the call showed. Never uploaded.
+    /// Who came to the call and when, worked out on this Mac from what the call showed.
     var attendance: [Attendee]? = nil
     /// The workspace the note was made in (Mac: Workspaces.swift). nil for notes from before
     /// workspaces, which belong to the first personal workspace.

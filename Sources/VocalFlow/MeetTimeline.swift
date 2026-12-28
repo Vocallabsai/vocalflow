@@ -70,7 +70,9 @@ struct MeetTimeline {
                 arrive(from: message)
                 let code = (message["code"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 // Back in the same call soon after (a reload, a dropped connection) goes on.
-                let same = before == (source, code) && (callEndedAt.map { at - $0 < 600 } ?? true)
+                // Teams and the Mac apps give no meeting code, so there only a brief gap counts.
+                let gap = code == nil ? Self.briefly : 600
+                let same = before == (source, code) && (callEndedAt.map { at - $0 < gap } ?? true)
                 if !same { endVisits(at: at); call += 1 }
                 callEndedAt = nil
                 incompleteSince = nil
