@@ -21,6 +21,9 @@ let retryTimer = null;
 let pingTimer = null;
 let queue = [];
 const meetPorts = new Set();
+// The page the current call is in. A closed tab may have no time to say "left".
+let callPort = null;
+const GONE_MS = 5000;
 // The latest meeting and roster, re-sent whenever the socket (re)opens.
 let meeting = null;
 let roster = null;
@@ -91,11 +94,12 @@ function forward(message) {
   connect();
 }
 
-function fromMeet(message) {
+function fromMeet(message, port) {
   if (!message || typeof message.type !== 'string') return;
   switch (message.type) {
     case 'meeting':
       meeting = message;
+      callPort = message.state === 'joined' ? port : null;
       if (message.state === 'left') roster = null;
       break;
     case 'roster':
@@ -118,8 +122,17 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'meet') return;
   meetPorts.add(port);
   connect();
-  port.onMessage.addListener(fromMeet);
-  port.onDisconnect.addListener(() => meetPorts.delete(port));
+  port.onMessage.addListener((message) => fromMeet(message, port));
+  port.onDisconnect.addListener(() => {
+    meetPorts.delete(port);
+    if (port !== callPort) return;
+    callPort = null;
+    const at = Date.now();
+    // A reloaded page is back in the call within seconds and says so again.
+    setTimeout(() => {
+      if (!callPort && meeting?.state === 'joined') fromMeet({ type: 'meeting', state: 'left', at }, null);
+    }, GONE_MS);
+  });
 });
 
 // The popup's questions, and its Start / Stop notes button.

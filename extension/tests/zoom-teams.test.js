@@ -50,3 +50,9 @@ test('Meet: how many joined, from the People button', () => {
   assert.equal(core.meetCount('People'), null);
   assert.equal(core.meetCount('3 joined'), null);
 });
+
+test('Zoom: two people of one name are two people', () => {
+  assert.deepEqual(core.numbered(['Sneha', 'riya', 'Riya', 'Aman']), ['Sneha', 'Riya', 'riya (2)', 'Aman']);
+  assert.deepEqual(core.numbered(['Riya', 'riya']), core.numbered(['riya', 'Riya']));
+  assert.deepEqual(core.numbered([]), []);
+});
