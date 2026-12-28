@@ -56,3 +56,24 @@ test('Zoom: two people of one name are two people', () => {
   assert.deepEqual(core.numbered(['Riya', 'riya']), core.numbered(['riya', 'Riya']));
   assert.deepEqual(core.numbered([]), []);
 });
+
+test('Zoom in other languages: the user\'s own row, host and guests', () => {
+  for (const tag of ['(Mich)', '(Moderator, Ich)', '(Anfitrión, yo)', '(ホスト、自分)', '（主持人，我）', '(организатор, я)', '(나)']) {
+    assert.deepEqual(core.zoomRow(`Riya Sharma ${tag}`), { name: 'Riya Sharma', self: true }, tag);
+  }
+  assert.deepEqual(core.zoomRow('Riya Sharma (Mich),computer audio unmuted,video on'), { name: 'Riya Sharma', self: true });
+  assert.deepEqual(core.zoomRow('Jan (Gast)'), { name: 'Jan', self: false });
+  assert.deepEqual(core.zoomRow('Riya (she/her)'), { name: 'Riya (she/her)', self: false });
+  assert.equal(core.zoomCount('12'), 12);
+});
+
+test('Teams in other languages: names without what follows them', () => {
+  assert.equal(core.teamsName('Sharma, Riya, stummgeschaltet, Video ist ein, weist Kontextmenü auf'), 'Sharma, Riya');
+  assert.equal(core.teamsName('रिया, म्यूट किया गया, वीडियो जारी है, इसमें प्रसंग मेनू है'), 'रिया');
+  assert.equal(core.teamsName('ريا، تم كتم صوته، الفيديو قيد التشغيل, لها قائمة سياق'), 'ريا');
+  assert.equal(core.teamsOwnName('自分のビデオ, Sneha Mishra, コンテキスト メニューあり'), 'Sneha Mishra');
+  assert.equal(core.teamsOwnName('Vidéo de moi-même, Mishra, Sneha, Dispose d’un menu contextuel'), 'Mishra, Sneha');
+  assert.equal(core.teamsPerson('Riya (Gast)'), 'Riya');
+  assert.equal(core.teamsPerson('Anna (EU)'), 'Anna (EU)');
+  assert.equal(core.teamsTitle('Kalender | Microsoft Teams'), null);
+});

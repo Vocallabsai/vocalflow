@@ -20,9 +20,10 @@ const PandaDom = (() => {
   const LIT_FRAME = '[class*="__video-frame--active"], [class*="__video-frame--zoomkit-active"]';
   // Speaker view's one big tile, which follows whoever talks (and stays on them in silence).
   const MAIN_FRAME = '.speaker-active-container__video-frame, [class*="single-"][class*="-container__video-frame"]';
-  // How many are in the call: the Participants button says it while the list is closed ("open the
-  // participants list pane, 3 participants"), the list's own heading once it's open.
-  const COUNT = 'button[aria-label*="participants list pane" i], [aria-label^="Participants ("]';
+  // How many are in the call: the number on the Participants button, in every language; else the
+  // button's label ("open the participants list pane, 3 participants") or the open list's heading.
+  const COUNT = '.footer-participants-button .footer-button__number-counter';
+  const COUNT_LABEL = 'button[aria-label*="participants list pane" i], [aria-label^="Participants ("]';
   // Alone for this long, the one name on screen is the user's (the number can lag on joining).
   const ALONE_FOR = 5000;
   // A big tile that hasn't changed for this long may be pinned, so it stops counting.
@@ -40,9 +41,9 @@ const PandaDom = (() => {
   function rows() {
     return [...document.querySelectorAll(ROW)].map((el) => {
       const shown = el.querySelector(ROW_NAME)?.textContent || '';
-      const tags = el.querySelector(ROW_TAGS)?.textContent || ''; // "(Host, me)"
-      const row = PandaCore.zoomRow(el.getAttribute('aria-label') || `${shown} ${tags}`);
-      return { name: PandaCore.zoomRow(shown).name || row.name, self: row.self, speaking: Boolean(el.querySelector(ROW_SPEAKING)) };
+      const tags = el.querySelector(ROW_TAGS)?.textContent.trim(); // "(Host, me)", apart from the name
+      const row = PandaCore.zoomRow(shown && tags ? `${shown} ${tags}` : el.getAttribute('aria-label') || shown);
+      return { name: row.name, self: row.self, speaking: Boolean(el.querySelector(ROW_SPEAKING)) };
     }).filter((row) => row.name);
   }
 
@@ -60,19 +61,19 @@ const PandaDom = (() => {
     // Only the list tells two people of one name apart: a person can have more than one tile.
     const names = [...PandaCore.numbered(rows().map((row) => row.name)),
       ...[...document.querySelectorAll(TILE_NAME)].map((el) => tileName(el.parentElement))];
+    // The list adds pronouns to a name, "Riya (she/her)"; her tile may not.
+    const known = (name) => [...people.keys()].some((id) => id === idOf(name) || id.startsWith(`${idOf(name)} (`));
     for (const name of names) {
-      if (name && !people.has(idOf(name))) people.set(idOf(name), { name, self: Boolean(me) && name.toLowerCase() === me.toLowerCase(), elements: [] });
+      if (name && !known(name)) people.set(idOf(name), { name, self: Boolean(me) && name.toLowerCase() === me.toLowerCase(), elements: [] });
     }
     return people;
   }
 
   /** How many Zoom says are in the call, or null. */
   function count() {
-    for (const el of document.querySelectorAll(COUNT)) {
-      const number = PandaCore.zoomCount(el.getAttribute('aria-label'));
-      if (number !== null) return number;
-    }
-    return null;
+    const shown = [...document.querySelectorAll(COUNT)].map((el) => el.textContent);
+    const said = [...document.querySelectorAll(COUNT_LABEL)].map((el) => el.getAttribute('aria-label'));
+    return [...shown, ...said].map(PandaCore.zoomCount).find((number) => number !== null) ?? null;
   }
 
   /** Whether everyone in the call is on the list: Zoom draws only the tiles and rows that fit. */

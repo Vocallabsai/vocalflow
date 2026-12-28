@@ -33,6 +33,7 @@
         "https://*.zoom.us/wc/*"
       ],
       "js": [
+        "content/call-words.js",
         "content/meet-core.js",
         "content/zoom-dom.js",
         "content/meet.js"
@@ -47,6 +48,7 @@
         "https://teams.cloud.microsoft/*"
       ],
       "js": [
+        "content/call-words.js",
         "content/meet-core.js",
         "content/teams-dom.js",
         "content/meet.js"

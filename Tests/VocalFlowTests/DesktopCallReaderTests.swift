@@ -30,6 +30,41 @@ final class DesktopCallReaderTests: XCTestCase {
         XCTAssertEqual(ZoomCallParser.row("Aman (Co-host)")?.isMe, false)
     }
 
+    /// Labels as Zoom for Mac 7.3.0's own translations write them.
+    func testZoomInOtherLanguages() throws {
+        XCTAssertEqual(ZoomCallParser.tile("Sharma, Riya, Bei Computeraudio Stummschaltung deaktiviert, Video an, active speaker"),
+                       .init(name: "Sharma, Riya", micOn: true, isSpeaking: true))
+        XCTAssertEqual(ZoomCallParser.tile("Riya, ミュートされたコンピュータ オーディオ, ビデオをオンにする"), .init(name: "Riya", micOn: false, isSpeaking: false))
+        XCTAssertEqual(ZoomCallParser.tile("Aman, Telephone unmuted"), .init(name: "Aman", micOn: true, isSpeaking: false), "how it words a phone")
+        for tag in ["(Ich)", "(Host, Ich)", "(anfitrión, yo)", "(ホスト, 自分)", "（主持人，我）"] {
+            let row = ZoomCallParser.row("Sneha Mishra \(tag)")
+            XCTAssertEqual(row?.name, "Sneha Mishra", tag)
+            XCTAssertEqual(row?.isMe, true, tag)
+        }
+        XCTAssertEqual(ZoomCallParser.talker("正在发言：Riya Sharma"), "Riya Sharma")
+        XCTAssertEqual(ZoomCallParser.talker("la parole est à\u{a0}: Riya"), "Riya")
+        XCTAssertNil(ZoomCallParser.talker("Note: Riya"))
+        XCTAssertEqual(ZoomCallParser.accountName("Zoom, Mishra, Sneha, In einem Zoom Meeting, Pro"), "Mishra, Sneha")
+
+        let call = window([
+            tile("Riya, Audio de la computadora no silenciado, Vídeo activado"), tile("Sneha, Audio de la computadora silenciado, Vídeo desactivado"),
+            CallNode(role: "AXOutline", label: "Lista de participantes", children: [text("Sneha (anfitrión, yo)"), text("Riya")]),
+            button("Close participants panel, opened, 2 participants, 1 person is waiting"),
+        ])
+        let seen = try XCTUnwrap(ZoomCallParser.parse([call]))
+        XCTAssertEqual(seen.me, "Sneha")
+        XCTAssertEqual(seen.people, ["Sneha", "Riya"])
+        XCTAssertTrue(seen.complete)
+    }
+
+    func testTeamsInOtherLanguages() {
+        XCTAssertEqual(TeamsCallParser.remoteName("Sharma, Riya (Gast), stummgeschaltet, Video ist ein, weist Kontextmenü auf"), "Sharma, Riya")
+        XCTAssertEqual(TeamsCallParser.remoteName("रिया, म्यूट किया गया, वीडियो जारी है, इसमें प्रसंग मेनू है"), "रिया")
+        XCTAssertEqual(TeamsCallParser.ownName("Video von mir selbst, Sneha Mishra, weist Kontextmenü auf"), "Sneha Mishra")
+        XCTAssertNil(TeamsCallParser.remoteName("Weitere Optionen"))
+        XCTAssertNil(TeamsCallParser.ownName("Sneha, Riya"))
+    }
+
     func testZoomCall() throws {
         let call = window([
             tile("Riya Sharma, Computer audio unmuted, active speaker"),
