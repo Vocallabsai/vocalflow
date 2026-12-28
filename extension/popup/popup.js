@@ -1,7 +1,9 @@
 'use strict';
-// AgentPanda (the Chrome extension for Google Meet): the toolbar popup. Shows whether the AgentPanda app and the Meet tab are talking, and
-// "Copy report" copies what the extension can see on the Meet page (names and counts), for
-// fixing it when Meet changes.
+// AgentPanda's Chrome extension: the toolbar popup. Shows whether the AgentPanda app and the call's tab are talking, and
+// "Copy report" copies what the extension can see on the call's page (names and counts), for
+// fixing it when Meet, Zoom or Teams changes.
+
+const APPS = { meet: 'Google Meet', zoom: 'Zoom', teams: 'Microsoft Teams' };
 
 function row(id, state, detail) {
   const el = document.getElementById(id);
@@ -43,8 +45,9 @@ async function refresh() {
   const meeting = status?.meeting;
   const inCall = Boolean(page?.joined || meeting);
   row('meet', inCall ? 'ok' : '', inCall
-    ? `In ${meeting?.title || meeting?.code || 'a call'}`
-    : page ? 'Not in a call yet' : 'Open this popup on a Google Meet tab');
+    ? `In ${meeting?.title || (meeting?.app !== 'zoom' && meeting?.code) || 'a call'}`
+    : page ? 'Not in a call yet' : 'Open a Meet, Zoom or Teams call in Chrome');
+  document.querySelector('#meet strong').textContent = APPS[page?.app || meeting?.app] || 'Call';
 
   const names = (page?.participants || []).filter((p) => p.name && !p.self).map((p) => p.name);
   row('names', names.length ? 'ok' : inCall ? 'warn' : '', names.length

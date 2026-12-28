@@ -186,6 +186,7 @@ struct NoteDetailView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("Add to folder")
+                AttendanceButton(note: note, recorder: recorder, isRecording: isRecordingThis)
             }
             Spacer(minLength: 8)
             sessionControls
@@ -625,21 +626,21 @@ struct TranscriptView: View {
         return date.clockTime
     }
 
-    /// While recording: whether Google Meet is giving names, so a call without them is noticed.
+    /// While recording: whether the call is giving names, so a call without them is noticed.
     @ViewBuilder
     private var meetStatus: some View {
         let (dot, text): (Color, String) = {
-            if meet.isConnected && meet.inMeeting {
+            if meet.hasCall {
                 let people = meet.participantCount == 1 ? "1 person" : "\(meet.participantCount) people"
-                return (.vlSuccess, "Names from Google Meet · \(people)")
+                return (.vlSuccess, "Names from \(meet.source.name) · \(people)")
             }
             if meet.isConnected { return (.vlTextSecondary, "Extension on. Join the call in Chrome.") }
-            return (.vlTextSecondary, "No names from Google Meet.")
+            return (.vlTextSecondary, "No names from a call yet.")
         }()
         HStack(spacing: 7) {
             Circle().fill(dot).frame(width: 7, height: 7)
             Text(text).font(.vl(12)).foregroundStyle(Color.vlTextSecondary).lineLimit(1)
-            if !meet.isConnected {
+            if !meet.isConnected && !meet.hasCall {
                 Button("Add to Chrome") { MeetExtensionBridge.openWebStore() }
                     .buttonStyle(.plain)
                     .font(.vl(12, .bold))

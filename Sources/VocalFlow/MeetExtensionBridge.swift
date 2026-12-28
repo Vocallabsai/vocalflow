@@ -64,12 +64,18 @@ final class MeetExtensionBridge: ObservableObject {
     @Published private(set) var extensionVersion: String?
     /// The port it actually listens on (the default unless a test asked for any free port).
     @Published private(set) var port: UInt16?
-    /// A Google Meet call has started in the browser (its code and title, when Meet shows them).
-    var onMeetingJoined: ((_ code: String?, _ title: String?) -> Void)?
+    /// A call has started in the browser (its code and title, when Meet shows them).
+    var onMeetingJoined: ((_ code: String?, _ title: String?, _ source: CallSource) -> Void)?
     /// The extension's popup asked to start or stop taking notes ("start" / "stop"). Only these two
     /// commands exist, they come only from the greeted extension, and only on the user's click.
     var onCommand: ((_ action: String) -> Void)?
     var isConnected: Bool { connectionCount > 0 }
+    /// Which app the call is in.
+    @Published private(set) var source: CallSource = .meet
+    /// The call comes from the Zoom or Teams app (`DesktopCallReader`), not the extension.
+    @Published private(set) var isDesktopCall = false
+    /// Names are coming in for a call right now.
+    var hasCall: Bool { inMeeting && (isConnected || isDesktopCall) }
 
     private(set) var timeline = MeetTimeline()
 
@@ -238,6 +244,16 @@ final class MeetExtensionBridge: ObservableObject {
         handle(message, from: connection)
     }
 
+    /// Applies one message from `DesktopCallReader`. A call the extension is already reporting wins.
+    func handleDesktop(_ message: [String: Any]) {
+        if !isDesktopCall {
+            guard !(inMeeting && isConnected), message["state"] as? String == "joined" else { return }
+            isDesktopCall = true
+        }
+        if timeline.apply(message) { publish(fromDesktop: true) }
+        if message["state"] as? String == "left" { isDesktopCall = false }
+    }
+
     /// Applies one message from the extension.
     func handle(_ message: [String: Any], from connection: NWConnection? = nil) {
         let type = message["type"] as? String
@@ -251,6 +267,8 @@ final class MeetExtensionBridge: ObservableObject {
             onCommand?(action)
             return
         }
+        // While the Zoom or Teams app's call is being read, another call in the browser waits.
+        if isDesktopCall, type != "hello", type != "ping" { return }
         guard timeline.apply(message) else {
             bridgeLogger.debug("Ignored an extension message of type \(type ?? "?", privacy: .public)")
             return
@@ -264,11 +282,16 @@ final class MeetExtensionBridge: ObservableObject {
         default:
             break
         }
+        publish(fromDesktop: false)
+    }
+
+    private func publish(fromDesktop: Bool) {
+        if source != timeline.source { source = timeline.source }
         if inMeeting != timeline.inMeeting {
             inMeeting = timeline.inMeeting
             // Kept on disk (notice), so a meeting whose names didn't come can be looked into later.
-            bridgeLogger.notice("Google Meet call \(self.inMeeting ? "joined" : "left", privacy: .public) (\(self.timeline.people.count) others listed)")
-            if inMeeting { onMeetingJoined?(timeline.meetingCode, timeline.meetingTitle) }
+            bridgeLogger.notice("\(self.source.name, privacy: .public) call \(self.inMeeting ? "joined" : "left", privacy: .public) (\(self.timeline.people.count) others listed)")
+            if inMeeting, !fromDesktop { onMeetingJoined?(timeline.meetingCode, timeline.meetingTitle, timeline.source) }
         }
         if meetingTitle != timeline.meetingTitle { meetingTitle = timeline.meetingTitle }
         if participantCount != timeline.people.count { participantCount = timeline.people.count }
