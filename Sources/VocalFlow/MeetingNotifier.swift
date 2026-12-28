@@ -271,10 +271,10 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
         notifyLogger.info("Call detected (\(app?.bundleID ?? "unknown app", privacy: .public))")
     }
 
-    /// The browser extension says a Google Meet call started: offer notes for it, named after the
+    /// The browser extension says a call started: offer notes for it, named after the
     /// meeting. It takes the place of the vaguer "Google Chrome is using your microphone" notice
     /// (same identifier), and comes once per meeting (`MeetJoinNotices`).
-    func meetCallJoined(code: String?, title: String?) {
+    func meetCallJoined(code: String?, title: String?, source: CallSource = .meet) {
         guard appState.notifyDetectedMeetings, recorder.state == .idle else { return }
         if appState.detectionMutedApps.contains("com.google.Chrome") { return }
         let now = Date()
@@ -282,8 +282,8 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
         let current = calendar.upcoming.first { $0.start.addingTimeInterval(-5 * 60) <= now && $0.end > now }
 
         let content = UNMutableNotificationContent()
-        content.title = current?.title ?? title ?? "Google Meet call"
-        content.body = "Take notes with AgentPanda? Names come from Google Meet."
+        content.title = current?.title ?? title ?? "\(source.name) call"
+        content.body = "Take notes with AgentPanda? Names come from \(source.name)."
         // Quiet when it only updates the microphone notice of a moment ago.
         content.sound = meetNotices.micNoticeRecently(at: now) ? nil : .default
         content.categoryIdentifier = NotificationID.category
@@ -292,7 +292,7 @@ final class MeetingNotifier: NSObject, UNUserNotificationCenterDelegate {
         if let name = current?.title ?? title { info["title"] = name }
         content.userInfo = info
         center.add(UNNotificationRequest(identifier: NotificationID.detectedCall, content: content, trigger: nil))
-        notifyLogger.notice("Google Meet call offered for notes")
+        notifyLogger.notice("\(source.name, privacy: .public) call offered for notes")
     }
 
     // MARK: - UNUserNotificationCenterDelegate

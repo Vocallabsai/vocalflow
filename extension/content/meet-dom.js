@@ -133,11 +133,25 @@ const PandaDom = (() => {
     return PandaCore.meetingTitle(tagged ? `Meet - ${tagged}` : document.title, code);
   }
 
+  function count() {
+    for (const el of document.querySelectorAll('[aria-label^="People" i]')) {
+      const number = PandaCore.meetCount(el.getAttribute('aria-label'));
+      if (number !== null) return number;
+    }
+    return null;
+  }
+
+  /** Whether Meet's own count says these are all the people. False when it shows no count. */
+  function counted(people) {
+    return count() === people.size;
+  }
+
   /** What the page offers, for the popup's "Copy report" (names and counts). */
   function report(me, people) {
     return {
       url: location.pathname,
       inCall: inCall(),
+      count: count(),
       selfName: me || null,
       participantElements: document.querySelectorAll(PARTICIPANT).length,
       participants: [...people.entries()].map(([id, p]) => ({
@@ -150,5 +164,9 @@ const PandaDom = (() => {
     };
   }
 
-  return { selfName, participants, SpeakingWatcher, inCall, meetingTitle, report };
+  function code() {
+    return PandaCore.meetingCode(location.pathname);
+  }
+
+  return { app: 'meet', code, selfName, participants, counted, SpeakingWatcher, inCall, meetingTitle, report };
 })();

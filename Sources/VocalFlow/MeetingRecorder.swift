@@ -390,7 +390,8 @@ final class MeetingRecorder: ObservableObject {
         }
         let names = SpeakerNamer.names(for: lines,
                                        spans: meet.timeline.speakingSpans(from: from, to: now, now: now).filter { notUser($0.name) },
-                                       remoteNames: meet.timeline.remoteNames(from: from, to: now).filter(notUser))
+                                       remoteNames: meet.timeline.remoteNames(from: from, to: now).filter(notUser),
+                                       listsEveryone: meet.timeline.listsEveryone)
         namedLines = names.count
         let unsaved = Set(unsavedSegments.map(\.id))
         for index in segments.indices {

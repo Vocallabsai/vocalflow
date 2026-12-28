@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// The note toolbar's people button: how many came to the call, and on a click who and when.
-/// Hidden when the call gave no names (no extension, or not a Meet call).
+/// Hidden when the call gave no names (no extension, or not a Meet, Zoom or Teams call).
 struct AttendanceButton: View {
     let note: Note
     let recorder: MeetingRecorder

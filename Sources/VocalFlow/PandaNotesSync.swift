@@ -9,7 +9,7 @@ import Foundation
 ///
 /// - The title, meeting time, AI notes (Markdown) and the transcript (JSON of who said what and
 ///   when, `transcript` jsonb column; see `transcriptJSON`; the user asked for it on 2026-12-16),
-///   plus who came to a Google Meet call and when (`attendanceJSON`, 2026-12-28), leave the Mac — never the user's own typed notes or audio.
+///   plus who came to a call and when (`attendanceJSON`, 2026-12-28), leave the Mac — never the user's own typed notes or audio.
 /// - Writes only to `karlo_panda_notes`, only with the user's own login token (Hasura sets
 ///   `user_id` from it). No admin secret, no other Oplo table.
 /// - One row per AgentPanda note (`id` = the note's id): (re)generating or editing the AI notes

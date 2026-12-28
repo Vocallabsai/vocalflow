@@ -64,12 +64,18 @@ final class MeetExtensionBridge: ObservableObject {
     @Published private(set) var extensionVersion: String?
     /// The port it actually listens on (the default unless a test asked for any free port).
     @Published private(set) var port: UInt16?
-    /// A Google Meet call has started in the browser (its code and title, when Meet shows them).
-    var onMeetingJoined: ((_ code: String?, _ title: String?) -> Void)?
+    /// A call has started in the browser (its code and title, when Meet shows them).
+    var onMeetingJoined: ((_ code: String?, _ title: String?, _ source: CallSource) -> Void)?
     /// The extension's popup asked to start or stop taking notes ("start" / "stop"). Only these two
     /// commands exist, they come only from the greeted extension, and only on the user's click.
     var onCommand: ((_ action: String) -> Void)?
     var isConnected: Bool { connectionCount > 0 }
+    /// Which app the call is in.
+    @Published private(set) var source: CallSource = .meet
+    /// The call comes from the Zoom or Teams app (`DesktopCallReader`), not the extension.
+    @Published private(set) var isDesktopCall = false
+    /// Names are coming in for a call right now.
+    var hasCall: Bool { inMeeting && (isConnected || isDesktopCall) }
 
     private(set) var timeline = MeetTimeline()
 
@@ -83,9 +89,15 @@ final class MeetExtensionBridge: ObservableObject {
     private static let helloSeconds: TimeInterval = 5
     private var recording = false
     private var pruneTimer: Timer?
+    /// When the extension last said something about a call.
+    private var lastCallMessageAt = Date.distantPast
+    /// How long a call may go unheard after the extension's connection drops (Chrome quit, the
+    /// extension reloaded) before it counts as over. A live page is back well within it.
+    private let callGoneSeconds: TimeInterval
 
     init(port: UInt16 = MeetExtensionBridge.defaultPort,
-         allowedOrigins: Set<String> = MeetExtensionBridge.extensionOrigins) {
+         allowedOrigins: Set<String> = MeetExtensionBridge.extensionOrigins, callGoneSeconds: TimeInterval = 45) {
+        self.callGoneSeconds = callGoneSeconds
         self.requestedPort = port
         self.allowedOrigins = allowedOrigins
     }
@@ -192,6 +204,7 @@ final class MeetExtensionBridge: ObservableObject {
                     if self.greeted.remove(id) != nil {
                         self.connectionCount = self.greeted.count
                         bridgeLogger.notice("Extension disconnected")
+                        if self.greeted.isEmpty { self.endCallUnlessHeard(since: Date()) }
                     }
                 default:
                     break
@@ -200,6 +213,18 @@ final class MeetExtensionBridge: ObservableObject {
         }
         connection.start(queue: .main)
         receive(on: connection)
+    }
+
+    /// Without this a call whose browser went away would go on for ever, its people in the next
+    /// recording's list.
+    private func endCallUnlessHeard(since gone: Date) {
+        guard inMeeting, !isDesktopCall else { return }
+        Task { @MainActor [weak self, callGoneSeconds] in
+            try? await Task.sleep(nanoseconds: UInt64(callGoneSeconds * 1_000_000_000))
+            guard let self, self.inMeeting, !self.isDesktopCall, self.lastCallMessageAt <= gone else { return }
+            self.timeline.apply(["type": "meeting", "state": "left", "at": gone.timeIntervalSince1970 * 1000])
+            self.publish(fromDesktop: false)
+        }
     }
 
     private func receive(on connection: NWConnection) {
@@ -238,6 +263,16 @@ final class MeetExtensionBridge: ObservableObject {
         handle(message, from: connection)
     }
 
+    /// Applies one message from `DesktopCallReader`. A call the extension is already reporting wins.
+    func handleDesktop(_ message: [String: Any]) {
+        if !isDesktopCall {
+            guard !(inMeeting && isConnected), message["state"] as? String == "joined" else { return }
+            isDesktopCall = true
+        }
+        if timeline.apply(message) { publish(fromDesktop: true) }
+        if message["state"] as? String == "left" { isDesktopCall = false }
+    }
+
     /// Applies one message from the extension.
     func handle(_ message: [String: Any], from connection: NWConnection? = nil) {
         let type = message["type"] as? String
@@ -251,11 +286,14 @@ final class MeetExtensionBridge: ObservableObject {
             onCommand?(action)
             return
         }
+        // While the Zoom or Teams app's call is being read, another call in the browser waits.
+        if isDesktopCall, type != "hello", type != "ping" { return }
         guard timeline.apply(message) else {
             bridgeLogger.debug("Ignored an extension message of type \(type ?? "?", privacy: .public)")
             return
         }
         lastMessageAt = Date()
+        if type == "meeting" || type == "roster" { lastCallMessageAt = Date() }
         switch type {
         case "hello":
             extensionVersion = message["version"] as? String
@@ -264,11 +302,16 @@ final class MeetExtensionBridge: ObservableObject {
         default:
             break
         }
+        publish(fromDesktop: false)
+    }
+
+    private func publish(fromDesktop: Bool) {
+        if source != timeline.source { source = timeline.source }
         if inMeeting != timeline.inMeeting {
             inMeeting = timeline.inMeeting
             // Kept on disk (notice), so a meeting whose names didn't come can be looked into later.
-            bridgeLogger.notice("Google Meet call \(self.inMeeting ? "joined" : "left", privacy: .public) (\(self.timeline.people.count) others listed)")
-            if inMeeting { onMeetingJoined?(timeline.meetingCode, timeline.meetingTitle) }
+            bridgeLogger.notice("\(self.source.name, privacy: .public) call \(self.inMeeting ? "joined" : "left", privacy: .public) (\(self.timeline.people.count) others listed)")
+            if inMeeting, !fromDesktop { onMeetingJoined?(timeline.meetingCode, timeline.meetingTitle, timeline.source) }
         }
         if meetingTitle != timeline.meetingTitle { meetingTitle = timeline.meetingTitle }
         if participantCount != timeline.people.count { participantCount = timeline.people.count }

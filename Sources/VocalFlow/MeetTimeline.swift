@@ -1,6 +1,7 @@
 import Foundation
 
-/// What the AgentPanda browser extension has reported from Google Meet: who's in the call and when Meet
+/// What the AgentPanda browser extension has reported from Google Meet, Zoom or Teams in Chrome (or
+/// `DesktopCallReader` from the Zoom and Teams apps, in the same messages): who's in the call and when it
 /// showed each of them speaking (timing only; no captions). `MeetExtensionBridge` feeds it the
 /// extension's messages; `MeetingRecorder` reads a recording's time window from it for
 /// `SpeakerNamer`. Pure (no clock, no I/O). Times are seconds since 1970; messages carry
@@ -22,6 +23,12 @@ struct MeetTimeline {
     }
 
     private(set) var inMeeting = false
+    private(set) var source: CallSource = .meet
+    /// Since when the list has been missing people the call counts (Zoom shows only the tiles that
+    /// fit), and whether that ever lasted, so one listed name can't be taken for a one-to-one call.
+    private var incompleteSince: TimeInterval?
+    private var wasIncomplete = false
+    var listsEveryone: Bool { incompleteSince == nil && !wasIncomplete }
     private(set) var meetingCode: String?
     private(set) var meetingTitle: String?
     private(set) var me: Participant?
@@ -59,11 +66,17 @@ struct MeetTimeline {
         case "meeting":
             let joined = (message["state"] as? String) == "joined"
             if joined {
+                let before = (source, meetingCode)
+                arrive(from: message)
                 let code = (message["code"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 // Back in the same call soon after (a reload, a dropped connection) goes on.
-                let same = meetingCode == code && (callEndedAt.map { at - $0 < 600 } ?? true)
+                // Teams and the Mac apps give no meeting code, so there only a brief gap counts.
+                let gap = code == nil ? Self.briefly : 600
+                let same = before == (source, code) && (callEndedAt.map { at - $0 < gap } ?? true)
                 if !same { endVisits(at: at); call += 1 }
                 callEndedAt = nil
+                incompleteSince = nil
+                wasIncomplete = false
                 if let code = message["code"] as? String, !code.isEmpty { meetingCode = code }
                 if let title = message["title"] as? String, !title.isEmpty { meetingTitle = title }
             } else {
@@ -78,6 +91,14 @@ struct MeetTimeline {
             }
             inMeeting = joined
         case "roster":
+            arrive(from: message)
+            if message["complete"] as? Bool == false {
+                incompleteSince = incompleteSince ?? at
+            } else if let since = incompleteSince {
+                // A few seconds behind is someone joining.
+                if at - since > 10 { wasIncomplete = true }
+                incompleteSince = nil
+            }
             // The user may come without an id (their name from the account button only).
             if let me = message["self"] as? [String: Any] {
                 let name = SpeakerNamer.clean(me["name"] as? String ?? "")
@@ -92,8 +113,9 @@ struct MeetTimeline {
             }
             people = current
             inMeeting = true
-            // `counted`: Meet's own count matched the list (extensions up to 0.1.8 don't send it).
-            attend(Array(current.values) + [me?.name].compactMap { $0 }, counted: message["counted"] as? Bool == true, at: at)
+            // Meet's own count is a separate field (extension 0.2.0): `complete` is always true there.
+            let counted = message["counted"] as? Bool ?? (source != .meet && message["complete"] as? Bool == true)
+            attend(Array(current.values) + [me?.name].compactMap { $0 }, counted: counted, at: at)
         case "speaking":
             guard let id = message["id"] as? String, !id.isEmpty else { return false }
             let name = SpeakerNamer.clean(message["name"] as? String ?? people[id] ?? "")
@@ -195,6 +217,17 @@ struct MeetTimeline {
             guard let last = list.last, last.goneAt == nil else { continue }
             visits[key]?[list.count - 1].goneAt = at
         }
+    }
+
+    /// A call in another app: the user may have another name there, and it isn't that meeting.
+    /// Messages without `app` are Google Meet's (extension 0.1.8 and older).
+    private mutating func arrive(from message: [String: Any]) {
+        let from = (message["app"] as? String).flatMap(CallSource.init(rawValue:)) ?? .meet
+        guard from != source else { return }
+        source = from
+        me = nil
+        meetingCode = nil
+        meetingTitle = nil
     }
 
     private func isMe(id: String?, name: String) -> Bool {

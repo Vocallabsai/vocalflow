@@ -51,6 +51,32 @@ final class MeetExtensionBridgeTests: XCTestCase {
         XCTAssertTrue(status.contains("\"recording\":true"), status)
     }
 
+    /// Chrome quit, or the extension reloaded, in the middle of a call.
+    func testACallEndsWhenTheBrowserGoesAway() async throws {
+        let bridge = MeetExtensionBridge(port: 0, callGoneSeconds: 0.4)
+        bridge.start()
+        defer { bridge.stop() }
+        await waitUntil { bridge.port != nil }
+        let port = try XCTUnwrap(bridge.port)
+        func join() async throws -> URLSessionWebSocketTask {
+            let task = socket(port: port, origin: extensionOrigin)
+            try await task.send(.string(#"{"type":"hello","v":1,"version":"0.2.0"}"#))
+            try await task.send(.string(#"{"type":"meeting","state":"joined","app":"zoom","code":"1","at":1000000}"#))
+            await waitUntil { bridge.isConnected && bridge.inMeeting }
+            return task
+        }
+        let first = try await join()
+        XCTAssertTrue(bridge.inMeeting)
+        first.cancel(with: .goingAway, reason: nil)
+        await waitUntil { !bridge.isConnected }
+        let second = try await join()
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertTrue(bridge.inMeeting, "the page came straight back")
+        second.cancel(with: .goingAway, reason: nil)
+        await waitUntil { !bridge.inMeeting }
+        XCTAssertFalse(bridge.inMeeting)
+    }
+
     /// A web page's WebSocket carries the page's own origin, so a site can't reach AgentPanda.
     func testAWebsiteIsRefused() async throws {
         let (bridge, port) = try await startBridge()
@@ -162,7 +188,7 @@ final class MeetExtensionBridgeTests: XCTestCase {
     func testAMeetCallStartingIsAnnouncedOnce() {
         let bridge = MeetExtensionBridge(port: 0)
         var joins: [String?] = []
-        bridge.onMeetingJoined = { code, _ in joins.append(code) }
+        bridge.onMeetingJoined = { code, _, _ in joins.append(code) }
         bridge.handle(["type": "meeting", "state": "joined", "code": "abc-defg-hij", "title": "Weekly sync", "at": 1_000_000.0])
         bridge.handle(["type": "roster", "at": 1_000_500.0, "people": [["id": "p2", "name": "Riya"]]])
         bridge.handle(["type": "roster", "at": 1_002_500.0, "people": [["id": "p2", "name": "Riya"]]])

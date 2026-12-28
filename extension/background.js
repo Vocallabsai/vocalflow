@@ -1,4 +1,4 @@
-// Panda (the Chrome extension for Google Meet): the background service worker. It keeps one WebSocket to the Panda app on
+// AgentPanda's Chrome extension: the background service worker. It keeps one WebSocket to the Panda app on
 // this Mac and forwards what the Meet tab reports. The socket lives here, not in the Meet page:
 // Chrome asks before a website talks to localhost, but an extension's own pages and workers may.
 //
@@ -21,6 +21,11 @@ let retryTimer = null;
 let pingTimer = null;
 let queue = [];
 const meetPorts = new Set();
+// Every page in a call, with its latest meeting and roster, and the one whose call is reported: the
+// first. Another tab in a call (a second meeting, or a guest in the same one) waits for it to end.
+const calls = new Map();
+let callPort = null;
+const GONE_MS = 5000;
 // The latest meeting and roster, re-sent whenever the socket (re)opens.
 let meeting = null;
 let roster = null;
@@ -91,12 +96,23 @@ function forward(message) {
   connect();
 }
 
-function fromMeet(message) {
+function fromMeet(message, port) {
   if (!message || typeof message.type !== 'string') return;
+  const joined = message.type === 'meeting' && message.state === 'joined';
+  if (joined) {
+    calls.set(port, { meeting: message, roster: null });
+    callPort ??= port;
+  } else if (message.type === 'roster' && calls.has(port)) {
+    calls.get(port).roster = message;
+  }
+  const waiting = port !== callPort && (callPort !== null || calls.has(port));
+  const left = message.type === 'meeting' && !joined;
+  if (left) calls.delete(port);
+  if (waiting) return;
   switch (message.type) {
     case 'meeting':
       meeting = message;
-      if (message.state === 'left') roster = null;
+      if (left) roster = null;
       break;
     case 'roster':
       roster = message;
@@ -112,14 +128,35 @@ function fromMeet(message) {
       return;
   }
   forward(message);
+  if (left) nextCall();
+}
+
+/** The reported call is over: goes on with another tab's, if one is in a call. */
+function nextCall() {
+  callPort = calls.keys().next().value ?? null;
+  if (!callPort) return;
+  ({ meeting, roster } = calls.get(callPort));
+  forward(meeting);
+  if (roster) forward(roster);
 }
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'meet') return;
   meetPorts.add(port);
   connect();
-  port.onMessage.addListener(fromMeet);
-  port.onDisconnect.addListener(() => meetPorts.delete(port));
+  port.onMessage.addListener((message) => fromMeet(message, port));
+  port.onDisconnect.addListener(() => {
+    meetPorts.delete(port);
+    calls.delete(port);
+    if (port !== callPort) return;
+    callPort = null;
+    // A closed tab may have had no time to say "left"; a reloaded one is back within seconds and
+    // says so again.
+    const at = Date.now();
+    setTimeout(() => {
+      if (!callPort && meeting?.state === 'joined') fromMeet({ type: 'meeting', state: 'left', at }, null);
+    }, GONE_MS);
+  });
 });
 
 // The popup's questions, and its Start / Stop notes button.
@@ -143,7 +180,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       link,
       recording,
       meeting: meeting && meeting.state === 'joined'
-        ? { code: meeting.code || null, title: meeting.title || null,
+        ? { app: meeting.app || 'meet', code: meeting.code || null, title: meeting.title || null,
             self: roster?.self?.name || null,
             people: (roster?.people || []).map((p) => p.name).filter((n) => n && n !== roster?.self?.name) }
         : null,

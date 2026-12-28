@@ -47,6 +47,124 @@ const PandaCore = (() => {
     return title.length <= 200 ? title : title.slice(0, 200);
   }
 
+  // MARK: - Zoom
+
+  /** "/wc/93112345678/join" or "/wc/join/93112345678" → the meeting number; anything else → null. */
+  function zoomCode(pathname) {
+    const match = /\/wc\/(?:join\/)?(\d{9,12})(?:\/|$)/.exec(String(pathname || ''));
+    return match ? match[1] : null;
+  }
+
+  // MARK: - Zoom's and Teams' words, in any language (call-words.js)
+
+  const words = () => (typeof PandaWords === 'undefined' ? require('./call-words.js') : PandaWords);
+
+  /** How call-words.js writes a word: lower case, no left-to-right marks, any number as "#". */
+  function normal(text) {
+    return String(text || '').normalize('NFC').replace(/[\u200e\u200f\u202a-\u202c\u2066-\u2069]/g, '')
+      .replace(/\u00a0/g, ' ').trim().toLowerCase().replace(/\p{Nd}+/gu, '#');
+  }
+
+  /**
+   * "Sneha Mishra (Host, me)" → the name and what the brackets at its end say, or null. Short
+   * capitals are neither app's: "Anna (EU)" isn't Portuguese for "Anna (me)".
+   */
+  function bracketed(text) {
+    const match = /^(.*\S)\s*[(（]([^()（）]+)[)）]$/.exec(text);
+    if (!match || /^\s*[A-Z]{2,3}\s*$/.test(match[2])) return null;
+    return { name: match[1], words: match[2].split(/[,，、]/).map(normal) };
+  }
+
+  /**
+   * A participants-list row's label, "Sneha Mishra (Host, me),computer audio muted,video off", or
+   * just the name. "Anna (EU)" keeps its brackets: only Zoom's own tags are taken off.
+   */
+  function zoomRow(label) {
+    let text = String(label || '').replace(/\s+/g, ' ').trim();
+    text = text.replace(/\s*,\s*(?:(?:computer|phone) audio|no audio|video) .*$/i, '');
+    const { me, roles } = words().zoom;
+    const tagged = bracketed(text);
+    const ours = tagged !== null && tagged.words.every((word) => me.has(word) || roles.has(word));
+    return { name: cleanName(ours ? tagged.name : text), self: ours && tagged.words.some((word) => me.has(word)) };
+  }
+
+  /** How many are in the call, from the Participants button's number or a label with it, or null. */
+  function zoomCount(label) {
+    const text = String(label || '').trim();
+    const match = /^(\d+)$|(\d+)\]?\s*partic|^participants \((\d+)\)/i.exec(text);
+    return match ? Number(match[1] || match[2] || match[3]) : null;
+  }
+
+  /**
+   * The list's names with people of the same name told apart: "riya", "Riya" → "Riya", "riya (2)".
+   * Sorted within a name, so Zoom moving its rows around doesn't swap them.
+   */
+  function numbered(names) {
+    const groups = new Map();
+    for (const name of names) {
+      const key = name.toLowerCase();
+      groups.set(key, [...(groups.get(key) || []), name]);
+    }
+    return [...groups.values()].flatMap((same) => same.sort().map((name, i) => (i ? `${name} (${i + 1})` : name)));
+  }
+
+  /** Meet's People button, "People - 3 joined" → 3, or null. */
+  function meetCount(label) {
+    const match = /^people\b.*?(\d+)\s+joined/i.exec(String(label || ''));
+    return match ? Number(match[1]) : null;
+  }
+
+  // MARK: - Teams
+
+  /**
+   * `label` without its last words when they're one of `set`, or null. Teams' Czech has a full stop
+   * where a comma belongs, and its Thai only spaces.
+   */
+  function cut(label, set) {
+    for (const marks of [/[,،、.]/g, /\s(?=[\u0e00-\u0e7f])/g]) {
+      for (const { index } of [...label.matchAll(marks)].reverse()) {
+        if (set.has(normal(label.slice(index + 1)))) return label.slice(0, index).replace(/[\s,،、]+$/, '');
+      }
+    }
+    return null;
+  }
+
+  /** A name without what Teams says after it: "muted", "video is on", "(Guest)". */
+  function teamsPerson(text) {
+    const { states, menu, tags } = words().teams;
+    let name = String(text || '').trim();
+    for (let shorter; (shorter = cut(name, states) ?? cut(name, menu)) !== null;) name = shorter;
+    for (let tag; (tag = bracketed(name)) && tags.has(tag.words.join(', '));) name = tag.name;
+    return cleanName(name);
+  }
+
+  /** "Sharma, Riya, muted, video is on, has context menu" → "Sharma, Riya"; else ''. */
+  function teamsName(label) {
+    const name = cut(String(label || ''), words().teams.menu);
+    return name === null ? '' : teamsPerson(name);
+  }
+
+  /** "Myself video, Sneha Mishra, Unmuted, Has context menu" → "Sneha Mishra"; else ''. */
+  function teamsOwnName(label) {
+    const { mine, states } = words().teams;
+    const [first, ...rest] = String(label || '').split(/(?<=[,،、])/);
+    if (!rest.length || !mine.has(normal(first.slice(0, -1)))) return '';
+    // "Bad network connection indicator" comes before the name.
+    while (rest.length && states.has(normal(rest[0].replace(/[,،、]$/, '')))) rest.shift();
+    return teamsPerson(rest.join(''));
+  }
+
+  /**
+   * "Community | Weekly sync | Microsoft Teams" → "Weekly sync": in the app (`inApp`) the first part
+   * is the section that's open. A guest's page has the meeting alone. Teams' own names → null.
+   */
+  function teamsTitle(documentTitle, inApp = false) {
+    const parts = String(documentTitle || '').replace(/^\(\d+\)\s*/, '').split(' | ').map((t) => t.trim())
+      .filter((t) => t && !normal(t).includes('microsoft teams'));
+    const title = parts[inApp || parts.length > 1 ? 1 : 0];
+    return title && !words().teams.pages.has(normal(title)) ? title.slice(0, 200) : null;
+  }
+
   /**
    * Turns bursts of activity on a participant's tile (Meet animates a speaking tile: its audio
    * bars and outline change many times a second) into speaking on/off events.
@@ -158,7 +276,8 @@ const PandaCore = (() => {
     }
   }
 
-  return { cleanName, isSelfLabel, meetingCode, meetingTitle, SpeakingTracker, CallPresence };
+  return { cleanName, isSelfLabel, meetingCode, meetingTitle, zoomCode, zoomRow, zoomCount, numbered, meetCount,
+    teamsName, teamsPerson, teamsOwnName, teamsTitle, SpeakingTracker, CallPresence };
 })();
 
 if (typeof module !== 'undefined') module.exports = PandaCore;
